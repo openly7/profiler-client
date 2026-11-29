@@ -23,7 +23,18 @@ from pathlib import Path
 from . import __version__, policy
 from . import prices as token_prices
 from .contract import CONTRACT_VERSION, TraceEvent
-from .dataset import EVENTS, PrepareError, convert_file, prepare, read_sealed, subagents_across, summary, validate
+from .dataset import (
+    EVENTS,
+    SEAL_ROOM,
+    PrepareError,
+    convert_file,
+    event_bytes,
+    prepare,
+    read_sealed,
+    subagents_across,
+    summary,
+    validate,
+)
 from .keyfile import key_from_command, key_from_env
 from .names import Names
 from .pseudonym import TOKEN, Pseudonymizer, load_or_create_key, new_key
@@ -36,20 +47,22 @@ from .trace_refs import original_record, read_refs, refs_dir, write_refs
 MAX_REPORT_BYTES = 64 * 1024 * 1024
 HEX64 = re.compile(r"[a-f0-9]{64}")
 DEFAULT_SERVER = "https://openly7.com"
+MB = 1024 * 1024
 
 
 def prepare_dataset(paths: list[Path], output: Path, *, keep_names: bool = False, llm_inputs: bool = False,
                     key_file: str | None = None, name_list: bool = True,
-                    key: bytes | None = None) -> tuple[dict, list[dict]]:
+                    key: bytes | None = None, max_mb: float | None = None) -> tuple[dict, list[dict]]:
     """``prepare``: write the dataset to ``output`` and, unless
     ``name_list`` is False, keep its name list and event references on this
-    machine. Returns the manifest and the events. The key is ``key``, else
+    machine. ``max_mb``: keep only the newest whole runs that fit (see
+    ``dataset.trim_runs``). Returns the manifest and the events. The key is ``key``, else
     the one kept in ``key_file``, else a fresh one."""
     if key is None:
         key = load_or_create_key(Path(key_file).expanduser()) if key_file else new_key()
     names = Names(Pseudonymizer(key), keep=keep_names, llm_inputs=llm_inputs)
     refs = {} if name_list else None
-    manifest = prepare(paths, output, names, refs)
+    manifest = prepare(paths, output, names, refs, None if max_mb is None else int(max_mb * MB))
     seal, events = read_sealed((output / EVENTS).read_bytes())
     if refs is not None:
         write_name_list(seal["payload_sha256"], {**names.seen, **names.field_values()})
@@ -93,9 +106,11 @@ def _prepare(args: argparse.Namespace) -> int:
         print(f"  {p}", file=sys.stderr)
     manifest, events = prepare_dataset(paths, Path(args.output), keep_names=args.keep_names,
                                        llm_inputs=args.llm_inputs, key=key,
-                                       name_list=not args.no_name_list)
+                                       name_list=not args.no_name_list, max_mb=args.max_mb)
     print(f"wrote {manifest['events']} events from {manifest['sessions']} session(s) "
           f"({manifest['source_format']}) to {args.output}", file=sys.stderr)
+    if "trimmed" in manifest:
+        print(_trimmed_line(manifest["trimmed"], args.max_mb), file=sys.stderr)
     if manifest["kept_names"]:
         print(f"note: {len(manifest['kept_names'])} name(s) kept in clear text; review them with: "
               f"profiler-client inspect {args.output}", file=sys.stderr)
@@ -106,6 +121,22 @@ def _prepare(args: argparse.Namespace) -> int:
     if key is None:
         print("note: a fresh key was used and not kept, so this dataset can't be linked to any other", file=sys.stderr)
     return 0
+
+
+def _trimmed_line(t: dict, max_mb: float) -> str:
+    return (f"kept the newest {t['runs_kept']:,} of {t['runs_total']:,} runs "
+            f"({t['bytes_kept'] / MB:,.0f} of {t['bytes_total'] / MB:,.0f} MB) to fit --max-mb {max_mb:g}")
+
+
+def _positive_mb(text: str) -> float:
+    try:
+        value = float(text)
+    except ValueError:
+        value = 0.0
+    if not value >= 0.01 or value == float("inf"):
+        raise argparse.ArgumentTypeError("must be a number of megabytes, at least 0.01")
+    return value
+
 
 GRADE_ORDER = "ABCD"
 
@@ -149,6 +180,12 @@ def _check(args: argparse.Namespace) -> int:
         for w, name in zip(report["workflows"], (f["name"] for f in workflows(events))):
             w["name"] = names.seen.get(name, name)
     out = {"readable": readable, **report, "remediation": remediation(report, priced)}
+    if args.max_mb is not None:
+        size = sum(event_bytes(e.model_dump(mode="json", exclude_none=True)) for e in events)
+        out["size"] = {"prepared_mb": round(size / MB, 1), "max_mb": args.max_mb, "over": size + SEAL_ROOM > args.max_mb * MB}
+        if out["size"]["over"]:
+            out["remediation"].append(f"The prepared dataset is about {size / MB:,.0f} MB, over {args.max_mb:g} MB: "
+                                      f"prepare --max-mb {args.max_mb:g} keeps the newest whole runs that fit.")
     if unpriced:  # model names only with --names: without it the output holds only counts
         out["unpriced_models"] = unpriced if args.names else len(unpriced)
         which = ("model " + ", ".join(unpriced)) if args.names else \
@@ -410,6 +447,10 @@ def main(argv: list[str] | None = None) -> int:
                         "repeats (Claude Code, Codex and chat trajectories; --llm-inputs is the old name)")
     p.add_argument("--no-name-list", action="store_true",
                    help="don't keep pseudonym-to-name mappings or event references (for show-event) on this machine")
+    p.add_argument("--max-mb", type=_positive_mb, metavar="N",
+                   help="keep the output to N MB (the server's upload cap is on the prepared file, about 1.8x "
+                        "the raw traces): keep the newest whole runs of each workflow that fit and say so. "
+                        "A run is never cut. Off by default")
     p.set_defaults(run=_prepare)
 
     c = sub.add_parser("check", help="say what the analysis can find in raw traces, before preparing; "
@@ -420,6 +461,8 @@ def main(argv: list[str] | None = None) -> int:
                         "MODEL=IN,OUT for one model (repeat it for each)")
     c.add_argument("--prices-file", metavar="FILE",
                    help='JSON prices per model, e.g. {"gpt-5": [1.25, 10], "*": [3, 15]}; "*" is every other model')
+    c.add_argument("--max-mb", type=_positive_mb, metavar="N",
+                   help="say whether the prepared dataset would be over N MB, and suggest prepare --max-mb")
     c.add_argument("--json", action="store_true", help="print one JSON object")
     c.add_argument("--names", action="store_true", help="list workflow and file names (left out by default)")
     c.add_argument("--min-grade", choices=list(GRADE_ORDER), help="exit 1 when any workflow grades below this")

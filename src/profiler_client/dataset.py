@@ -69,6 +69,10 @@ FORMATS = (
 )
 
 
+# room for the seal line, which is under 1 KB, when fitting events to a size
+SEAL_ROOM = 2048
+
+
 class PrepareError(Exception):
     """A stable error code plus a message that never quotes file content."""
 
@@ -174,14 +178,61 @@ def convert_file(path: Path, names: Names, subagents: Subagents | None = None) -
     return source, conversion
 
 
-def prepare(paths: list[Path], out_dir: Path, names: Names, refs: dict | None = None) -> dict:
+def event_bytes(event: dict) -> int:
+    """What one event adds to ``events.jsonl``."""
+    return len(json.dumps(event, ensure_ascii=False, sort_keys=True).encode()) + 1
+
+
+def trim_runs(events: list[dict], ages: list[tuple], max_bytes: int) -> tuple[list[dict], dict]:
+    """Keep the newest whole runs that fit ``max_bytes`` of ``events.jsonl``.
+
+    A run is the events sharing a workflow and ``run_id``; one is never cut.
+    ``ages[i]`` orders event i (larger = newer): a run is as new as its newest
+    event. Workflows take turns, each giving its next-newest run, so every
+    workflow keeps its newest runs; a workflow stops at the first run that
+    doesn't fit, so what it keeps is always its newest, with no gap. Kept
+    events stay in their original order. Returns them and the counts."""
+    runs: dict[tuple, list[int]] = {}
+    for i, e in enumerate(events):
+        runs.setdefault((e["workflow"], e["run_id"]), []).append(i)
+    sizes = {k: sum(event_bytes(events[i]) for i in idx) for k, idx in runs.items()}
+    queues: dict[str, list[tuple]] = {}
+    for k in sorted(runs, key=lambda k: max(ages[i] for i in runs[k]), reverse=True):
+        queues.setdefault(k[0], []).append(k)
+    total = sum(sizes.values())
+    budget = max_bytes - SEAL_ROOM
+    chosen: set[tuple] = set()
+    used = 0
+    while any(queues.values()):
+        for workflow in list(queues):
+            if not queues[workflow]:
+                continue
+            k = queues[workflow][0]
+            if used + sizes[k] > budget:
+                queues[workflow] = []  # this workflow is full: older runs aren't taken past a gap
+                continue
+            queues[workflow].pop(0)
+            chosen.add(k)
+            used += sizes[k]
+    if not chosen:
+        raise PrepareError("OVER_MAX_MB", "not even the newest run fits the size given with --max-mb; raise it")
+    kept = [e for i, e in enumerate(events) if (e["workflow"], e["run_id"]) in chosen]
+    return kept, {"runs_kept": len(chosen), "runs_total": len(runs), "bytes_kept": used, "bytes_total": total}
+
+
+def prepare(paths: list[Path], out_dir: Path, names: Names, refs: dict | None = None,
+            max_bytes: int | None = None) -> dict:
     """Convert ``paths`` into a sealed dataset in ``out_dir``. With ``refs``,
-    also fill it with where each event came from (see ``trace_refs``)."""
+    also fill it with where each event came from (see ``trace_refs``). With
+    ``max_bytes``, keep only the newest whole runs that fit it (``trim_runs``;
+    a run's age is its file's modification time, then its place in the file),
+    and the manifest says what was kept in ``trimmed``."""
     if out_dir.exists() and any(out_dir.iterdir()):
         raise PrepareError("OUTPUT_NOT_EMPTY", f"{out_dir} already has files; pick an empty or new directory")
     events: list[dict] = []
     sessions = sessions_without_cost = 0
     formats: set[str] = set()
+    ages: list[tuple] = []
     subagents = subagents_across(paths)
     for file_index, path in enumerate(paths):
         source, conversion = convert_file(path, names, subagents)  # refuses symlinks and non-files first
@@ -194,9 +245,16 @@ def prepare(paths: list[Path], out_dir: Path, names: Names, refs: dict | None = 
             if refs is not None and where is not None:
                 refs.setdefault("events", {}).setdefault(event["event_id"], [file_index, *where])
         formats.add(source)
+        mtime = path.stat().st_mtime
+        ages.extend((mtime, file_index, index) for index in range(len(conversion.events)))
         events.extend(conversion.events)
         sessions += conversion.sessions
         sessions_without_cost += conversion.sessions_without_cost
+    trimmed = None
+    if max_bytes is not None and sum(map(event_bytes, events)) + SEAL_ROOM > max_bytes:
+        events, trimmed = trim_runs(events, ages, max_bytes)
+        trimmed["max_bytes"] = max_bytes
+        sessions = len({e["trace_id"] for e in events})
     kept = frozenset(names.kept)
     _check(events, kept)
 
@@ -219,6 +277,11 @@ def prepare(paths: list[Path], out_dir: Path, names: Names, refs: dict | None = 
         "key_id": names.ps.key_id(),
         "payload_sha256": hashlib.sha256(payload).hexdigest(),
     }
+    if trimmed:
+        trimmed["bytes_kept"] = len(payload)
+    if trimmed:
+        trimmed["bytes_kept"] = len(payload)
+        manifest["trimmed"] = trimmed
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / EVENTS).write_bytes(payload)
     (out_dir / MANIFEST).write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")

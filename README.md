@@ -73,6 +73,17 @@ it, and one no price covers is counted (named with `--names`).
 `--json` prints one object, and `--min-grade B` exits 1 when a workflow
 grades below B. `prepare` prints the same summary when it finishes.
 
+The server refuses a prepared file over its upload cap, and `prepare` makes
+the file about 1.8 times the size of the raw traces. `prepare --max-mb N`
+keeps the output to N MB: for each workflow it keeps the newest whole runs
+that fit and drops the older ones, never cutting a run in half (the analysis
+looks for repeats across runs, and half a run gives false sequences), then
+prints one line such as `kept the newest 1,200 of 3,600 runs (287 of 862 MB)
+to fit --max-mb 300`. A run's age is its file's modification time, then its
+place in the file. Without `--max-mb` nothing changes. `check --max-mb N`
+says when the prepared dataset would be over N MB and suggests the option.
+The report covers only the kept runs, and dollar figures are not scaled up.
+
 `prepare` saves a pseudonym-to-name list for the dataset in a private local
 directory (`$XDG_DATA_HOME/profiler-client/names/`, `~/.local/share/...` by
 default), outside the dataset directory — so it is never uploaded. On Mac and

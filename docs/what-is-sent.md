@@ -14,6 +14,11 @@ others work on this machine only: `prepare`, `check`, `validate`, `inspect`,
 directory, and nothing leaves until you send it, either with `app` or by
 uploading `events.jsonl` on the site yourself.
 
+`prepare --max-mb N` sends less, never more: it leaves out whole older runs so
+the file fits N MB (see the README). It adds nothing to an event or the seal;
+the kept and total run counts are only printed here and noted in the local
+manifest, which is not uploaded.
+
 ## What a dataset holds: `events.jsonl`
 
 This file is the only data that is ever uploaded. Its first line is a seal:
