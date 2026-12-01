@@ -79,8 +79,11 @@ keeps the output to N MB: for each workflow it keeps the newest whole runs
 that fit and drops the older ones, never cutting a run in half (the analysis
 looks for repeats across runs, and half a run gives false sequences), then
 prints one line such as `kept the newest 1,200 of 3,600 runs (287 of 862 MB)
-to fit --max-mb 300`. A run's age is its file's modification time, then its
-place in the file. Without `--max-mb` nothing changes. `check --max-mb N`
+to fit --max-mb 300`. A run is a session (one trace). Its age is its file's
+modification time, then its place in the file, so copying or unzipping the
+traces without keeping the times (`cp` without `-p`) changes which runs count
+as newest. Names kept with `--keep-names` are listed in the seal only when a
+kept run uses them. Without `--max-mb` nothing changes. `check --max-mb N`
 says when the prepared dataset would be over N MB and suggests the option.
 The report covers only the kept runs, and dollar figures are not scaled up.
 

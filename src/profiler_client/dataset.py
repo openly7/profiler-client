@@ -183,24 +183,24 @@ def event_bytes(event: dict) -> int:
     return len(json.dumps(event, ensure_ascii=False, sort_keys=True).encode()) + 1
 
 
-def trim_runs(events: list[dict], ages: list[tuple], max_bytes: int) -> tuple[list[dict], dict]:
-    """Keep the newest whole runs that fit ``max_bytes`` of ``events.jsonl``.
+def trim_runs(events: list[dict], ages: list[tuple], budget: int) -> tuple[list[dict], dict]:
+    """Keep the newest whole runs whose events fit ``budget`` bytes.
 
-    A run is the events sharing a workflow and ``run_id``; one is never cut.
-    ``ages[i]`` orders event i (larger = newer): a run is as new as its newest
-    event. Workflows take turns, each giving its next-newest run, so every
-    workflow keeps its newest runs; a workflow stops at the first run that
-    doesn't fit, so what it keeps is always its newest, with no gap. Kept
-    events stay in their original order. Returns them and the counts."""
+    A run is a session: the events sharing a workflow and ``trace_id``
+    (``run_id`` is one prompt, turn or span in some formats, so it would cut a
+    session in half); one is never cut. ``ages[i]`` orders event i (larger =
+    newer): a run is as new as its newest event. Workflows take turns, each
+    giving its next-newest run, so every workflow keeps its newest runs; a
+    workflow stops at the first run that doesn't fit, so what it keeps is
+    always its newest, with no gap. Kept events stay in their original order.
+    Returns them and the counts."""
     runs: dict[tuple, list[int]] = {}
     for i, e in enumerate(events):
-        runs.setdefault((e["workflow"], e["run_id"]), []).append(i)
+        runs.setdefault((e["workflow"], e["trace_id"]), []).append(i)
     sizes = {k: sum(event_bytes(events[i]) for i in idx) for k, idx in runs.items()}
     queues: dict[str, list[tuple]] = {}
     for k in sorted(runs, key=lambda k: max(ages[i] for i in runs[k]), reverse=True):
         queues.setdefault(k[0], []).append(k)
-    total = sum(sizes.values())
-    budget = max_bytes - SEAL_ROOM
     chosen: set[tuple] = set()
     used = 0
     while any(queues.values()):
@@ -216,8 +216,21 @@ def trim_runs(events: list[dict], ages: list[tuple], max_bytes: int) -> tuple[li
             used += sizes[k]
     if not chosen:
         raise PrepareError("OVER_MAX_MB", "not even the newest run fits the size given with --max-mb; raise it")
-    kept = [e for i, e in enumerate(events) if (e["workflow"], e["run_id"]) in chosen]
-    return kept, {"runs_kept": len(chosen), "runs_total": len(runs), "bytes_kept": used, "bytes_total": total}
+    kept = [e for i, e in enumerate(events) if (e["workflow"], e["trace_id"]) in chosen]
+    workflows = {k[0] for k in runs}
+    return kept, {"runs_kept": len(chosen), "runs_total": len(runs), "bytes_kept": used,
+                  "bytes_total": sum(sizes.values()),
+                  "workflows_dropped": len(workflows - {k[0] for k in chosen})}
+
+
+def _strings(value) -> set[str]:
+    if isinstance(value, str):
+        return {value}
+    if isinstance(value, dict):
+        return set().union(*map(_strings, value.values())) if value else set()
+    if isinstance(value, list):
+        return set().union(*map(_strings, value)) if value else set()
+    return set()
 
 
 def prepare(paths: list[Path], out_dir: Path, names: Names, refs: dict | None = None,
@@ -250,17 +263,29 @@ def prepare(paths: list[Path], out_dir: Path, names: Names, refs: dict | None = 
         events.extend(conversion.events)
         sessions += conversion.sessions
         sessions_without_cost += conversion.sessions_without_cost
-    trimmed = None
-    if max_bytes is not None and sum(map(event_bytes, events)) + SEAL_ROOM > max_bytes:
-        events, trimmed = trim_runs(events, ages, max_bytes)
-        trimmed["max_bytes"] = max_bytes
-        sessions = len({e["trace_id"] for e in events})
-    kept = frozenset(names.kept)
-    _check(events, kept)
-
     relations = {PARENT_RELATION[f] for f in formats}
     relation = relations.pop() if len(relations) == 1 else "mixed"
-    payload = sealed_payload(events, kept, names.ps.key_id(), relation)
+    kept = frozenset(names.kept)
+    trimmed = None
+    if max_bytes is not None and sum(map(event_bytes, events)) + SEAL_ROOM > max_bytes:
+        budget = max_bytes - SEAL_ROOM
+        while True:  # the seal grows with the kept names: shrink the budget until the whole file fits
+            kept_events, trimmed = trim_runs(events, ages, budget)
+            in_kept = _strings(kept_events)
+            kept = frozenset(n for n in names.kept if n in in_kept)  # names of dropped runs are not sent
+            payload = sealed_payload(kept_events, kept, names.ps.key_id(), relation)
+            if len(payload) <= max_bytes:
+                break
+            budget -= len(payload) - max_bytes
+        events = kept_events
+        trimmed["max_bytes"] = max_bytes
+        sessions = len({e["trace_id"] for e in events})
+        with_cost = {e["trace_id"] for e in events if (e.get("cost") or 0) > 0}
+        sessions_without_cost = sessions - len(with_cost)
+    _check(events, kept)
+
+    if trimmed is None:
+        payload = sealed_payload(events, kept, names.ps.key_id(), relation)
     manifest = {
         "dataset_id": secrets.token_hex(16),
         "client_version": __version__,
@@ -278,9 +303,6 @@ def prepare(paths: list[Path], out_dir: Path, names: Names, refs: dict | None = 
         "payload_sha256": hashlib.sha256(payload).hexdigest(),
     }
     if trimmed:
-        trimmed["bytes_kept"] = len(payload)
-    if trimmed:
-        trimmed["bytes_kept"] = len(payload)
         manifest["trimmed"] = trimmed
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / EVENTS).write_bytes(payload)

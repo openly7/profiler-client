@@ -124,8 +124,11 @@ def _prepare(args: argparse.Namespace) -> int:
 
 
 def _trimmed_line(t: dict, max_mb: float) -> str:
-    return (f"kept the newest {t['runs_kept']:,} of {t['runs_total']:,} runs "
+    line = (f"kept the newest {t['runs_kept']:,} of {t['runs_total']:,} runs "
             f"({t['bytes_kept'] / MB:,.0f} of {t['bytes_total'] / MB:,.0f} MB) to fit --max-mb {max_mb:g}")
+    if t["workflows_dropped"]:
+        line += f"; {t['workflows_dropped']:,} workflow(s) had no run that fit and are left out"
+    return line
 
 
 def _positive_mb(text: str) -> float:
