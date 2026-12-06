@@ -671,3 +671,60 @@ def test_otel_agents_running_side_by_side_keep_their_own_links_and_triggers():
     assert first["docs"]["parent"] == next(e for e in events if e["node"] == "kyc_lookup")["event_id"]
     # the next decision read every branch that returned, not one that handed over
     assert named["join"]["trigger"] == "get_affordability + place_hold + validate"
+
+
+_SCHEMA = json.dumps({"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]})
+
+
+def _tool_inputs(tmp_path, *attrs):
+    spans = [{"traceId": "trace-tools", "spanId": f"t{i}", "name": "web_search",
+              "startTimeUnixNano": str(i * 1_000_000), "endTimeUnixNano": str(i * 1_000_000 + 500_000),
+              "attributes": [_attr(k, v) for k, v in {"openinference.span.kind": "TOOL", "tool.name": "web_search",
+                                                      **a}.items()]}
+             for i, a in enumerate(attrs)]
+    path = _write(tmp_path, "spans.json", {"resourceSpans": [{"scopeSpans": [{"spans": spans}]}]}, document=True)
+    prepare([path], tmp_path / "ready", Names(Pseudonymizer(new_key())))
+    events = [json.loads(line) for line in (tmp_path / "ready" / EVENTS).read_text(encoding="utf-8").splitlines()[1:]]
+    tools = [e for e in events if e["event_type"] == "tool_call"]
+    assert len(tools) == len(attrs) and all(t["input_complete"] for t in tools)
+    return [t["input_state"] for t in tools]
+
+
+def test_otel_openinference_tool_arguments_come_from_input_value_not_the_schema(tmp_path):
+    first = json.dumps({"query": "acme pricing"})
+    schema_and_value, value_only, schema_only = _tool_inputs(
+        tmp_path,
+        {"tool.parameters": _SCHEMA, "input.value": first},
+        {"input.value": first},
+        {"gen_ai.tool.call.arguments": _SCHEMA})
+    assert schema_and_value == value_only
+    assert schema_and_value != schema_only
+
+
+def test_otel_two_calls_with_the_same_schema_and_different_arguments_are_different_inputs(tmp_path):
+    first, second = _tool_inputs(
+        tmp_path,
+        {"tool.parameters": _SCHEMA, "input.value": json.dumps({"query": "acme pricing"})},
+        {"tool.parameters": _SCHEMA, "input.value": json.dumps({"query": "acme refunds"})})
+    assert first != second
+
+
+def test_otel_a_tool_span_with_only_its_schema_still_reads_the_schema(tmp_path):
+    schema_only, schema_as_arguments = _tool_inputs(
+        tmp_path,
+        {"tool.parameters": _SCHEMA},
+        {"gen_ai.tool.call.arguments": _SCHEMA})
+    assert schema_only == schema_as_arguments
+
+
+def test_otel_genai_arguments_and_traceloop_input_keep_their_place_around_input_value(tmp_path):
+    genai = json.dumps({"query": "from genai"})
+    value = json.dumps({"query": "from input.value"})
+    both, genai_only, value_and_traceloop, value_only = _tool_inputs(
+        tmp_path,
+        {"gen_ai.tool.call.arguments": genai, "input.value": value},
+        {"gen_ai.tool.call.arguments": genai},
+        {"input.value": value, "traceloop.entity.input": genai},
+        {"input.value": value})
+    assert both == genai_only
+    assert value_and_traceloop == value_only
