@@ -319,8 +319,9 @@ def convert_otel_export(rows: list[dict], names: Names) -> Conversion:
                     trace.events_by_span[span["spanId"]] = llm
                 continue
             name = str(_first(attrs, "gen_ai.tool.name", "tool.name") or span.get("name") or "unknown")
-            args = _parsed(_first(attrs, "gen_ai.tool.call.arguments", "tool.parameters", "input.value",
-                                  "traceloop.entity.input"))
+            # OpenInference's tool.parameters is the tool's schema, the same on every call: the last resort
+            args = _parsed(_first(attrs, "gen_ai.tool.call.arguments", "input.value", "traceloop.entity.input",
+                                  "tool.parameters"))
             output = _parsed(_first(attrs, "gen_ai.tool.call.result", "output.value", "traceloop.entity.output"))
             command = args.get("command") or args.get("cmd") if isinstance(args, dict) else None
             if isinstance(command, str) and command.strip():

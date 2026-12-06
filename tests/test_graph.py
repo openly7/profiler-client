@@ -159,3 +159,34 @@ def test_a_pipeline_with_no_llm_handoffs_has_no_router_and_ranks_in_order():
     assert ag["router"] is None and ag["decisions"] == []
     assert [(a["id"], a["rank"]) for a in ag["agents"]] == [("intake", 0), ("check", 1), ("reply", 2)]
     assert {x["mode"] for x in ag["links"]} == {"either"} and {x["kind"] for x in ag["links"]} == {"direct"}
+
+
+def _handed_over(with_router):
+    # r1: the worker looks up, then its LLM call reads the result. r2: the same, both started by the
+    # router's call "x", which is dropped when with_router is False (a parent no event has)
+    def llm(run, eid, parent):
+        return TraceEvent(trace_id="t", run_id=run, workflow="wf", agent="worker", event_type="decision",
+                          node="llm_call ← lookup", event_id=eid, parent=parent, model="m", trigger="lookup")
+    events = [_agent_ev("r1", "w1", "worker", "lookup"), llm("r1", "d1", "w1"),
+              _agent_ev("r2", "w2", "worker", "lookup", "x"), llm("r2", "d2", "x")]
+    if with_router:
+        events.insert(2, _agent_ev("r2", "x", "router", "route"))
+    return build_graph(events, "wf", "invokes")["graph"]
+
+
+def test_a_parent_that_is_not_in_the_dataset_is_no_parent():
+    graph = _handed_over(with_router=False)
+    edges = {(e["from"], e["to"]): e for e in graph["edges"]}
+    # r2's lookup, whose parent is missing, has no edge into it; its LLM call still reads its result
+    assert set(edges) == {("lookup", "llm_call ← lookup"), ("llm_call ← lookup", "@reply")}
+    assert {x["run_id"] for x in edges[("lookup", "llm_call ← lookup")]["evidence_sample"]} == {"r1", "r2"}
+    assert edges[("lookup", "llm_call ← lookup")].keys().isdisjoint({"fork", "loop"})
+    assert [x for x in graph["agent_graph"]["links"] if x["kind"] != "reads"] == []
+
+
+def test_the_same_parent_present_draws_the_edge_and_the_handoff():
+    graph = _handed_over(with_router=True)
+    edges = {(e["from"], e["to"]) for e in graph["edges"]}
+    assert {("route", "lookup"), ("route", "llm_call ← lookup")} <= edges
+    handoffs = [x for x in graph["agent_graph"]["links"] if x["kind"] != "reads"]
+    assert [(x["kind"], x["from_agent"], x["to_agent"]) for x in handoffs] == [("direct", "router", "worker")]
