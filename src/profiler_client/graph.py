@@ -97,12 +97,11 @@ def reentries(events: list[TraceEvent]) -> dict[int, bool]:
 def passes_by_run(events: list[TraceEvent]) -> dict[tuple[str, str], int]:
     """Passes round a loop into each agent, per ``(run, agent)``: the
     handovers that re-entered it (counted once per handing-over call)."""
-    by_id = {e.event_id: e for e in events if e.event_id}
     calls: dict[tuple[str, str], set] = defaultdict(set)
     again = reentries(events)
     for e in events:
         if again.get(id(e)):
-            calls[(e.run_id, e.agent)].add(by_id[e.parent].event_id)
+            calls[(e.run_id, e.agent)].add(e.parent)
     return {k: len(v) for k, v in calls.items()}
 
 
@@ -285,9 +284,10 @@ def _agent_graph(events: list[TraceEvent], node: dict[int, str], by_id: dict[str
 
 
 def _crosses(child: TraceEvent, by_id: dict[str, TraceEvent]) -> bool:
-    """Whether ``child``'s parent is another agent's event: a handoff."""
-    parent = by_id[child.parent]
-    return None not in (parent.agent, child.agent) and parent.agent != child.agent
+    """Whether ``child``'s parent is another agent's event: a handoff. A
+    parent that is not in the dataset is no parent."""
+    parent = by_id.get(child.parent) if child.parent else None
+    return parent is not None and None not in (parent.agent, child.agent) and parent.agent != child.agent
 
 
 def _handoffs(links: dict, parent_links: set, by_id: dict[str, TraceEvent], events: list[TraceEvent],
