@@ -3,7 +3,7 @@
 The fixture is a real overview result over a synthetic loan application
 day (eight agents, a router, sixteen runs), prepared by this client with --keep-names. The diagram is
 the graph builder's own layout; its priced remarks are exactly the counted findings, so they add up to
-the workflow's headline and nothing is counted twice; "what if" takes exactly that off; the typical
+the workflow's headline and nothing is counted twice; there is no "what if" view; the typical
 run follows the busiest handoffs; and the share-safe view shows no name at all.
 """
 import copy
@@ -150,16 +150,17 @@ def test_a_findings_own_agent_places_its_saving(loan):
     assert sum(_priced(after)) == pytest.approx(sum(_priced(before)), abs=0.002)  # moved, never added
 
 
-# --- what if, the typical run, traffic ----------------------------------------------------------
+# --- no what if, the typical run, traffic -------------------------------------------------------
 
-def test_what_if_takes_off_exactly_the_counted_savings(loan):
-    out = _render(loan, [{"tab": "flow"}, {"check": "flowWhatIf"}, {"wait": 1100}])
+def test_the_flow_has_no_what_if_and_shows_spend_as_measured(loan):
+    # the map shows what was spent and what could be saved; it never draws costs as if the remarks were applied
+    assert "flowWhatIf" not in JS.read_text(encoding="utf-8") and "after the counted remarks" not in JS.read_text(encoding="utf-8")
+    out = _render(loan, [{"tab": "flow"}, {"wait": 50}])
+    assert "flowWhatIf" not in out
     s = _report(loan)["summary"]
-    total, saved = s["totals"]["cost"], s["replaceable"]["cost"]
-    assert _plain(out["flowSum"]["text"]).startswith(f"${total - saved:.3f} after the counted remarks")
-    assert "−30%" in out["flowSum"]["text"] and 'class="fl-saved"' in out["flowBase"]["text"]
-    back = _render(loan, [{"tab": "flow"}, {"check": "flowWhatIf"}, {"wait": 1100}, {"check": "flowWhatIf", "on": False}, {"wait": 1100}])
-    assert 'class="fl-saved"' not in back["flowBase"]["text"] and "$0.164 (30%) could be saved" in _plain(back["flowSum"]["text"])
+    total = s["totals"]["cost"]
+    assert _plain(out["flowSum"]["text"]).startswith(f"${total:.3f} spent") and "$0.164 (30%) could be saved" in _plain(out["flowSum"]["text"])
+    assert 'class="fl-saved"' not in out["flowBase"]["text"] and "rules save" not in out["flowBase"]["text"]
 
 
 def test_the_typical_run_follows_the_busiest_handoffs_and_says_it_is_not_recorded(loan):
