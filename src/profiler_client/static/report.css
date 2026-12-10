@@ -403,7 +403,6 @@
 .sheet .fl-svg { width: 100%; min-width: 720px; height: auto; display: block; }
 .sheet .fl-svg .t1 { fill: var(--ink); font: 700 12px var(--sans); }
 .sheet .fl-svg .t2 { fill: var(--ink-2); font: 500 11px var(--mono); }
-.sheet .fl-svg .t-save { fill: var(--shared); font-weight: 700; }
 /* a halo in the surface colour: the names and figures stay readable on any tint, the saved band and in both themes */
 .sheet .fl-agent text, .sheet .fl-dec text { paint-order: stroke; stroke: var(--sheet); stroke-width: 3px; stroke-linejoin: round; }
 .sheet .fl-router rect { fill: var(--carbon); }
@@ -413,7 +412,6 @@
 .sheet .fl-agent .fl-bg { fill: var(--sheet); }
 .sheet .fl-agent .fl-tint { fill: var(--carbon); }
 .sheet .fl-agent .fl-edge { fill: none; stroke: var(--rule); stroke-width: 1.2; }
-.sheet .fl-saved { fill: var(--o7-save); opacity: .35; }
 .sheet .hl rect.fl-edge, .sheet .fl-dec.hl rect { stroke: var(--bad); stroke-width: 2.5; }
 .sheet .is-live rect.fl-edge, .sheet .fl-dec.is-live rect { stroke: var(--bad); stroke-width: 3; }
 .sheet .fl-frame { fill: none; stroke: var(--ink-2); stroke-dasharray: 2 4; }

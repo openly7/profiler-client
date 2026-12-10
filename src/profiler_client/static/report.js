@@ -1328,8 +1328,8 @@ function renderReport(root, data, { name = '', meta = [], showEvent = null, decl
 // them out, with Openly7's remarks pinned to them. Remarks come from the findings: the priced ones are exactly the
 // counted findings, so they add up to the workflow's headline; the rest say what they are (also found, not priced,
 // for information). Animations: traffic along each handoff by its share of runs, a typical run (the most common
-// path, with average costs: the report holds no single run), and "what if", which takes each box's counted saving
-// off. They stop for readers who ask for reduced motion, and never use animation frames (they stall in background tabs).
+// path, with average costs: the report holds no single run). No "what if": the map shows spend as measured, never
+// as if the remarks were applied. They stop for readers who ask for reduced motion, and never use animation frames (they stall in background tabs).
 
 const FLOW_TABS = `
   <div class="sv-tabs" role="tablist" aria-label="Report views" data-r="tabs">
@@ -1346,7 +1346,6 @@ const FLOW_VIEW = `
     </div>
     <div class="fl-ctl">
       <button type="button" class="fl-btn" data-r="flowPlay">▶ Play a typical run</button>
-      <label><input type="checkbox" data-r="flowWhatIf"> What if we apply the counted remarks</label>
       <label><input type="checkbox" data-r="flowTraffic"> Traffic</label>
       <label><input type="checkbox" data-r="flowSafe"> Share-safe: neutral labels instead of names</label>
     </div>
@@ -1530,9 +1529,8 @@ function flowBase(m, s) {
   }
   const rb = m.router && m.box.get(m.router.id);
   if (rb) {
-    const c = m.router.cost - m.router.save * s.whatIf;
     parts.push(`<g class="${cls('fl-router', m.router.id)}"><rect x="${rb.x}" y="${rb.y}" width="${rb.w}" height="${rb.h}" rx="6"></rect>` +
-      `<text x="${rb.x + 10}" y="${rb.y + 16}">${lab(m.router.id)} · router · ${money(c)}${s.whatIf && m.router.save ? ` (rules save ${money(m.router.save * s.whatIf)})` : ` · ${share(m.router.cost, m.total)} of spend`}</text></g>`);
+      `<text x="${rb.x + 10}" y="${rb.y + 16}">${lab(m.router.id)} · router · ${money(m.router.cost)} · ${share(m.router.cost, m.total)} of spend</text></g>`);
   }
   for (const d of m.decisions.values()) {
     const b = m.box.get(d.id); if (!b) continue;
@@ -1542,13 +1540,11 @@ function flowBase(m, s) {
   }
   for (const a of m.agents.values()) {
     const b = m.box.get(a.id); if (!b || a.id === m.ag.router) continue;
-    const cut = a.save * s.whatIf, h = a.cost ? b.h * (cut / a.cost) : 0;
     parts.push(`<g class="${cls('fl-agent', a.id)}"><rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="10" class="fl-bg"></rect>` +
       `<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="10" class="fl-tint" fill-opacity="${(0.04 + (a.share || 0) * 1.4).toFixed(3)}"></rect>` +
-      (h > 0.5 ? `<rect x="${b.x + 1}" y="${(b.y + b.h - h - 1).toFixed(1)}" width="${b.w - 2}" height="${h.toFixed(1)}" rx="6" class="fl-saved"></rect>` : '') +
       `<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="10" class="fl-edge"></rect>` +
       flowName(s.label(a.id), b, 10, pinned(b)) + `<text class="t2" x="${b.x + 10}" y="${b.y + (flowLines(s.label(a.id), b, pinned(b)) > 1 ? 48 : 42)}">${a.runs} of ${m.runs} runs</text>` +
-      `<text class="t2${cut ? ' t-save' : ''}" x="${b.x + 10}" y="${b.y + (flowLines(s.label(a.id), b, pinned(b)) > 1 ? 63 : 58)}">${cut ? `${money(a.cost - cut)} · −${money(cut)}` : `${money(a.cost)} · ${share(a.cost, m.total)}`}</text></g>`);
+      `<text class="t2" x="${b.x + 10}" y="${b.y + (flowLines(s.label(a.id), b, pinned(b)) > 1 ? 63 : 58)}">${money(a.cost)} · ${share(a.cost, m.total)}</text></g>`);
   }
   return parts.join('');
 }
@@ -1574,7 +1570,7 @@ function renderFlow(q, data) {
     q('flowNone').innerHTML = '<p>No agent flow to draw: each workflow in this dataset has one agent, so nothing hands work to anything else. Open a workflow from the savings report to see its steps.</p>';
     return null;
   }
-  const s = { active: -1, whatIf: 0, live: new Set(), traffic: !reduceMotion(), remarks: [], label: x => x, timer: null, run: null };
+  const s = { active: -1, live: new Set(), traffic: !reduceMotion(), remarks: [], label: x => x, run: null };
   let m = null;
   // share-safe: neutral labels instead of names (the router, Agent A.., Decision 1.., Step 1..), so a shared diagram
   // holds no name and no pseudonym anyone could match; labels follow the layout, left to right
@@ -1593,9 +1589,7 @@ function renderFlow(q, data) {
       `<span><b>${esc(r.title)}</b> ${r.text(n)}<br>${r.save != null ? `<span class="fl-sv">${money(r.save)}</span> <span class="pill ${TIER.medium[0]}">counted</span>` : `<span class="note">${esc(r.note || '')}</span>`}</span></li>`).join('');
     q('flowPins').innerHTML = s.remarks.map((r, i) => `<g class="fl-pin${r.save == null ? ' plain' : ''}${i === s.active ? ' on' : ''}"><circle cx="${r.at[0]}" cy="${r.at[1]}" r="11"></circle>` +
       `<text x="${r.at[0]}" y="${r.at[1] + 4}" text-anchor="middle">${i + 1}</text></g>`).join('');
-    const now = m.total - m.saved * s.whatIf;
-    q('flowSum').innerHTML = s.whatIf ? `<b>${money(now)}</b> after the counted remarks (was ${money(m.total)}, −${share(m.saved * s.whatIf, m.total)})`
-      : `<b>${money(m.total)}</b> spent · ${money(m.saved)} (${share(m.saved, m.total)}) could be saved` +
+    q('flowSum').innerHTML = `<b>${money(m.total)}</b> spent · ${money(m.saved)} (${share(m.saved, m.total)}) could be saved` +
         (m.saved ? ` <span class="pill ${(m.findings.some(f => f.counted && f.risk === 'low') ? TIER.low : TIER.medium)[0]}">${m.findings.every(f => !f.counted || f.risk !== 'low') ? 'All review first' : 'Partly ready'}</span>` : '');
   };
   const load = wf => {
@@ -1607,18 +1601,10 @@ function renderFlow(q, data) {
       ...byX([...m.agents.keys()].filter(id => id !== m.ag.router)).map((id, i) => [id, `Agent ${String.fromCharCode(65 + i % 26)}${i >= 26 ? Math.floor(i / 26) : ''}`]),
       ...byX([...m.decisions.keys()]).map((id, i) => [id, `Decision ${i + 1}`]),
     ]);
-    s.remarks = flowRemarks(m); s.active = -1; s.whatIf = 0; q('flowWhatIf').checked = false;
+    s.remarks = flowRemarks(m); s.active = -1;
     const L = m.layout; q('flowSvg').setAttribute('viewBox', `0 0 ${L.width || 920} ${L.height || 440}`);
     q('flowTrafficLayer').innerHTML = s.traffic ? flowTraffic(m) : '';
     draw();
-  };
-  // what if: each box's counted saving comes off over a second, on timers
-  const tween = to => {
-    clearTimeout(s.timer);
-    const from = s.whatIf, t0 = Date.now(), ms = reduceMotion() ? 0 : 900;
-    const step = () => { const k = ms ? Math.min(1, (Date.now() - t0) / ms) : 1; s.whatIf = from + (to - from) * (1 - Math.pow(1 - k, 3)); draw();
-      if (k < 1) s.timer = setTimeout(step, 16); };
-    step();
   };
   const stopRun = () => { clearTimeout(s.run); s.run = null; s.live = new Set(); q('flowToken').innerHTML = ''; q('flowRun').hidden = true;
     q('flowPlay').textContent = '▶ Play a typical run'; if (m) draw(); };
@@ -1642,7 +1628,6 @@ function renderFlow(q, data) {
   const select = i => { s.active = i === s.active ? -1 : i; draw(); };
   q('flowRemarks').addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (b) select(+b.dataset.i); });
   q('flowPlay').addEventListener('click', () => s.run ? stopRun() : playRun());
-  q('flowWhatIf').addEventListener('change', e => tween(e.target.checked ? 1 : 0));
   q('flowTraffic').checked = s.traffic;
   q('flowTraffic').addEventListener('change', e => { s.traffic = e.target.checked; q('flowTrafficLayer').innerHTML = s.traffic ? flowTraffic(m) : ''; });
   q('flowSafe').addEventListener('change', draw);
