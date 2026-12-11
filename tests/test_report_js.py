@@ -524,3 +524,16 @@ def test_one_agent_or_no_agent_graph_has_no_agent_line():
     del report["graph"]["agent_graph"]
     report["availability"] = {"graph": {"available": False}}
     assert _render(report)["agentcount"] == ""
+
+
+def test_two_agents_with_a_router_reads_as_one_other():
+    assert "The input has 2 agents: 1 router and 1 other." in _render(_with_agents(["r", "b"], "r"))["agentcount"]
+
+
+def test_the_overview_without_a_router_says_only_the_count():
+    names = [f"a{i}" for i in range(7)]
+    overview = {"overview": {"workflows": [{"name": "wf", "runs": 3, "spend": 10.0, "replaceable": 0, "findings": 0}],
+                             "totals": {"spend": 10.0, "replaceable": 0, "findings": 0}},
+                "reports": {"wf": _with_agents(names, None)}}
+    row = _render(overview)["workflows"]
+    assert "3 runs · 7 agents</span>" in row and "router" not in row

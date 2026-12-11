@@ -1247,7 +1247,7 @@ const showBrand = (q, on) => { q('brand').hidden = !on; q('brandFoot').hidden = 
 function agentCountText(ag) {
   const n = (ag?.agents || []).length;
   if (n < 2) return '';
-  return ag.router && ag.agents.some(a => a.id === ag.router) ? `${plural(n, 'agent')}: 1 router and ${count(n - 1)} others` : plural(n, 'agent');
+  return ag.router && ag.agents.some(a => a.id === ag.router) ? `${plural(n, 'agent')}: 1 router and ${plural(n - 1, 'other')}` : plural(n, 'agent');
 }
 
 function renderReport(root, data, { name = '', meta = [], showEvent = null, declareReadOnly = null, restored = false, brand = false } = {}) {
