@@ -2113,8 +2113,9 @@ function renderSavings(q, data) {
 function renderOverviewRows(q, o, reports) {
   const rows = o.workflows || [], labels = o.risk_labels || {};
   const agents = r => Object.keys(reports?.[r.name]?.mine?.by_agent || {}).length;
-  // the same wording as the workflow's own report when its graph names the agents and the router
-  const agentsNote = r => agentCountText(reports?.[r.name]?.graph?.agent_graph) || (agents(r) > 1 ? plural(agents(r), 'agent') : '');
+  // the same count and wording as the workflow's own report whenever it has an agent graph; the old count only without one
+  const agentsNote = r => { const ag = reports?.[r.name]?.graph?.agent_graph;
+    return ag ? agentCountText(ag) : agents(r) > 1 ? plural(agents(r), 'agent') : ''; };
   const max = Math.max(0, ...rows.map(r => r.spend || 0));
   const w = v => max ? 100 * (v || 0) / max : 0;
   q('workflows').querySelector('tbody').innerHTML = rows.map(r => `<tr>

@@ -537,3 +537,13 @@ def test_the_overview_without_a_router_says_only_the_count():
                 "reports": {"wf": _with_agents(names, None)}}
     row = _render(overview)["workflows"]
     assert "3 runs · 7 agents</span>" in row and "router" not in row
+
+
+def test_the_overview_count_follows_the_agent_graph_whenever_there_is_one():
+    # one agent in the graph: no agent line on the workflow's report, so none in the overview either
+    report = _with_agents(["solo"], None)
+    report["mine"]["by_agent"] = {"a": {"actions": []}, "b": {"actions": []}, "c": {"actions": []}}
+    overview = {"overview": {"workflows": [{"name": "wf", "runs": 3, "spend": 10.0, "replaceable": 0, "findings": 0}],
+                             "totals": {"spend": 10.0, "replaceable": 0, "findings": 0}}, "reports": {"wf": report}}
+    assert "agent" not in _render(overview)["workflows"]
+    assert _render(report)["agentcount"] == ""
