@@ -431,6 +431,7 @@
 .sheet .fl-remarks { list-style: none; margin: 8px 0 10px; padding: 0; display: grid; gap: 8px; }
 .sheet .fl-remarks li { display: grid; grid-template-columns: 26px 1fr; gap: 8px; font-size: 13.5px; padding: 6px; border-radius: 8px; border: 1px solid transparent; }
 .sheet .fl-remarks li.on { border-color: var(--rule); background: var(--paper); }
+.sheet .fl-remarks .fl-note { display: inline-block; margin-top: 2px; font-size: 12px; font-weight: 600; letter-spacing: .02em; color: var(--ink-2); text-decoration: none; cursor: default; }
 .sheet .fl-n { width: 24px; height: 24px; border-radius: 50%; border: 0; background: var(--bad); color: var(--o7-on-strong); font: 800 12px var(--sans); cursor: pointer; }
 .sheet .fl-n.plain { background: var(--ink-2); }
 .sheet .fl-sv { font-family: var(--mono); font-weight: 700; color: var(--shared); }
@@ -506,3 +507,5 @@
 /* the theme toggle the host adds to .tools (ProfilerReport.themeToggle): a sun in the dark theme, a moon in the light */
 .sheet .theme-toggle { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 44px; min-height: 32px; }
 .sheet .theme-toggle svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.sheet .tbl .answer { font-weight: 600; color: var(--ink); }
+.sheet .tbl .answer[data-answer="INSUFFICIENT_EVIDENCE"] { font-weight: 400; color: var(--ink-2); }

@@ -218,6 +218,7 @@ def _workflow_view(report: dict) -> dict:
     graph = report.get("graph")
     return {
         "mode": report.get("mode"),
+        **_capacity_view(report),
         "summary": summary,
         "mine": mine,
         "observe": observe,
@@ -237,6 +238,32 @@ def _workflow_view(report: dict) -> dict:
         "data_quality": {"gaps": [_pick(g, ("key", "label", "status", "effect", "unpriced"))
                                   for g in _list(_pick(report.get("data_quality"), ("gaps",)).get("gaps"))]},
     }
+
+
+def _capacity_view(report: dict) -> dict:
+    """The capacity view's numbers (report.js ``renderCapacity``): the size per run and per agent, how it moves
+    with the assumed value of a call, and which inputs came from the traces. Only the fields it reads; the
+    solve's working and the notes written for developers are never written to the page."""
+    profile, formula = report.get("profile"), report.get("formula")
+    if not isinstance(profile, dict) or not _pick(profile.get("x"), ("x",)):
+        return {}
+    out = {"x": _pick(profile.get("x"), ("x",)), "y": _pick(profile.get("y"), ("y",)),
+           "sensitivity": [{**_pick(s, ("ratio",)), "x": _pick(s.get("x"), ("x",))}
+                           for s in _list(profile.get("sensitivity")) if isinstance(s, dict)]}
+    agents = _pick(profile.get("by_agent"), ("agents",)).get("agents")
+    if isinstance(agents, list):
+        out["by_agent"] = {"agents": [_pick(a, ("agent", "demand", "x")) for a in agents if isinstance(a, dict)]}
+    defaults = _pick(formula, ("defaults",)).get("defaults")
+    provenance = _pick(defaults, ("provenance",)).get("provenance")
+    return {"profile": out, "formula": {
+        "used": _pick(_pick(formula, ("used",)).get("used"), ("unit_cost", "unit_value", "capacity_headroom", "demand_model")),
+        "defaults": {
+            **_pick(defaults, ("demand_model",)),
+            "usage_stats": _pick(_pick(defaults, ("usage_stats",)).get("usage_stats"), ("count", "p50", "max")),
+            "provenance": {k: _pick(provenance[k], ("label",))
+                           for k in ("unit_cost", "unit_value", "capacity_headroom", "max_demand")
+                           if isinstance(provenance, dict) and k in provenance},
+        }}}
 
 
 def _names_shown(value: Any, key: str = "") -> set[str]:
