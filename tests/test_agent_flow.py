@@ -142,13 +142,19 @@ def test_closing_labels_read_as_labels_and_for_information_is_gone(flow):
     assert "Nothing to save" not in loop and "shown so the path" not in loop and loop.count("No saving") == 1
     assert '<span class="fl-note">Not priced yet</span>' in items["Agents fetch the same data"]
     assert '<span class="fl-note">Adds nothing to the total</span>' in html
-    assert ".fl-note" in (JS.parent / "report.css").read_text(encoding="utf-8")
+    # a label, not a sentence or a link: smaller than the remark's 13.5px, the theme's muted ink, no underline
+    rule = re.search(r"\.sheet \.fl-remarks \.fl-note \{([^}]*)\}", (JS.parent / "report.css").read_text(encoding="utf-8")).group(1)
+    assert "font-size: 12px" in rule and "color: var(--ink-2)" in rule and "text-decoration: none" in rule
 
 
 def test_priced_remarks_keep_their_saving_line(flow):
     html = flow["flowRemarks"]["text"]
     assert re.search(r'<span class="fl-sv">\$[0-9.]+</span> <span class="pill [^"]*">counted</span>', html)
-    assert "fl-note" not in "".join(i for i in html.split("<li ")[1:] if "fl-sv" in i)
+    priced = [i for i in html.split("<li ")[1:] if "fl-sv" in i]
+    assert "fl-note" not in "".join(priced)
+    # the same saving lines as before this change
+    assert [re.search(r"<br>(.*)</span></li>", i).group(1) for i in priced] == [
+        f'<span class="fl-sv">${v}</span> <span class="pill review">counted</span>' for v in ("0.115", "0.020", "0.028")]
 
 
 def test_a_findings_own_agent_places_its_saving(loan):
