@@ -123,12 +123,32 @@ def test_the_priced_remarks_add_up_to_the_workflows_headline(loan, flow):
 def test_remarks_that_are_not_counted_say_so_and_carry_no_price(flow):
     items = flow["flowRemarks"]["text"].split("<li ")[1:]
     plain = [i for i in items if "fl-sv" not in i]
-    assert plain and all(any(n in i for n in ("Not priced yet", "Adds nothing to the total", "For information")) for i in plain)
+    assert plain and all(any(n in i for n in ("Not priced yet", "Adds nothing to the total", "No saving: shown for context")) for i in plain)
+    assert all('<span class="fl-note">' in i for i in plain)
     text = _plain(flow["flowRemarks"]["text"])
     assert "Script a fixed sequence" in text and "already counted above" in text  # the chain, in no sum
     assert "both call" in text and "get_transaction_history" in text  # the duplicate fetch, not priced
     assert "Rare but costly" in text and "compliance-review" in text
     assert "A loop back" in text and "document-collection" in text
+
+
+def test_closing_labels_read_as_labels_and_for_information_is_gone(flow):
+    html = flow["flowRemarks"]["text"]
+    assert "For information" not in html and "For information" not in JS.read_text(encoding="utf-8")
+    items = {re.search(r"<b>(.*?)</b>", i).group(1): i for i in html.split("<li ")[1:]}
+    for title in ("Rare but costly", "A loop back"):
+        assert '<span class="fl-note">No saving: shown for context</span>' in items[title]
+    loop = _plain(items["A loop back"])
+    assert "Nothing to save" not in loop and "shown so the path" not in loop and loop.count("No saving") == 1
+    assert '<span class="fl-note">Not priced yet</span>' in items["Agents fetch the same data"]
+    assert '<span class="fl-note">Adds nothing to the total</span>' in html
+    assert ".fl-note" in (JS.parent / "report.css").read_text(encoding="utf-8")
+
+
+def test_priced_remarks_keep_their_saving_line(flow):
+    html = flow["flowRemarks"]["text"]
+    assert re.search(r'<span class="fl-sv">\$[0-9.]+</span> <span class="pill [^"]*">counted</span>', html)
+    assert "fl-note" not in "".join(i for i in html.split("<li ")[1:] if "fl-sv" in i)
 
 
 def test_a_findings_own_agent_places_its_saving(loan):
