@@ -1,5 +1,6 @@
 """The steps table says, for every step, the report's answer: deterministic, non-deterministic, or not enough evidence."""
 import re
+from pathlib import Path
 
 from test_report_js import _render
 
@@ -60,10 +61,19 @@ def test_each_reason_for_not_enough_evidence_stays_on_the_row():
 def test_a_step_without_a_classification_has_no_label():
     page = _render(_report([_step("old"), _step("det", "DETERMINISTIC")]))
     rows = _rows(page)
-    assert _cell(rows["old"], "Answer") == ""
+    assert re.search(r"<td></td>\s*<td data-label=\"Repeats\">", rows["old"])  # an empty cell, no label
     assert "<span class=\"muted\">None</span>" in _cell(rows["old"], "Repeats")
     assert page["answers"] == "1 step: 1 deterministic, 0 non-deterministic, 0 not enough evidence"
     assert _render(_report([_step("old")]))["answers"] == ""
+
+
+def test_older_results_with_no_answers_keep_the_table_as_it_was():
+    page = _render(_report([_step("old"), _step("older", cost=0.0)]))
+    assert page["answers"] == ""
+    assert "Answer" not in page["steps"]
+    assert "<th>Step</th>" in page["steps"] and "<th>Repeats</th>" in page["steps"]
+    assert re.search(r'<tr class="more"><td colspan="4">', page["steps"])
+    assert len(re.findall(r"<td", _rows(page)["old"])) == 4
 
 
 def test_headline_and_repeats_cells_are_what_they_were():
@@ -71,8 +81,24 @@ def test_headline_and_repeats_cells_are_what_they_were():
     report = _report(ACTIONS, opp)
     report["summary"]["replaceable"] = {"cost": 1.5, "findings": 1}
     page = _render(report)
+    # the figures as the renderer showed them before the Answer column (checked against the previous report.js)
     assert page["head"] == "<b>15%</b> of this workflow’s spend went to calls a rule, a script or a cache could replace."
+    assert page["says"] == (
+        "<li>One run costs about <b>$3.33</b>.</li><li>The biggest cost is <span class=\"step\">det</span>: <b>$3.00</b>, "
+        "30% of the spend.</li><li><b>$1.50</b> (15%) went to calls a rule, a script or a cache could replace, from 1 finding, "
+        "each call counted once.</li><li>There is 1 change to try, on the rows marked <strong>Try:</strong> in the table below.</li>"
+        "<li>For 1 step, the report can’t tell yet whether calls repeat: it needs more runs of this workflow.</li>")
+    assert {n: _cell(x, "Cost") for n, x in _rows(page).items()} == {
+        "det": '$3.00<span class="note">30%</span>', "non": '$2.00<span class="note">20%</span>',
+        "few": '$1.00<span class="note">10%</span>'}
     assert {n: _cell(x, "Repeats") for n, x in _rows(page).items()} == {
         "det": '<div class="find">3 of 4 calls, $1.50</div>',
         "non": '<span class="muted">None</span>',
         "few": '<span class="muted">Can’t tell yet</span>'}
+
+
+def test_the_label_is_words_in_theme_colours():
+    # the answer is its words, never a colour alone; its colours are the theme's own ink, so it reads in light and dark
+    css = (Path(__file__).parent.parent / "src" / "profiler_client" / "static" / "report.css").read_text(encoding="utf-8")
+    rules = re.findall(r"\.sheet \.tbl \.answer[^{]*\{([^}]*)\}", css)
+    assert rules and all(re.findall(r"color:\s*([^;]+)", r) == [c] for r, c in zip(rules, ("var(--ink)", "var(--ink-2)")))

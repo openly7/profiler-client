@@ -450,6 +450,10 @@ function renderSteps(q, data, showAllSteps) {
   q('answers').textContent = answered.length
     ? `${plural(answered.length, 'step')}: ${count(tally('DETERMINISTIC'))} deterministic, ${count(tally('NON_DETERMINISTIC'))} non-deterministic, ${count(tally('INSUFFICIENT_EVIDENCE'))} not enough evidence` : '';
   q('answers').hidden = !answered.length;
+  // older stored results carry no answer: no Answer column, the table as it was
+  const cols = answered.length ? 5 : 4;
+  q('steps').querySelector('thead').innerHTML = `<tr><th>Step</th><th class="barh"><span class="sr">Share of spend</span></th><th class="num">Cost</th>${
+    answered.length ? '<th>Answer</th>' : ''}<th>Repeats</th></tr>`;
   const tries = s => {
     const order = Object.keys(KIND), finds = [...s.finds].sort((x, y) => order.indexOf(x.type) - order.indexOf(y.type));
     const acts = [...new Set(finds.map(o => o.type === 'EXTRACT_DETERMINISTIC_SUBSTEP'
@@ -487,9 +491,9 @@ function renderSteps(q, data, showAllSteps) {
       <td data-label="Step">${stepName(s.node)}<span class="note">${plural(s.occurrences, 'call')}</span></td>
       <td class="barcell"><div class="spendbar"><i style="width:${max ? 100 * (s.total_cost || 0) / max : 0}%"></i><i class="rep" style="width:${max ? 100 * s.repeat / max : 0}%"></i></div></td>
       <td class="num" data-label="Cost">${s.total_cost ? `${money(s.total_cost)}<span class="note">${share(s.total_cost, cost)}</span>` : '—<span class="note">none recorded</span>'}</td>
-      <td data-label="Answer">${answer(s)}</td>
+      ${answered.length ? `<td${answer(s) ? ' data-label="Answer"' : ''}>${answer(s)}</td>` : ''}
       <td data-label="Repeats">${repeats(s)}</td></tr>` +
-      (acts.length ? `<tr class="try" data-node="${esc(s.node)}"><td colspan="5">${acts.map(a => `<strong>Try:</strong> ${a}`).join('<br>')}</td></tr>` : '');
+      (acts.length ? `<tr class="try" data-node="${esc(s.node)}"><td colspan="${cols}">${acts.map(a => `<strong>Try:</strong> ${a}`).join('<br>')}</td></tr>` : '');
   };
   // more than one agent: its steps under its name, with its spend; its steps with no cost and no finding fold into one line
   const agents = [...new Set(steps.map(s => s.agent))];
@@ -498,11 +502,11 @@ function renderSteps(q, data, showAllSteps) {
   agents.sort((x, y) => (spent(y) || 0) - (spent(x) || 0) || x.localeCompare(y));
   const grouped = agents.length > 1 ? agents.map(a => {
     const mine = steps.filter(s => s.agent === a), rows = mine.filter(s => shown.includes(s)), folded = mine.length - rows.length;
-    return `<tr class="agent"><th colspan="5" scope="rowgroup">${stepName(a)}${spent(a) !== null
+    return `<tr class="agent"><th colspan="${cols}" scope="rowgroup">${stepName(a)}${spent(a) !== null
       ? ` <span class="k">${spent(a) ? `${money(spent(a))}, ${share(spent(a), cost)} of spend` : 'no cost recorded'}</span>` : ''}</th></tr>` + rows.map(row).join('') +
-      (folded ? `<tr class="fold"><td colspan="5">${plural(folded, 'more step')} recorded no cost and no repeats.</td></tr>` : '');
+      (folded ? `<tr class="fold"><td colspan="${cols}">${plural(folded, 'more step')} recorded no cost and no repeats.</td></tr>` : '');
   }).join('') : null;
-  q('steps').querySelector('tbody').innerHTML = (grouped ?? shown.map(row).join('')) + (steps.length > listed.length ? `<tr class="more"><td colspan="5">${showAllSteps
+  q('steps').querySelector('tbody').innerHTML = (grouped ?? shown.map(row).join('')) + (steps.length > listed.length ? `<tr class="more"><td colspan="${cols}">${showAllSteps
       ? `<button class="link" type="button" data-steps="less">Hide the steps with no cost and no repeats</button>`
       : `${plural(steps.length - listed.length, 'more step')} recorded no cost and no repeats. <button class="link" type="button" data-steps="all">Show them</button>`}</td></tr>` : '');
 }
@@ -584,7 +588,7 @@ const SHEET = HEAD + `
     <p class="keys" aria-hidden="true"><span class="key"><b></b>Spend</span><span class="key"><b class="rep"></b>Spent on repeats</span></p>
     <p class="why" data-r="answers" hidden></p>
     <table class="tbl" data-r="steps">
-      <thead><tr><th>Step</th><th class="barh"><span class="sr">Share of spend</span></th><th class="num">Cost</th><th>Answer</th><th>Repeats</th></tr></thead>
+      <thead></thead>
       <tbody></tbody>
     </table>
     <p class="why">Each % is that step's share of the workflow's total spend. <code>llm_call ← X</code> is the model deciding what to do after X. A tool's cost includes the LLM calls that chose it, so those dollars also appear in the <code>llm_call</code> rows: rows overlap, and their % don't add up to 100. A dash: the trace records no cost for that step, as for most tool calls.</p>

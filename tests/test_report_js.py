@@ -121,7 +121,7 @@ def test_where_the_money_went_is_grouped_by_agent_with_the_agent_map_figures():
     rows = re.findall(r'<tr class="(agent|fold)">.*?</tr>', _render(report)["steps"])
     assert rows == ["agent", "agent", "fold"]
     steps = _render(report)["steps"]
-    assert re.search(r'<th colspan="5" scope="rowgroup"><span class="step">sup</span> <span class="k">\$10\.00, 100% of spend', steps)
+    assert re.search(r'<th colspan="4" scope="rowgroup"><span class="step">sup</span> <span class="k">\$10\.00, 100% of spend', steps)
     assert "1 more step recorded no cost and no repeats." in steps
 
 
