@@ -492,3 +492,35 @@ def test_the_overview_names_the_calls_no_price_covers():
     assert "no price" not in _render(overview(0))["svEstimate"]  # only when there are unpriced calls
     assert "1,003 calls have no price, so the spend leaves them out." in _render(overview(1000, 3))["svEstimate"]
     assert "1 call has no price, so the spend leaves it out." in _render(overview(1, 0))["svEstimate"]
+
+
+def _with_agents(agents, router):
+    # the agent line reads only graph.agent_graph; the map is left out so these made-up agents need no layout
+    report = _report()
+    report["availability"] = {"graph": {"available": False}}
+    report["graph"]["agent_graph"] = {"router": router, "agents": [{"id": a, "rank": i} for i, a in enumerate(agents)]}
+    return report
+
+
+def test_the_workflow_report_says_how_many_agents_the_input_has_and_names_the_router():
+    names = [f"secret-agent-{i}" for i in range(8)]
+    page = _render(_with_agents(names, names[0]))
+    assert "The input has 8 agents: 1 router and 7 others." in page["agentcount"]
+    assert "secret-agent" not in page["agentcount"]  # a count only, so share-safe labels have nothing to hide
+    assert "The input has 7 agents." in _render(_with_agents(names[:7], None))["agentcount"]
+
+
+def test_the_overview_count_uses_the_same_wording_as_the_workflow_report():
+    names = [f"a{i}" for i in range(8)]
+    report = _with_agents(names, names[0])
+    overview = {"overview": {"workflows": [{"name": "wf", "runs": 3, "spend": 10.0, "replaceable": 0, "findings": 0}],
+                             "totals": {"spend": 10.0, "replaceable": 0, "findings": 0}}, "reports": {"wf": report}}
+    assert "3 runs · 8 agents: 1 router and 7 others" in _render(overview)["workflows"]
+
+
+def test_one_agent_or_no_agent_graph_has_no_agent_line():
+    assert _render(_with_agents(["solo"], "solo"))["agentcount"] == ""
+    report = _report()
+    del report["graph"]["agent_graph"]
+    report["availability"] = {"graph": {"available": False}}
+    assert _render(report)["agentcount"] == ""
