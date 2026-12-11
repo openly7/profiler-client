@@ -1464,12 +1464,12 @@ function flowRemarks(m) {
   const median = typical[Math.floor(typical.length / 2)] || 0;
   for (const a of m.agents.values()) {
     if (a.id !== m.ag.router && m.runs && a.runs <= m.runs / 4 && median && perRun(a) >= 3 * median)
-      out.push({ at: top(a.id), on: [a.id], save: null, note: 'For information', title: 'Rare but costly',
+      out.push({ at: top(a.id), on: [a.id], save: null, note: 'No saving: shown for context', title: 'Rare but costly',
         text: n => `${n(a.id)} ran in ${a.runs} of ${m.runs} runs, at about ${money(perRun(a))} a run: ${Math.round(perRun(a) / median)}× the typical agent’s.` });
   }
   for (const l of m.links.filter(l => l.kind === 'direct' && l.mode === 'return'))
-    out.push({ at: top(l.from_agent), on: [l.from_agent, l.to_agent], save: null, note: 'For information', title: 'A loop back',
-      text: n => `${n(l.from_agent)} handed work back to ${n(l.to_agent)} in ${plural(l.loop?.runs ?? l.runs, 'run')}. Nothing to save; shown so the path isn’t a surprise.` });
+    out.push({ at: top(l.from_agent), on: [l.from_agent, l.to_agent], save: null, note: 'No saving: shown for context', title: 'A loop back',
+      text: n => `${n(l.from_agent)} handed work back to ${n(l.to_agent)} in ${plural(l.loop?.runs ?? l.runs, 'run')}.` });
   return out;
 }
 
@@ -1601,7 +1601,7 @@ function renderFlow(q, data) {
     const n = id => `<code>${esc(s.label(id))}</code>`;
     q('flowRemarks').innerHTML = s.remarks.map((r, i) => `<li data-i="${i}" class="${i === s.active ? 'on' : ''}">` +
       `<button type="button" class="fl-n${r.save == null ? ' plain' : ''}" data-i="${i}" aria-pressed="${i === s.active}">${i + 1}</button>` +
-      `<span><b>${esc(r.title)}</b> ${r.text(n)}<br>${r.save != null ? `<span class="fl-sv">${money(r.save)}</span> <span class="pill ${TIER.medium[0]}">counted</span>` : `<span class="note">${esc(r.note || '')}</span>`}</span></li>`).join('');
+      `<span><b>${esc(r.title)}</b> ${r.text(n)}<br>${r.save != null ? `<span class="fl-sv">${money(r.save)}</span> <span class="pill ${TIER.medium[0]}">counted</span>` : `<span class="fl-note">${esc(r.note || '')}</span>`}</span></li>`).join('');
     q('flowPins').innerHTML = s.remarks.map((r, i) => `<g class="fl-pin${r.save == null ? ' plain' : ''}${i === s.active ? ' on' : ''}"><circle cx="${r.at[0]}" cy="${r.at[1]}" r="11"></circle>` +
       `<text x="${r.at[0]}" y="${r.at[1] + 4}" text-anchor="middle">${i + 1}</text></g>`).join('');
     q('flowSum').innerHTML = `<b>${money(m.total)}</b> spent · ${money(m.saved)} (${share(m.saved, m.total)}) could be saved` +
