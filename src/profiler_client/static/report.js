@@ -538,6 +538,7 @@ const SHEET = HEAD + `
   <p class="notes" data-r="notes"></p>
   <p class="totals" data-r="totals"></p>
   <p class="scope" data-r="scope" hidden></p>
+  <p class="scope" data-r="agentcount" hidden></p>
   <section class="says">
     <h3>What your report says</h3>
     <ul data-r="says"></ul>
@@ -1256,6 +1257,14 @@ function renderCapacity(q, data) {
 
 const showBrand = (q, on) => { q('brand').hidden = !on; q('brandFoot').hidden = !on; };
 
+// how many agents the input has, from graph.agent_graph: a count only, never a name, so share-safe needs no care.
+// The router is one of them (the map draws it as a bar), so a workflow with one says so: "8 agents: 1 router and 7 others".
+function agentCountText(ag) {
+  const n = (ag?.agents || []).length;
+  if (n < 2) return '';
+  return ag.router && ag.agents.some(a => a.id === ag.router) ? `${plural(n, 'agent')}: 1 router and ${plural(n - 1, 'other')}` : plural(n, 'agent');
+}
+
 function renderReport(root, data, { name = '', meta = [], showEvent = null, declareReadOnly = null, restored = false, brand = false } = {}) {
   root.innerHTML = SHEET;
   const q = k => root.querySelector(`[data-r="${k}"]`);
@@ -1311,6 +1320,9 @@ function renderReport(root, data, { name = '', meta = [], showEvent = null, decl
   q('scope').innerHTML = wf && workflows.length > 1
     ? `This report covers one workflow, ${stepName(wf.name)}: ${plural(wf.num_runs, 'run')} of the ${count(allRuns)} in your dataset.` : '';
   q('scope').hidden = !(wf && workflows.length > 1);
+  const acText = agentCountText(data.graph?.agent_graph);
+  q('agentcount').innerHTML = acText ? `The input has ${acText}.` : '';
+  q('agentcount').hidden = !acText;
   renderSteps(q, data, false);
   drawMap(false);
   q('steps').addEventListener('click', e => {
@@ -2116,10 +2128,13 @@ function renderSavings(q, data) {
 function renderOverviewRows(q, o, reports) {
   const rows = o.workflows || [], labels = o.risk_labels || {};
   const agents = r => Object.keys(reports?.[r.name]?.mine?.by_agent || {}).length;
+  // the same count and wording as the workflow's own report whenever it has an agent graph; the old count only without one
+  const agentsNote = r => { const ag = reports?.[r.name]?.graph?.agent_graph;
+    return ag ? agentCountText(ag) : agents(r) > 1 ? plural(agents(r), 'agent') : ''; };
   const max = Math.max(0, ...rows.map(r => r.spend || 0));
   const w = v => max ? 100 * (v || 0) / max : 0;
   q('workflows').querySelector('tbody').innerHTML = rows.map(r => `<tr>
-      <td><button class="link open-wf" type="button" data-wf="${esc(r.name)}">${stepName(r.name)}</button><span class="note">${plural(r.runs, 'run')}${agents(r) > 1 ? ` · ${plural(agents(r), 'agent')}` : ''}</span></td>
+      <td><button class="link open-wf" type="button" data-wf="${esc(r.name)}">${stepName(r.name)}</button><span class="note">${plural(r.runs, 'run')}${agentsNote(r) ? ` · ${agentsNote(r)}` : ''}</span></td>
       <td class="barcell"><div class="spendbar"><i style="width:${w(r.spend)}%"></i><i class="rep" style="width:${w(r.replaceable)}%"></i></div></td>
       <td class="num" data-label="Spend">${money(r.spend)}</td>
       <td class="num" data-label="Could be replaced">${money(r.replaceable)}<span class="note">${r.spend ? share(r.replaceable || 0, r.spend) : ''}</span></td>
