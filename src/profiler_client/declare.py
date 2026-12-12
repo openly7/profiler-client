@@ -22,8 +22,10 @@ _WORD = re.compile(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])|\d+")
 
 def changes_something(name: str) -> bool:
     """True if ``name`` starts with a verb that changes something:
-    ``send_letter``, ``updateStatus``, ``Write``, ``mcp__crm__create_ticket``."""
-    words = [w.lower() for w in _WORD.findall(name.rsplit("__", 1)[-1])]
+    ``send_letter``, ``updateStatus``, ``Write``, ``mcp__crm__create_ticket``,
+    ``messaging.send_reply``. A server or service prefix (before ``__`` or the
+    last ``.``) is not part of the verb."""
+    words = [w.lower() for w in _WORD.findall(name.rsplit("__", 1)[-1].rsplit(".", 1)[-1])]
     return bool(words) and words[0] in CHANGING_VERBS
 
 

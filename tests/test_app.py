@@ -507,6 +507,8 @@ def _with_a_writing_tool(rows, tmp_path):
     ("Write", True), ("createTicket", True), ("mcp__crm__delete_contact", True), ("DELETE_ROW", True),
     ("get_application", False), ("Read", False), ("Bash", False), ("lookup_sender", False),
     ("mcp__send__lookup", False), ("settings", False), ("", False),
+    ("messaging.send_reply", True), ("helpdesk.update_ticket", True), ("release.apply_rollback", True),
+    ("crm.get_customer_context", False), ("update.get_status", False),
 ])
 def test_a_tool_changes_something_when_its_name_starts_with_such_a_verb(name, changes):
     assert declare.changes_something(name) is changes
