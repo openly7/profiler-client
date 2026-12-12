@@ -31,13 +31,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 from pathlib import Path
 
+from . import declare, workdirs
 from . import prices as token_prices
-from . import workdirs
 from .cli import parse_report, prepare_check, prepare_dataset, report_title, restore_names
-from .dataset import EVENTS, PrepareError, what_is_sent
+from .dataset import EVENTS, PrepareError, read_sealed, what_is_sent
 from .names import Names
 from .pseudonym import Pseudonymizer, new_key
-from .report import render_html
+from .report import read_name_lists, render_html
 
 # each app's cookie is named for its port (AppServer.cookie): browsers share cookies between the ports of one host
 COOKIE = "pc_session"
@@ -127,10 +127,13 @@ class Openly7:
                                           idempotent=True))["files"]
         return stored
 
-    def start_overview(self, file_id: str, prices: list[float] | dict[str, list[float]] | None) -> dict:
+    def start_overview(self, file_id: str, prices: list[float] | dict[str, list[float]] | None,
+                       changing: list[str] | None = None) -> dict:
         params: dict = {"kind": "overview"}
         if prices:
             params["token_prices"] = prices
+        if changing:  # the tools that change something, as the dataset names them (see declare.py)
+            params["context"] = declare.context(changing)
         return json.loads(self._call("POST", f"/api/files/{urllib.parse.quote(file_id)}/jobs",
                                      json.dumps(params).encode(), "application/json", idempotent=True))
 
@@ -166,6 +169,7 @@ class Session:
         self.raw_bytes = 0
         self.datasets = 0
         self.dataset: Path | None = None
+        self.changing: list[str] = []  # the dataset's tools that change something, declared with the analysis
         self.remote: Openly7 | None = None
         self.job_id: str | None = None
         self.report_json: bytes | None = None
@@ -204,12 +208,16 @@ class Session:
         finally:
             self.clear_raw()
         self.dataset, self.job_id, self.report_json, self.report_html = output / EVENTS, None, None, None
+        payload = self.dataset.read_bytes()
+        self.changing = declare.changing_tools(
+            events, read_name_lists(payload_sha256=read_sealed(payload)[0]["payload_sha256"]))
         if self.prices:  # a model outside the public vocabulary is a pseudonym in the events, so its price is too
             self.prices_param = token_prices.as_param(token_prices.keyed(self.prices, Names(Pseudonymizer(key)).model))
         return {"check": prepare_check(manifest, events, len(paths)), "events": manifest["events"],
                 "sessions": manifest["sessions"], "kept_names": manifest["kept_names"],
                 "prices_file": sorted(self.prices) if self.prices else None,
-                "sent": what_is_sent(self.dataset.read_bytes()), "trust": trust_line(keep_names, llm_inputs)}
+                "sent": what_is_sent(payload), "changing_tools": len(self.changing),
+                "trust": trust_line(keep_names, llm_inputs)}
 
     def submit(self, token: str, prices: list[float] | None) -> dict:
         if self.dataset is None:
@@ -224,7 +232,7 @@ class Session:
         stored = self.remote.upload(self.dataset)
         if stored.get("status") != "READY":
             raise RemoteError(f"Openly7 did not accept the dataset: {stored.get('reason') or stored.get('status')}")
-        job = self.remote.start_overview(stored["id"], prices)
+        job = self.remote.start_overview(stored["id"], prices, self.changing)
         self.job_id, self.report_json, self.report_html = job["id"], None, None
         return {"status": job["status"]}
 
