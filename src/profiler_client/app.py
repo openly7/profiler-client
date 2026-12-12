@@ -207,10 +207,12 @@ class Session:
             manifest, events = prepare_dataset(paths, output, keep_names=keep_names, llm_inputs=llm_inputs, **options)
         finally:
             self.clear_raw()
-        self.dataset, self.job_id, self.report_json, self.report_html = output / EVENTS, None, None, None
-        payload = self.dataset.read_bytes()
-        self.changing = declare.changing_tools(
+        self.dataset, self.changing = None, []  # nothing is sent until this dataset's tools are checked
+        payload = (output / EVENTS).read_bytes()
+        changing = declare.changing_tools(
             events, read_name_lists(payload_sha256=read_sealed(payload)[0]["payload_sha256"]))
+        self.dataset, self.changing, self.job_id, self.report_json, self.report_html = (
+            output / EVENTS, changing, None, None, None)
         if self.prices:  # a model outside the public vocabulary is a pseudonym in the events, so its price is too
             self.prices_param = token_prices.as_param(token_prices.keyed(self.prices, Names(Pseudonymizer(key)).model))
         return {"check": prepare_check(manifest, events, len(paths)), "events": manifest["events"],

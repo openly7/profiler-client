@@ -10,6 +10,9 @@ from __future__ import annotations
 
 import re
 
+from .dataset import PrepareError
+from .pseudonym import TOKEN
+
 CHANGING_VERBS = frozenset({
     "add", "append", "apply", "approve", "archive", "assign", "book", "cancel", "charge", "close", "commit",
     "create", "delete", "deploy", "disable", "edit", "email", "enable", "execute", "grant", "insert", "issue",
@@ -32,9 +35,16 @@ def changes_something(name: str) -> bool:
 def changing_tools(events: list[dict], names: dict[str, str]) -> list[str]:
     """The tools of ``events`` that change something, each as the dataset
     names it. ``names`` maps a pseudonym to its real name; a name the
-    dataset keeps as it is stands for itself."""
+    dataset keeps as it is stands for itself. A pseudonym ``names`` doesn't
+    hold raises ``PrepareError``: its tool can't be checked."""
     tools = {e["tool"].get("name") for e in events if isinstance(e.get("tool"), dict)}
-    return sorted(t for t in tools if isinstance(t, str) and changes_something(names.get(t, t)))
+    tools = {t for t in tools if isinstance(t, str)}
+    if any(TOKEN.fullmatch(t) and t not in names for t in tools):
+        # without the real name, a tool that changes something would go unmarked: stop rather than send that
+        raise PrepareError("NAME_LIST_UNREADABLE", "the name list kept on this machine for this dataset could not be "
+                           "read, so the app can't tell which tools change something. Nothing was sent. "
+                           "Choose the files and prepare again.")
+    return sorted(t for t in tools if changes_something(names.get(t, t)))
 
 
 def context(tools: list[str]) -> dict:
