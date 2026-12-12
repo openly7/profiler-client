@@ -16,8 +16,8 @@ from pathlib import Path
 import pytest
 from conftest import CANARIES
 
-from profiler_client import app, declare
-from profiler_client.dataset import read_sealed
+from profiler_client import app, declare, report
+from profiler_client.dataset import PrepareError, read_sealed
 
 CLIENT_TOKEN = "pc_" + "k" * 40
 
@@ -557,6 +557,50 @@ def test_the_send_screen_and_the_doc_say_tools_are_marked():
     doc = (Path(__file__).parent.parent / "docs" / "what-is-sent.md").read_text(encoding="utf-8")
     assert "which tools change something" in doc and "as the dataset carries them" in doc
 
+
+def test_a_pseudonym_with_no_name_is_refused_not_taken_as_read_only():
+    events = [{"tool": {"name": "h:" + "a" * 64}}, {"tool": {"name": "send_letter"}}]
+    with pytest.raises(PrepareError, match="NAME_LIST_UNREADABLE"):
+        declare.changing_tools(events, {})
+    assert declare.changing_tools(events, {"h:" + "a" * 64: "get_letter"}) == ["send_letter"]
+    assert declare.changing_tools([{"tool": {"name": "send_letter"}}], {}) == ["send_letter"]  # names kept
+
+
+def _damage_the_name_list(monkeypatch, how):
+    """Read the dataset's name list only after ``how`` has damaged or removed it, as a broken disk would."""
+    real = app.read_name_lists
+
+    def read(directory=None, payload_sha256=None):
+        how(report.name_list_dir() / f"{payload_sha256}.json")
+        return real(directory, payload_sha256)
+    monkeypatch.setattr(app, "read_name_lists", read)
+
+
+@pytest.mark.parametrize("how", [lambda f: f.write_text("{not json", encoding="utf-8"), lambda f: f.unlink()],
+                         ids=["damaged", "missing"])
+def test_an_unreadable_name_list_stops_prepare_and_nothing_can_be_sent(local, openly7, transcript_rows, tmp_path,
+                                                                     monkeypatch, how):
+    _damage_the_name_list(monkeypatch, how)
+    path = _with_a_writing_tool(transcript_rows, tmp_path)
+    assert request(local, "PUT", f"/api/raw?name={path.name}", path.read_bytes())[0] == 200
+    code, _, body = request(local, "POST", "/api/prepare", {})
+    assert code == 400 and "NAME_LIST_UNREADABLE" in json.loads(body)["error"]
+    assert "name list" in json.loads(body)["error"]
+    code, _, body = request(local, "POST", "/api/submit", {"token": CLIENT_TOKEN, "prices": None})
+    assert code == 400 and "prepare the files first" in json.loads(body)["error"]
+    assert openly7.seen == [] and openly7.job is None
+
+
+def test_a_failed_prepare_does_not_send_the_last_datasets_declaration(local, openly7, transcript_rows, tmp_path,
+                                                                      monkeypatch):
+    assert run_through_prepare(local, _with_a_writing_tool(transcript_rows, tmp_path))["changing_tools"] == 1
+    _damage_the_name_list(monkeypatch, lambda f: f.unlink())
+    path = _with_a_writing_tool(transcript_rows, tmp_path)
+    assert request(local, "PUT", f"/api/raw?name={path.name}", path.read_bytes())[0] == 200
+    assert request(local, "POST", "/api/prepare", {})[0] == 400
+    code, _, body = request(local, "POST", "/api/submit", {"token": CLIENT_TOKEN, "prices": None})
+    assert code == 400 and "prepare the files first" in json.loads(body)["error"]
+    assert openly7.seen == [] and openly7.job is None
 
 def run_through_prepare(local, path, options=None):
     assert request(local, "PUT", f"/api/raw?name={path.name}", path.read_bytes())[0] == 200
