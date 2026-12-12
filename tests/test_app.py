@@ -11,11 +11,12 @@ import threading
 import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 import pytest
 from conftest import CANARIES
 
-from profiler_client import app
+from profiler_client import app, declare
 from profiler_client.dataset import read_sealed
 
 CLIENT_TOKEN = "pc_" + "k" * 40
@@ -490,3 +491,75 @@ def test_on_windows_closing_the_console_window_deletes_the_files_it_copied(tmp_p
         assert not workdir.exists()
     finally:
         ctypes.windll.kernel32.SetConsoleCtrlHandler(handler, False)
+
+
+def _with_a_writing_tool(rows, tmp_path):
+    """The transcript, with its Read call turned into a call to a tool of the user's own that sends something."""
+    text = "".join(json.dumps(r) + "\n" for r in rows)
+    assert '"name": "Read"' in text
+    path = tmp_path / "writes.jsonl"
+    path.write_text(text.replace('"name": "Read"', '"name": "send_acme_letter"'), encoding="utf-8")
+    return path
+
+
+@pytest.mark.parametrize("name, changes", [
+    ("send_letter", True), ("update_application_status", True), ("place_hold", True), ("write_letter", True),
+    ("Write", True), ("createTicket", True), ("mcp__crm__delete_contact", True), ("DELETE_ROW", True),
+    ("get_application", False), ("Read", False), ("Bash", False), ("lookup_sender", False),
+    ("mcp__send__lookup", False), ("settings", False), ("", False),
+    ("messaging.send_reply", True), ("helpdesk.update_ticket", True), ("release.apply_rollback", True),
+    ("crm.get_customer_context", False), ("update.get_status", False),
+])
+def test_a_tool_changes_something_when_its_name_starts_with_such_a_verb(name, changes):
+    assert declare.changes_something(name) is changes
+
+
+def test_tools_that_change_something_are_declared_by_pseudonym(local, openly7, transcript_rows, tmp_path):
+    out = run_through_prepare(local, _with_a_writing_tool(transcript_rows, tmp_path))
+    assert out["changing_tools"] == 1
+    code, _, body = request(local, "POST", "/api/submit", {"token": CLIENT_TOKEN, "prices": [1.25, 10]})
+    assert code == 200, body
+    declared = openly7.job["context"]["workflows"]["*"]["side_effect_operations"]
+    assert len(declared) == 1 and re.fullmatch(r"h:[0-9a-f]{64}", declared[0])
+    # it is the name the dataset gives the sending tool, and no other tool's
+    tools = {e["tool"]["name"] for e in openly7.events if e.get("tool")}
+    assert declared[0] in tools and len(tools) > 1
+    assert openly7.job == {"kind": "overview", "token_prices": [1.25, 10.0], "context": openly7.job["context"]}
+    assert openly7.job["context"] == {"workflows": {"*": {"side_effect_operations": declared}}}
+    sent = openly7.seen[1]["body"]
+    assert b"send_acme_letter" not in sent and not [c for c in CANARIES if c.encode() in sent]
+
+
+def test_with_names_kept_the_declared_tool_is_the_name_the_seal_lists(local, openly7, transcript_rows, tmp_path):
+    out = run_through_prepare(local, _with_a_writing_tool(transcript_rows, tmp_path), {"keep_names": True})
+    assert out["changing_tools"] == 1 and "send_acme_letter" in out["sent"]["clear_names"]
+    assert request(local, "POST", "/api/submit", {"token": CLIENT_TOKEN, "prices": None})[0] == 200
+    assert openly7.job == {"kind": "overview", "context": {"workflows": {"*": {"side_effect_operations": ["send_acme_letter"]}}}}
+
+
+def test_a_dataset_with_no_such_tool_sends_no_declaration(local, openly7, transcript_file):
+    out = run_through_prepare(local, transcript_file)
+    assert out["changing_tools"] == 0
+    assert request(local, "POST", "/api/submit", {"token": CLIENT_TOKEN, "prices": None})[0] == 200
+    assert openly7.job == {"kind": "overview"}
+
+
+def test_preparing_again_forgets_the_last_datasets_declaration(local, openly7, transcript_rows, transcript_file, tmp_path):
+    assert run_through_prepare(local, _with_a_writing_tool(transcript_rows, tmp_path))["changing_tools"] == 1
+    assert run_through_prepare(local, transcript_file)["changing_tools"] == 0
+    assert request(local, "POST", "/api/submit", {"token": CLIENT_TOKEN, "prices": None})[0] == 200
+    assert "context" not in openly7.job
+
+
+def test_the_send_screen_and_the_doc_say_tools_are_marked():
+    page = (Path(app.__file__).parent / "static" / "app.html").read_text(encoding="utf-8")
+    assert 'id="changing"' in page and "out.changing_tools" in page and "marked as changing something" in page
+    doc = (Path(__file__).parent.parent / "docs" / "what-is-sent.md").read_text(encoding="utf-8")
+    assert "which tools change something" in doc and "as the dataset carries them" in doc
+
+
+def run_through_prepare(local, path, options=None):
+    assert request(local, "PUT", f"/api/raw?name={path.name}", path.read_bytes())[0] == 200
+    code, _, body = request(local, "POST", "/api/prepare", options or {})
+    assert code == 200, body
+    return json.loads(body)

@@ -73,6 +73,7 @@ replaced by pseudonyms, is sent to Openly7. The report comes back here and is sh
   <h3 id="sent-h" hidden>What will be sent</h3>
   <ul class="tiles" id="sent" aria-labelledby="sent-h" hidden></ul>
   <p class="note" id="fingerprints" hidden></p>
+  <p class="note" id="changing" hidden></p>
   <div id="keptList" hidden><p class="note">Names sent as they are, as the seal lists them:</p><ul></ul></div>
   <button type="button" id="submit" disabled>Send to Openly7</button>
   <p id="progress" role="status"></p>
@@ -103,7 +104,7 @@ replaced by pseudonyms, is sent to Openly7. The report comes back here and is sh
   const defaultTrust = $('trust').textContent;
   function showSent(out, fingerprint) {
     const sent = out && out.sent, names = sent ? sent.clear_names : [];
-    for (const id of ['sent-h', 'sent', 'fingerprints', 'keptList']) $(id).hidden = !sent;
+    for (const id of ['sent-h', 'sent', 'fingerprints', 'changing', 'keptList']) $(id).hidden = !sent;
     say('trust', sent ? out.trust : defaultTrust);
     if (!sent) return;
     const tile = (n, label, extra = '') => {
@@ -120,6 +121,12 @@ replaced by pseudonyms, is sent to Openly7. The report comes back here and is sh
       tile(sent.events, 'events'));
     $('fingerprints').hidden = !fingerprint;
     say('fingerprints', `1 fingerprint per model call, no text (${sent.fingerprints.toLocaleString()} model calls).`);
+    // tools whose names say they change something: declared with the analysis, by the name the dataset carries
+    const changing = out.changing_tools || 0;
+    $('changing').hidden = !changing;
+    say('changing', `${changing.toLocaleString()} ${changing === 1 ? 'tool is' : 'tools are'} marked as changing something `
+      + '(a name that starts with send, update, write and the like), so the report does not count a saving that depends on '
+      + 'repeating one. Only the mark is sent, on the name the dataset already carries.');
     $('keptList').hidden = !names.length;
     $('keptList').querySelector('ul').replaceChildren(...names.map(n => {
       const li = document.createElement('li');

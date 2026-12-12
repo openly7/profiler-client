@@ -54,6 +54,11 @@ equal.
 - the analysis settings: the kind of report and, if you give them, the two token prices, or with
   `--prices-file` the prices per model, keyed by the model names the dataset carries (pseudonyms for
   models outside the public list);
+- with those settings, which tools change something: a tool whose name starts with a verb such as
+  send, update, write, place, create or delete is marked, so the report does not count a saving that
+  depends on repeating it. The mark is a list of tool names as the dataset carries them (pseudonyms,
+  or the names themselves if you chose to send names as they are). The send screen says how many
+  tools are marked. No other name and no text is added;
 - a random `Idempotency-Key` per request, so a retried request doesn't run twice.
 
 It downloads the report. The report holds pseudonyms only; the app restores
