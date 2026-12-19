@@ -310,6 +310,15 @@
 @media (max-width: 700px) { .sheet .allfind tr.held td, .sheet .allfind tr.held td:first-child { padding-left: 8px; padding-right: 8px; } }
 .sheet .allfind .readq { margin-top: 6px; color: var(--ink); }
 .sheet .allfind tr.fold .link { min-height: 44px; padding: 0 4px; }  /* "+N smaller findings on the same calls" */
+/* the held-out check: a badge per finding, its counts when opened; the same colours as the risk pills */
+.sheet details.check { margin-top: 6px; }
+.sheet details.check > summary { cursor: pointer; min-height: 24px; }
+.sheet details.check p { margin: 4px 0 0; }
+.sheet .ck { display: inline-block; font-size: 12px; font-weight: 700; padding: 1px 9px; border-radius: 99px; white-space: nowrap; }
+.sheet .ck[data-result="passed"] { background: var(--o7-shared-bg); color: var(--shared); }
+.sheet .ck[data-result="failed"] { background: var(--bad-bg); color: var(--bad); }
+.sheet .ck[data-result="insufficient_evidence"] { background: var(--estimate-bg); color: var(--estimate); }
+.sheet .ck[data-result="not_checkable"] { background: var(--paper); color: var(--ink-2); border: 1px solid var(--rule); }
 .sheet .allfind tr.held.sub td:first-child { padding-left: 24px; }  /* folded under the finding above */
 /* the capacity view: closed under the map until the reader opens it */
 .sheet details.capacity { margin-top:16px }

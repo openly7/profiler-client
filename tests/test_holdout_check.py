@@ -1,0 +1,475 @@
+"""The held-out check (issue #27), run in Node with a stand-in page.
+
+Some reports carry ``holdout_replay``: for each finding, whether it also held on runs that were not used to
+find it. ``entries`` is an object; its values are the entries, each joined to its finding by ``row``, the
+finding's index in that report's ``summary.findings``. The fixtures are real overview results from the
+demo agents, prepared by this client (names are pseudonyms) and passed through what the web app receives:
+``passed`` holds passed, failed and not-enough-data findings and a "Skip the LLM" next step that matches one
+entry; ``failed-counted`` holds a failed finding the headline counts. A reason the demo agents never produce
+is tested by changing one real entry's result and reason, never by building entries by hand.
+
+``today.json.gz`` is each fixture's pages, without the key, as the report drew them before the check: a
+report without the key must look the same, except for the one "Skip the LLM" sentence in the money-kind note.
+"""
+import copy
+import gzip
+import html
+import json
+import re
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from profiler_client.report import view
+
+JS = Path(__file__).parent.parent / "src" / "profiler_client" / "static" / "report.js"
+DATA = Path(__file__).parent / "data" / "holdout-check"
+SAVINGS = Path(__file__).parent / "data" / "savings-overview" / "report.json.gz"
+
+# a page with no browser: each [data-r] slot keeps what the report writes into it, and whether it's hidden.
+# It draws every view it is given: the overview (null) and each workflow's own report, one after the other.
+HARNESS = """
+const el = () => { const kids = new Map(); return { innerHTML: '', textContent: '', hidden: false, dataset: {}, style: {},
+  value: '', classList: { toggle() {}, add() {}, remove() {} }, on: {}, addEventListener(t, f) { this.on[t] = f; },
+  setAttribute(k, v) { this['@' + k] = v; }, kids,
+  querySelector: sel => { if (!kids.has(sel)) kids.set(sel, el()); return kids.get(sel); },
+  querySelectorAll: () => [], focus() {}, scrollIntoView() {}, childNodes: [], append() {} }; };
+const text = e => [e.innerHTML || e.textContent, ...[...e.kids.values()].map(text)].join('');
+let slots = new Map();
+const root = el(), tools = el();
+root.querySelector = sel => { const k = (sel.match(/data-r="?([^"\\]]+)/) || [])[1];
+  if (!k) return sel === '.tools' ? tools : null; if (!slots.has(k)) slots.set(k, el()); return slots.get(k); };
+globalThis.window = {};
+globalThis.CSS = { escape: x => x };
+require(process.argv[1]);
+let input = ''; process.stdin.on('data', d => { input += d; }).on('end', () => {
+  const { data, views } = JSON.parse(input), out = {};
+  for (const v of views) {
+    slots = new Map();
+    window.ProfilerReport.render(root, data, { name: 'demo', workflow: v });
+    out[v ?? ''] = Object.fromEntries([...slots].map(([k, e]) => [k, { text: text(e), hidden: e.hidden }]));
+  }
+  console.log(JSON.stringify(out));
+});
+"""
+
+SKIP_NOTE = "“Skip the LLM” counts the whole call as saved and assumes the step’s only output is the choice."
+
+
+def _pages(data: dict, views: list | None = None) -> dict:
+    """Each view's slots: '' is the overview (or the one report), a workflow's name is its own report."""
+    if views is None:
+        views = [None, *data.get("reports", {})] if "overview" in data else [None]
+    out = subprocess.run(["node", "-e", HARNESS, str(JS)], input=json.dumps({"data": data, "views": views}),
+                         capture_output=True, text=True, check=True, encoding="utf-8")
+    return json.loads(out.stdout)
+
+
+def _load(path: Path) -> dict:
+    with gzip.open(path, "rt", encoding="utf-8") as f:
+        return json.load(f)
+
+
+def _without_key(data: dict) -> dict:
+    data = copy.deepcopy(data)
+    for r in data.get("reports", {data.get("name"): data}).values():
+        r.pop("holdout_replay", None)
+    return data
+
+
+def _entries(report: dict) -> list[dict]:
+    return list(report["holdout_replay"]["entries"].values())
+
+
+def _words(html: str) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html)).strip()
+
+
+def _cents(text: str) -> list[float]:
+    return [float(m.replace(",", "")) for m in re.findall(r"\$([0-9][0-9,]*(?:\.[0-9]+)?)", text)]
+
+
+@pytest.fixture(scope="module")
+def passed():
+    return _load(DATA / "passed.json.gz")
+
+
+@pytest.fixture(scope="module")
+def failed():
+    return _load(DATA / "failed-counted.json.gz")
+
+
+@pytest.fixture(scope="module")
+def pages(passed):
+    return _pages(passed)
+
+
+def _workflow_with(data: dict, result: str) -> str:
+    return next(wf for wf, r in data["reports"].items() if any(e["result"] == result for e in _entries(r)))
+
+
+def _only(data: dict, wf: str) -> dict:
+    """One workflow's report on its own, as the web app shows a single-workflow job."""
+    return copy.deepcopy(data["reports"][wf])
+
+
+# --- the fixtures are what the server sends ---------------------------------------------------------
+
+def test_the_fixtures_carry_entries_as_an_object_joined_by_row(passed, failed):
+    for data in (passed, failed):
+        for r in data["reports"].values():
+            entries = r["holdout_replay"]["entries"]
+            assert isinstance(entries, dict) and entries
+            rows = [e["row"] for e in entries.values()]
+            assert sorted(rows) == list(range(len(r["summary"]["findings"])))
+            for e in entries.values():
+                f = r["summary"]["findings"][e["row"]]
+                assert (e["type"], e["nodes"]) == (f["type"], f["nodes"])
+
+
+# --- the badge, under the step name ------------------------------------------------------------------
+
+def test_each_result_draws_its_badge_under_the_step_name(passed, pages):
+    seen = set()
+    for wf, r in passed["reports"].items():
+        table = pages[wf]["all"]["text"]
+        for e in _entries(r):
+            seen.add(e["result"])
+        if any(e["result"] == "passed" for e in _entries(r)):
+            e = next(e for e in _entries(r) if e["result"] == "passed")
+            line = (f"{e['matched']:,} of {e['matched'] + e['mismatched']:,} calls matched, "
+                    f"out of {e['held_out_runs']:,} held-out run{'s' if e['held_out_runs'] != 1 else ''}")
+            assert "Passed on held-out runs" in table and line in _words(table)
+    assert seen == {"passed", "failed", "insufficient_evidence", "not_checkable"}
+    badges = " ".join(_words(d) for k, p in pages.items() if k
+                      for d in re.findall(r"<details[^>]*>(.*?)</details>", p["all"]["text"], re.DOTALL))
+    for head in ("Passed on held-out runs", "Failed on held-out runs", "Not enough data", "Not checked"):
+        assert head in badges
+    assert "on a step that may change something. Not recommended to apply" in badges
+    for word in ("verified", "ready"):
+        assert not re.search(rf"\b{word}\b", badges, re.IGNORECASE)
+
+
+def test_the_badge_sits_in_the_step_cell_of_its_own_row(passed):
+    # the row is the index in summary.findings, not the position on screen (counted rows come first)
+    wf = _workflow_with(passed, "passed")
+    report = _only(passed, wf)
+    target = next(e for e in _entries(report) if e["result"] == "passed")
+    page = _pages(report)[""]["all"]["text"]
+    rows = re.findall(r"<tr[^>]*>(.*?)</tr>", page, re.DOTALL)
+    hit = [r for r in rows if "Passed on held-out runs" in r]
+    assert len(hit) == sum(1 for e in _entries(report) if e["result"] == "passed")
+    first_cell = re.match(r"<td>(.*?)</td>", hit[0], re.DOTALL).group(1)
+    steps = " → ".join(target["nodes"])
+    assert steps in first_cell and first_cell.index(steps) < first_cell.index("Passed on held-out runs")
+
+
+def _on_screen(findings: list, row: int) -> bool:
+    """A row the table shows without opening anything: counted, or not folded under a counted one."""
+    f = findings[row]
+    return f["counted"] or f.get("covered_by") is None or not findings[f["covered_by"]]["counted"]
+
+
+def test_the_join_is_by_row_inside_one_report_of_an_overview(passed):
+    # move the passed entry to another row in one report: its badge moves with it, and no other
+    # report in the overview changes, as every report joins only its own entries
+    data = copy.deepcopy(passed)
+    wf = _workflow_with(data, "passed")
+    r = data["reports"][wf]
+    findings = r["summary"]["findings"]
+    e = next(e for e in _entries(r) if e["result"] == "passed")
+    other = next(x for x in _entries(r) if x["result"] != "passed" and _on_screen(findings, x["row"])
+                 and findings[x["row"]]["nodes"] != findings[e["row"]]["nodes"])
+    e["row"], other["row"] = other["row"], e["row"]
+    before, after = _pages(passed), _pages(data)
+    for k in before:
+        if k != wf:
+            assert after[k] == before[k]
+    rows = re.findall(r"<tr[^>]*>(.*?)</tr>", after[wf]["all"]["text"], re.DOTALL)
+    hit = next(x for x in rows if "Passed on held-out runs" in x)
+    assert " → ".join(findings[e["row"]]["nodes"]) in hit
+
+
+REASONS = [
+    ("failed", "mismatch_on_state_changing_step", "Failed on held-out runs",
+     "{m} on a step that may change something. Not recommended to apply"),
+    ("failed", "rate_below_bar", "Failed on held-out runs", "rate below the bar"),
+    ("insufficient_evidence", "too_few_calls", "Not enough data", "too few calls"),
+    ("insufficient_evidence", "too_few_held_out_runs", "Not enough data", "too few held-out runs"),
+    ("insufficient_evidence", "lower_bound_below_bar", "Not enough data", "confidence below the bar"),
+    ("insufficient_evidence", "template_slot", "Not enough data",
+     "a later step uses a value that changes from run to run, which can’t be checked yet"),
+    ("insufficient_evidence", "found_on_held_out_run", "Not enough data", "it was found on a run that is now held out"),
+    ("not_checkable", "not replayable", "Not checked", "This kind of finding can’t be checked yet"),
+    ("not_checkable", "not supported in this module", "Not checked", "This kind of finding can’t be checked yet"),
+    ("not_checkable", "candidate_not_rebuilt", "Not checked", "This kind of finding can’t be checked yet"),
+    ("not_checkable", "too_few_runs", "Not checked", "Too few runs in this workflow"),
+    ("not_checkable", "none_held_out", "Not checked", "Too few runs in this workflow"),
+]
+
+
+@pytest.mark.parametrize("result,reason,head,line", REASONS, ids=[r[1] for r in REASONS])
+def test_each_reason_is_said_in_words(passed, result, reason, head, line):
+    # one real entry, its result and reason set to the case (the demo agents don't produce every reason)
+    report = _only(passed, _workflow_with(passed, "passed"))
+    e = next(e for e in _entries(report) if e["result"] == "passed")
+    e["result"], e["reason"] = result, reason
+    if result == "not_checkable":
+        e["matched"] = e["mismatched"] = e["not_covered"] = None
+    e["mismatched"] = 1 if reason == "mismatch_on_state_changing_step" else e["mismatched"]
+    expect = line.format(m="1 mismatch")
+    row = next(x for x in re.findall(r"<tr[^>]*>(.*?)</tr>", _pages(report)[""]["all"]["text"], re.DOTALL)
+               if " → ".join(e["nodes"]) in x and head in x)
+    assert expect in _words(row).replace("'", "’")
+    if reason == "mismatch_on_state_changing_step":
+        e["mismatched"] = 3
+        page = _pages(report)[""]["all"]["text"]
+        assert "3 mismatches on a step that may change something" in _words(page)
+
+
+def test_opening_a_row_shows_the_counts_the_evidence_and_the_bar(passed):
+    report = _only(passed, _workflow_with(passed, "passed"))
+    e = next(e for e in _entries(report) if e["result"] == "passed")
+    page = _pages(report)[""]["all"]["text"]
+    detail = next(d for d in re.findall(r"<details[^>]*>(.*?)</details>", page, re.DOTALL) if "Passed on" in d)
+    words = _words(detail)
+    for part in (f"Matched: {e['matched']}", f"Mismatched: {e['mismatched']}", f"Not covered: {e['not_covered']}",
+                 f"Held-out runs: {e['held_out_runs']}", e["evidence"][1:], f"bar {e['bar']}"):
+        assert part in words
+
+
+# --- the summary strip ---------------------------------------------------------------------------------
+
+def test_the_strip_counts_each_state_whenever_the_key_is_there(passed, pages):
+    for wf, r in passed["reports"].items():
+        strip = pages[wf]["checkStrip"]
+        assert not strip["hidden"]
+        n = {s: sum(1 for e in _entries(r) if e["result"] == s)
+             for s in ("passed", "failed", "insufficient_evidence", "not_checkable")}
+        words = _words(strip["text"])
+        assert (f"{n['passed']} passed, {n['failed']} failed, {n['insufficient_evidence']} not enough data, "
+                f"{n['not_checkable']} not checked") in words
+
+
+# --- the next-step cards -------------------------------------------------------------------------------
+
+def _replay_card(page: dict) -> str:
+    cards = re.findall(r'<li class="card">(.*?)</li>\s*(?=<li class="card">|</ol>)', page["first"]["text"], re.DOTALL)
+    return next(c for c in cards if "Skip the LLM" in c)
+
+
+def test_a_replay_card_with_one_matching_entry_shows_the_badge(passed, pages):
+    wf = next(wf for wf, r in passed["reports"].items() if any(n["step"] == "replay" for n in r["summary"]["next_steps"]))
+    card = _replay_card(pages[wf])
+    assert 'class="stepl">Held-out check<' in card and ">Replay<" not in card
+    assert "Not enough data" in card and "too few calls" in card
+    assert "Run the change against past calls" not in card
+
+
+def test_a_replay_card_whose_match_is_not_unique_is_unchanged(passed):
+    # two entries with the card's type, steps and slice (a real entry, copied under a second key)
+    data = copy.deepcopy(passed)
+    wf = next(wf for wf, r in data["reports"].items() if any(n["step"] == "replay" for n in r["summary"]["next_steps"]))
+    r = data["reports"][wf]
+    card = next(n for n in r["summary"]["next_steps"] if n["step"] == "replay")
+    key, e = next((k, e) for k, e in r["holdout_replay"]["entries"].items()
+                  if (e["type"], e["nodes"], e["where"]) == (card["type"], card["nodes"], card.get("where")))
+    r["holdout_replay"]["entries"][key + "-copy"] = copy.deepcopy(e)
+    today = _pages(_without_key(passed), [wf])[wf]
+    assert _replay_card(_pages(data, [wf])[wf]) == _replay_card(today)
+
+
+def _cards(page: dict) -> list[str]:
+    return re.findall(r'<li class="card">(.*?)</li>\s*(?=<li class="card">|</ol>)', page["first"]["text"], re.DOTALL)
+
+
+def _replay_workflow(data: dict) -> str:
+    return next(wf for wf, r in data["reports"].items() if any(n["step"] == "replay" for n in r["summary"]["next_steps"]))
+
+
+def test_on_a_card_with_two_options_only_the_matched_one_changes(passed, pages):
+    # the real card holds a "Skip the LLM" replay option and an "Unstable result" option on the same step
+    wf = _replay_workflow(passed)
+    other = next(n for n in passed["reports"][wf]["summary"]["next_steps"]
+                 if n["step"] != "replay" and n["nodes"] == next(
+                     x for x in passed["reports"][wf]["summary"]["next_steps"] if x["step"] == "replay")["nodes"])
+    card = _replay_card(pages[wf])
+    assert html.escape(other["do"]) in card  # its own advice, as the page escapes it
+    assert card.count('class="do check"') == 1
+
+
+def test_the_label_changes_only_when_the_lead_option_matched(passed):
+    # the same real card with its options the other way round: the lead is no longer the replay, so the label
+    # stays the lead's, while the replay option still shows its badge
+    data = copy.deepcopy(passed)
+    wf = _replay_workflow(data)
+    steps = data["reports"][wf]["summary"]["next_steps"]
+    i = next(i for i, n in enumerate(steps) if n["step"] == "replay")
+    j = next(j for j, n in enumerate(steps) if j != i and n["nodes"] == steps[i]["nodes"])
+    steps[i], steps[j] = steps[j], steps[i]
+    card = _replay_card(_pages(data, [wf])[wf])
+    assert "Held-out check" not in card and f'class="stepl">{steps[i]["step"].capitalize()}<' in card
+    assert card.count('class="do check"') == 1 and "too few calls" in card
+
+
+def test_cards_without_a_replay_option_are_unchanged_with_the_key(passed, pages):
+    # turns cards, review, declare and investigate cards draw the same with or without the check
+    bare = _pages(_without_key(passed))
+    seen = 0
+    for wf in passed["reports"]:
+        now, before = _cards(pages[wf]), _cards(bare[wf])
+        assert len(now) == len(before)
+        for a, b in zip(now, before, strict=True):
+            if "class=\"do check\"" not in a:
+                assert a == b
+                seen += 1
+    assert seen and any("LLM turn" in c for wf in passed["reports"] for c in _cards(pages[wf]))
+
+
+def test_the_badge_leaves_the_not_covered_count_to_the_detail(pages):
+    summaries = [x for k, p in pages.items() if k
+                 for x in re.findall(r"<summary>(.*?)</summary>", p["all"]["text"], re.DOTALL)]
+    assert summaries and not any("covered" in _words(x).lower() for x in summaries)
+
+
+# --- the page notes ------------------------------------------------------------------------------------
+
+def test_with_the_key_the_notes_say_where_the_check_ran(passed, pages):
+    for p in pages.values():
+        key = _words(p["moneyKey"]["text"])
+        assert "not replayed on your own systems; findings are checked on held-out runs where the badge shows" in key
+        assert "not yet replayed against past calls" not in key
+        assert SKIP_NOTE in key
+    note = pages[""]["svNote"]["text"]
+    assert "Nothing has been replayed on your own systems; findings are checked on held-out runs where the badge shows." in note
+    assert "nothing has been replayed yet" not in note
+
+
+def test_the_overview_notes_change_when_any_one_report_has_the_key(passed):
+    data = _without_key(passed)
+    wf = next(iter(data["reports"]))
+    data["reports"][wf]["holdout_replay"] = copy.deepcopy(passed["reports"][wf]["holdout_replay"])
+    page = _pages(data, [None])[""]
+    assert "where the badge shows" in page["moneyKey"]["text"] and "where the badge shows" in page["svNote"]["text"]
+
+
+def test_the_skip_the_llm_sentence_shows_with_and_without_the_key(passed, pages):
+    bare = _pages(_without_key(passed))
+    for p in (pages, bare):
+        for k in p:
+            assert SKIP_NOTE in p[k]["moneyKey"]["text"]
+    for k in bare:
+        assert "not yet replayed against past calls" in bare[k]["moneyKey"]["text"]
+    assert "nothing has been replayed yet" in bare[""]["svNote"]["text"]
+
+
+# --- the savings split ---------------------------------------------------------------------------------
+
+PARTS = ("Savings with held-out evidence", "Failed on held-out runs", "Not enough data", "Not checked")
+
+
+def _split(page: dict) -> list[float]:
+    words = _words(re.sub(r' <span class="mkind"[^>]*>\w+</span>', "", page["checkSplit"]["text"]))
+    return [_cents(re.search(rf"{part}: (\$[0-9.,]+)", words).group(1))[0] for part in PARTS]
+
+
+def _headline(page: dict) -> float:
+    text = _words(re.sub(r' <span class="mkind"[^>]*>\w+</span>', "", page["head"]["text"] + " " + page["sub"]["text"]))
+    return _cents(text)[0]
+
+
+@pytest.mark.parametrize("fixture", ["passed", "failed"])
+def test_the_split_sums_to_the_headline(fixture, request):
+    data = request.getfixturevalue(fixture)
+    page = _pages(data)
+    for wf, r in data["reports"].items():
+        p = page[wf]
+        if not r["summary"]["replaceable"]["cost"]:
+            assert p["checkSplit"]["hidden"]
+            continue
+        parts = _split(p)
+        assert round(sum(parts), 3) == _headline(p)
+        byresult = dict.fromkeys(("passed", "failed", "insufficient_evidence", "not_checkable"), 0.0)
+        rows = {e["row"]: e["result"] for e in _entries(r)}
+        for i, f in enumerate(r["summary"]["findings"]):
+            if f["counted"]:
+                byresult[rows.get(i, "not_checkable")] += f["saving"]
+        unit = 0.001 if _headline(p) < 1 else 0.01
+        assert all(abs(a - b) <= unit for a, b in zip(parts, byresult.values(), strict=True))
+
+
+@pytest.mark.parametrize("cost", [1.045, 0.0125, 12.345, 100.005])
+def test_the_split_sums_to_the_headline_on_a_half_cent(passed, cost):
+    # the headline is printed with toFixed; the parts are rounded to the same figure, half cents included
+    report = _only(passed, _workflow_with(passed, "passed"))
+    counted = [f for f in report["summary"]["findings"] if f["counted"]]
+    for f, share_of in zip(counted, (0.5, 0.3, 0.2), strict=False):
+        f["saving"] = cost * share_of
+    for f in counted[3:]:
+        f["saving"] = 0
+    report["summary"]["replaceable"]["cost"] = sum(f["saving"] for f in counted)
+    p = _pages(report)[""]
+    assert round(sum(_split(p)), 4) == _headline(p)
+
+
+def test_a_failed_finding_stays_in_the_headline(failed):
+    wf = next(wf for wf, r in failed["reports"].items()
+              if any(e["result"] == "failed" and r["summary"]["findings"][e["row"]]["counted"] for e in _entries(r)))
+    p = _pages(failed, [wf])[wf]
+    assert _headline(p) == _headline(_pages(_without_key(failed), [wf])[wf])
+    assert _split(p)[1] > 0
+    assert "still in the total" in p["checkSplit"]["text"]
+
+
+def test_the_overview_total_has_no_split(passed, pages):
+    assert "checkSplit" not in pages[""] or pages[""]["checkSplit"]["hidden"]
+    assert "Savings with held-out evidence" not in json.dumps(pages[""])
+
+
+# --- a report opened on this machine -------------------------------------------------------------------
+
+def test_a_report_opened_on_this_machine_draws_the_check_without_the_input_slice(passed, pages):
+    # profiler-client open writes only what the page draws: each entry, but never its input slice (`where`), as
+    # for next steps. The badges, the strip, the split and the notes are the same as in the web app.
+    page = view(passed)
+    for r in page["reports"].values():
+        entries = r["holdout_replay"]["entries"]
+        assert isinstance(entries, dict) and entries
+        assert all("where" not in e for e in entries.values())
+        assert all("where" not in n for n in r["summary"]["next_steps"])
+    local, bare = _pages(page), _pages(_without_key(passed))
+    for k, p in pages.items():
+        for slot in ("checkStrip", "checkSplit", "moneyKey"):
+            assert local[k].get(slot) == p.get(slot), (k, slot)
+        if k:  # each workflow's own report; the overview has no findings table
+            assert re.findall(r"<details.*?</details>", local[k]["all"]["text"], re.DOTALL) == \
+                re.findall(r"<details.*?</details>", p["all"]["text"], re.DOTALL)
+    # with no slice, a "Skip the LLM" card matches both slices of its step: it is left as it is, never given
+    # the other slice's badge
+    wf = next(wf for wf, r in passed["reports"].items() if any(n["step"] == "replay" for n in r["summary"]["next_steps"]))
+    assert _replay_card(local[wf]) == _replay_card(bare[wf]) != _replay_card(pages[wf])
+    assert all("holdout_replay" not in r for r in view(_without_key(passed))["reports"].values())
+
+
+# --- a report without the key is unchanged -------------------------------------------------------------
+
+def _today() -> dict:
+    with gzip.open(DATA / "today.json.gz", "rt", encoding="utf-8") as f:
+        return json.load(f)
+
+
+@pytest.mark.parametrize("name", ["passed", "failed-counted", "savings-overview"])
+def test_without_the_key_every_page_is_as_today_but_the_skip_the_llm_sentence(name):
+    path = SAVINGS if name == "savings-overview" else DATA / f"{name}.json.gz"
+    now = _pages(_without_key(_load(path)))
+    today = _today()[name]
+    assert now.keys() == today.keys()
+    for page, slots in now.items():
+        assert today[page].keys() <= slots.keys()
+        for slot, got in slots.items():
+            if slot == "moneyKey":
+                assert got["text"].count(" " + SKIP_NOTE) == 1
+                got = {**got, "text": got["text"].replace(" " + SKIP_NOTE, "")}
+            # a slot the page didn't fill before (the check's strip and split) stays empty and hidden
+            assert got == today[page].get(slot, {"text": "", "hidden": True}), (page, slot)

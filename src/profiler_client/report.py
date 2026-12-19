@@ -216,8 +216,17 @@ def _workflow_view(report: dict) -> dict:
     observe = _pick(report.get("observe"), ("selected_workflow",))
     observe["workflows"] = [_pick(w, ("name", "num_runs")) for w in _list(_pick(report.get("observe"), ("workflows",)).get("workflows"))]
     graph = report.get("graph")
+    # the held-out check: each finding's entry, joined by its row; an object of entries, or nothing. Never its input
+    # slice (`where`), as for next steps: a card then joins on type and steps alone, and is left as it is when
+    # that matches more than one entry
+    entries = _pick(report.get("holdout_replay"), ("entries",)).get("entries")
+    holdout = {"holdout_replay": {"entries": {
+        k: _pick(e, ("row", "type", "nodes", "matched", "mismatched", "not_covered", "held_out_runs", "result",
+                     "reason", "evidence", "bar"))
+        for k, e in entries.items() if isinstance(e, dict)}}} if isinstance(entries, dict) else {}
     return {
         "mode": report.get("mode"),
+        **holdout,
         **_capacity_view(report),
         "summary": summary,
         "mine": mine,
