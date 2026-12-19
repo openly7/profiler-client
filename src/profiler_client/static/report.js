@@ -402,10 +402,77 @@ const MONEY_KINDS = {
   estimated: 'worked out from tokens at your prices, as the traces recorded no cost',
   candidate: 'a cost a rule could replace, not yet replayed against past calls',
 };
+// with the held-out check, the candidate's words say where it was checked, so the note doesn't contradict the badges
+const CANDIDATE_CHECKED = 'a cost a rule could replace, not replayed on your own systems; findings are checked on held-out runs where the badge shows';
+const SKIP_LLM = '“Skip the LLM” counts the whole call as saved and assumes the step’s only output is the choice.';
 const kind = k => ` <span class="mkind" data-kind="${k}">${k}</span>`;
 const spendKind = reports => reports.some(costEstimated) ? 'estimated' : 'measured';
-function renderMoneyKey(q, spent) {
-  q('moneyKey').innerHTML = [spent, 'candidate'].map(k => `<span class="mkind" data-kind="${k}">${k}</span> ${esc(MONEY_KINDS[k])}`).join('. ') + '.';
+function renderMoneyKey(q, spent, checked) {
+  const words = k => k === 'candidate' && checked ? CANDIDATE_CHECKED : MONEY_KINDS[k];
+  q('moneyKey').innerHTML = [spent, 'candidate'].map(k => `<span class="mkind" data-kind="${k}">${k}</span> ${esc(words(k))}`).join('. ') +
+    `. ${esc(SKIP_LLM)}`;
+}
+
+// The held-out check: whether a finding also held on runs that weren't used to find it. `holdout_replay.entries`
+// is an object; its values are the entries, each joined to its finding by `row`, the finding's index in this
+// report's summary.findings. A report without it (or with entries of another shape) shows no check.
+const checkEntries = d => {
+  const e = d?.holdout_replay?.entries;
+  return e && typeof e === 'object' && !Array.isArray(e) ? Object.values(e).filter(x => x && typeof x === 'object') : null;
+};
+const CHECK_HEAD = { passed: 'Passed on held-out runs', failed: 'Failed on held-out runs', insufficient_evidence: 'Not enough data', not_checkable: 'Not checked' };
+const CANT_CHECK = 'This kind of finding can’t be checked yet', FEW_RUNS = 'Too few runs in this workflow';
+const CHECK_WHY = {
+  rate_below_bar: 'rate below the bar',
+  too_few_calls: 'too few calls',
+  too_few_held_out_runs: 'too few held-out runs',
+  lower_bound_below_bar: 'confidence below the bar',
+  template_slot: 'a later step uses a value that changes from run to run, which can’t be checked yet',
+  found_on_held_out_run: 'it was found on a run that is now held out',
+  'not replayable': CANT_CHECK, 'not supported in this module': CANT_CHECK, candidate_not_rebuilt: CANT_CHECK,
+  too_few_runs: FEW_RUNS, none_held_out: FEW_RUNS,
+};
+function checkLine(e) {
+  if (e.result === 'passed')
+    return `${count(e.matched)} of ${plural((e.matched || 0) + (e.mismatched || 0), 'call')} matched, out of ${plural(e.held_out_runs, 'held-out run')}`;
+  if (e.reason === 'mismatch_on_state_changing_step')
+    return `${count(e.mismatched)} ${e.mismatched === 1 ? 'mismatch' : 'mismatches'} on a step that may change something. Not recommended to apply`;
+  return CHECK_WHY[e.reason] || '';
+}
+const checkBadge = e => `<b class="ck" data-result="${esc(e.result)}">${esc(CHECK_HEAD[e.result])}</b>${checkLine(e) ? ` <span>${esc(checkLine(e))}</span>` : ''}`;
+// in "All findings": the badge, and on opening it the counts behind it
+function checkDetail(e) {
+  if (!e || !CHECK_HEAD[e.result]) return '';
+  const nums = [['Matched', e.matched], ['Mismatched', e.mismatched], ['Not covered', e.not_covered], ['Held-out runs', e.held_out_runs]]
+    .filter(([, v]) => v != null).map(([k, v]) => `${k}: ${count(v)}.`);
+  const evidence = e.evidence ? `${String(e.evidence).charAt(0).toUpperCase()}${String(e.evidence).slice(1)}${e.bar ? ` (bar ${e.bar})` : ''}.` : '';
+  return `<details class="note check"><summary>${checkBadge(e)}</summary><p>${esc([...nums, evidence].filter(Boolean).join(' '))}</p></details>`;
+}
+// the parts of a total in whole units of 1/scale, rounded so they add up to the rounded total
+function roundedParts(values, total, scale) {
+  const units = values.map(v => v * scale), out = units.map(Math.floor);
+  let k = Math.round(total * scale) - out.reduce((a, b) => a + b, 0);
+  const order = units.map((u, i) => i).sort((a, b) => (units[b] - out[b]) - (units[a] - out[a]));
+  for (const i of order) { if (k <= 0) break; out[i] += 1; k -= 1; }
+  for (const i of [...order].reverse()) { if (k >= 0) break; if (out[i] > 0) { out[i] -= 1; k += 1; } }
+  return out.map(u => u / scale);
+}
+// under the headline: the counted savings split by the check's result (a finding with no entry is not checked)
+const SPLIT = [['passed', 'Savings with held-out evidence'], ['failed', 'Failed on held-out runs'],
+  ['insufficient_evidence', 'Not enough data'], ['not_checkable', 'Not checked']];
+function renderCheckSplit(q, data) {
+  const r = data.summary.replaceable, entries = checkEntries(data), el = q('checkSplit');
+  el.hidden = !entries || !r.cost || !data.summary.totals?.cost;
+  if (el.hidden) return;
+  const result = new Map(entries.map(e => [e.row, e.result])), sums = Object.fromEntries(SPLIT.map(([k]) => [k, 0]));
+  (data.summary.findings || []).forEach((f, i) => {
+    if (!f.counted) return;
+    const k = result.get(i);
+    sums[k in sums ? k : 'not_checkable'] += f.saving || 0;
+  });
+  const places = r.cost < 1 ? 3 : 2, parts = roundedParts(SPLIT.map(([k]) => sums[k]), r.cost, 10 ** places);
+  el.innerHTML = SPLIT.map(([k, label], i) => `${esc(label)}: ${'$' + parts[i].toFixed(places)}${k === 'failed' && parts[i] > 0 ? ' (still in the total)' : ''}`)
+    .join(' · ') + '.';
 }
 
 
@@ -531,6 +598,7 @@ const SHEET = HEAD + `
   <div class="lead" data-r="lead" hidden>
     <p class="head" data-r="head"></p>
     <p class="sub" data-r="sub"></p>
+    <p class="why check" data-r="checkSplit" hidden></p>
     <p class="why sv-wait" data-r="held" hidden></p>
     <p class="why mkey" data-r="moneyKey"></p>
   </div>
@@ -578,6 +646,7 @@ const SHEET = HEAD + `
   </section>
   <section class="allfind" data-r="allSection" hidden>
     <h3>All findings</h3>
+    <p class="why check" data-r="checkStrip" hidden></p>
     <table class="tbl" data-r="all">
       <thead><tr><th>What to change</th><th>Evidence</th><th>Risk</th><th class="num">In this dataset</th></tr></thead>
       <tbody></tbody>
@@ -648,7 +717,7 @@ function renderLead(q, data) {
   q('lead').hidden = !r;
   if (!r) return;
   renderHeld(q('held'), data.summary?.held_unrecorded);
-  renderMoneyKey(q, spent);
+  renderMoneyKey(q, spent, !!checkEntries(data));
   q('moneyKey').hidden = !cost;
   const what = 'a rule, a script or a cache could replace';
   const found = `from ${plural(r.findings, 'finding')}, each call counted once`;
@@ -665,6 +734,7 @@ function renderLead(q, data) {
     q('head').innerHTML = `<b>${share(r.cost, cost)}</b> of this workflow’s spend went to calls ${what}.`;
     q('sub').innerHTML = `${money(r.cost)}${kind('candidate')} of ${money(cost)}${kind(spent)} in this dataset, ${esc(found)}.`;
   }
+  renderCheckSplit(q, data);
 }
 
 // savings held out of the headline because the trace didn't record what the model chose (the server's
@@ -762,6 +832,10 @@ function renderAll(q, data, showAll, declare, open = new Set()) {
   const rows = data.summary?.findings, labels = data.summary?.risk_labels || {};
   q('allSection').hidden = !Array.isArray(rows) || !rows.length;
   if (q('allSection').hidden) return;
+  const checks = checkEntries(data), checkOf = new Map((checks || []).map(e => [e.row, e]));
+  q('checkStrip').hidden = !checks;
+  if (checks) q('checkStrip').textContent = `Held-out check: ${SPLIT.map(([k, label]) =>
+    `${count(checks.filter(e => e.result === k).length)} ${k === 'passed' ? 'passed' : k === 'failed' ? 'failed' : label.toLowerCase()}`).join(', ')}.`;
   const parentOf = r => (r.counted || !rows[r.covered_by]?.counted ? null : r.covered_by);
   const under = new Map();
   rows.forEach(r => { const p = parentOf(r); if (p !== null) under.set(p, [...(under.get(p) || []), r]); });
@@ -773,7 +847,7 @@ function renderAll(q, data, showAll, declare, open = new Set()) {
       : 'Not in the headline until you say so: declare it read-only (Tell us about the agent), then analyze again.'}`;
   const tr = (r, sub) =>
     `<tr${r.counted ? '' : ` class="held${sub ? ' sub' : ''}"`}><td><b>${esc(title(r))}</b><span class="note">${(r.nodes || [r.title]).map(stepName).join(' → ')}</span>` +
-    `${why(r) ? `<span class="note readq">${why(r)}</span>` : ''}</td><td data-label="Evidence">${esc(evidenceOf(r))}</td>` +
+    `${checkDetail(checkOf.get(rows.indexOf(r)))}${why(r) ? `<span class="note readq">${why(r)}</span>` : ''}</td><td data-label="Evidence">${esc(evidenceOf(r))}</td>` +
     `<td data-label="Risk">${esc(labels[r.risk] || r.risk)}</td><td class="num" data-label="In this dataset">${r.saving ? money(r.saving) : '—'}</td></tr>`;
   const fold = r => {
     const i = rows.indexOf(r), kids = under.get(i);
@@ -800,6 +874,13 @@ function renderFirst(q, data, onMap) {
     return;
   }
   // one card per step: findings on the same calls (a cache and a rule) are options for one saving, not two savings
+  // a "replay" option with exactly one entry of its type, steps and slice shows that entry's badge instead
+  const checks = checkEntries(data), same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  const checkOf = o => {
+    if (!checks || o.step !== 'replay') return null;
+    const m = checks.filter(e => e.type === o.type && same(e.nodes, o.nodes) && same(e.where, o.where));
+    return m.length === 1 && CHECK_HEAD[m[0].result] ? m[0] : null;
+  };
   const cards = [];
   steps.forEach((n, i) => {
     const key = `${(n.nodes || [n.title]).join(' ')} ${n.agent || n.identity?.agent || ''}`, card = cards.find(c => c.key === key);
@@ -808,9 +889,9 @@ function renderFirst(q, data, onMap) {
   q('first').innerHTML = `<ol>${cards.map(({ i, opts: [n, ...more] }) => {
     if (n.turns) return turnsCard(n, i, labels, onMap);
     const saving = Math.max(0, ...[n, ...more].map(o => o.saving || 0));
-    const opt = o => `<p>${esc(evidenceOf(o))}</p>${o.do ? `<p class="do">${esc(o.do)}</p>` : ''}<p class="risk">${esc(riskLine(o, labels))}</p>`;
+    const opt = o => { const e = checkOf(o); return `<p>${esc(evidenceOf(o))}</p>${e ? `<p class="do check">${checkBadge(e)}</p>` : o.do ? `<p class="do">${esc(o.do)}</p>` : ''}<p class="risk">${esc(riskLine(o, labels))}</p>`; };
     return `<li class="card">
-    <p class="top"><span class="stepl">${esc(STEP[n.step] || n.step)}</span><span class="cost">${saving ? `${money(saving)} <span class="k">in this dataset</span>` : 'No saving counted'}</span></p>
+    <p class="top"><span class="stepl">${esc(checkOf(n) ? 'Held-out check' : STEP[n.step] || n.step)}</span><span class="cost">${saving ? `${money(saving)} <span class="k">in this dataset</span>` : 'No saving counted'}</span></p>
     <h4>${esc([n, ...more].map((o, j) => { const t = title(o); return j ? t.charAt(0).toLowerCase() + t.slice(1) : t; }).join(', or '))}</h4>
     <p class="where">${(n.nodes || [n.title]).map(stepName).join(' → ')}</p>
     ${more.length ? [n, ...more].map(o => `<h5>${esc(title(o))}</h5>${opt(o)}`).join('') + '<p class="k">Either one saves the same calls: the amount is counted once.</p>' : opt(n)}
@@ -2010,6 +2091,7 @@ function savingsModel(data) {
   also.sort((a, b) => b.f.saving - a.f.saving);
   return { spend: t.spend || 0, saved: t.replaceable || 0, runs, actions, also,
            waiting: [...waiting.values()].sort((a, b) => b.saving - a.saving),
+           checked: Object.values(data.reports || {}).some(r => checkEntries(r)),
            tiers: rt ? { ready: rt.low?.saving || 0, review: rt.medium?.saving || 0, investigate: rt.high?.count || 0 } : null };
 }
 
@@ -2031,7 +2113,7 @@ function renderSavingsHead(q, m, spent) {
     return;
   }
   q('svBig').innerHTML = `${money(m.saved)}${kind('candidate')} <small>of ${money(m.spend)}${kind(spent)} could be saved</small>`;
-  renderMoneyKey(q, spent);
+  renderMoneyKey(q, spent, m.checked);
   q('moneyKey').hidden = false;
   if (!m.saved) { q('svLead').textContent = `The report found no calls in this dataset that ${what}.`; return; }
   q('svLead').innerHTML = `<b>${share(m.saved, m.spend)}</b> of what these agents spent went to calls ${what}.`;
@@ -2087,7 +2169,8 @@ function renderProjection(q, m, n) {
   const shown = renderActions(q, m, n);
   q('svProj').hidden = !m.runs || !m.saved;
   const perRun = m.runs ? m.saved / m.runs : 0;
-  q('svNote').textContent = `A projection: the saving observed per run (${perRunMoney(perRun)}) times your volume. Not a forecast, and nothing has been replayed yet.`;
+  q('svNote').textContent = `A projection: the saving observed per run (${perRunMoney(perRun)}) times your volume. Not a forecast${m.checked
+    ? '. Nothing has been replayed on your own systems; findings are checked on held-out runs where the badge shows.' : ', and nothing has been replayed yet.'}`;
   if (!n) {
     q('svOut').textContent = `${perRunMoney(perRun)} per run`;
     q('svOutReady').textContent = 'Type your runs per month to see a monthly figure.';
