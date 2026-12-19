@@ -13,6 +13,7 @@ report without the key must look the same, except for the one "Skip the LLM" sen
 """
 import copy
 import gzip
+import html
 import json
 import re
 import subprocess
@@ -279,6 +280,59 @@ def test_a_replay_card_whose_match_is_not_unique_is_unchanged(passed):
     assert _replay_card(_pages(data, [wf])[wf]) == _replay_card(today)
 
 
+def _cards(page: dict) -> list[str]:
+    return re.findall(r'<li class="card">(.*?)</li>\s*(?=<li class="card">|</ol>)', page["first"]["text"], re.DOTALL)
+
+
+def _replay_workflow(data: dict) -> str:
+    return next(wf for wf, r in data["reports"].items() if any(n["step"] == "replay" for n in r["summary"]["next_steps"]))
+
+
+def test_on_a_card_with_two_options_only_the_matched_one_changes(passed, pages):
+    # the real card holds a "Skip the LLM" replay option and an "Unstable result" option on the same step
+    wf = _replay_workflow(passed)
+    other = next(n for n in passed["reports"][wf]["summary"]["next_steps"]
+                 if n["step"] != "replay" and n["nodes"] == next(
+                     x for x in passed["reports"][wf]["summary"]["next_steps"] if x["step"] == "replay")["nodes"])
+    card = _replay_card(pages[wf])
+    assert html.escape(other["do"]) in card  # its own advice, as the page escapes it
+    assert card.count('class="do check"') == 1
+
+
+def test_the_label_changes_only_when_the_lead_option_matched(passed):
+    # the same real card with its options the other way round: the lead is no longer the replay, so the label
+    # stays the lead's, while the replay option still shows its badge
+    data = copy.deepcopy(passed)
+    wf = _replay_workflow(data)
+    steps = data["reports"][wf]["summary"]["next_steps"]
+    i = next(i for i, n in enumerate(steps) if n["step"] == "replay")
+    j = next(j for j, n in enumerate(steps) if j != i and n["nodes"] == steps[i]["nodes"])
+    steps[i], steps[j] = steps[j], steps[i]
+    card = _replay_card(_pages(data, [wf])[wf])
+    assert "Held-out check" not in card and f'class="stepl">{steps[i]["step"].capitalize()}<' in card
+    assert card.count('class="do check"') == 1 and "too few calls" in card
+
+
+def test_cards_without_a_replay_option_are_unchanged_with_the_key(passed, pages):
+    # turns cards, review, declare and investigate cards draw the same with or without the check
+    bare = _pages(_without_key(passed))
+    seen = 0
+    for wf in passed["reports"]:
+        now, before = _cards(pages[wf]), _cards(bare[wf])
+        assert len(now) == len(before)
+        for a, b in zip(now, before, strict=True):
+            if "class=\"do check\"" not in a:
+                assert a == b
+                seen += 1
+    assert seen and any("LLM turn" in c for wf in passed["reports"] for c in _cards(pages[wf]))
+
+
+def test_the_badge_leaves_the_not_covered_count_to_the_detail(pages):
+    summaries = [x for k, p in pages.items() if k
+                 for x in re.findall(r"<summary>(.*?)</summary>", p["all"]["text"], re.DOTALL)]
+    assert summaries and not any("covered" in _words(x).lower() for x in summaries)
+
+
 # --- the page notes ------------------------------------------------------------------------------------
 
 def test_with_the_key_the_notes_say_where_the_check_ran(passed, pages):
@@ -343,6 +397,20 @@ def test_the_split_sums_to_the_headline(fixture, request):
                 byresult[rows.get(i, "not_checkable")] += f["saving"]
         unit = 0.001 if _headline(p) < 1 else 0.01
         assert all(abs(a - b) <= unit for a, b in zip(parts, byresult.values(), strict=True))
+
+
+@pytest.mark.parametrize("cost", [1.045, 0.0125, 12.345, 100.005])
+def test_the_split_sums_to_the_headline_on_a_half_cent(passed, cost):
+    # the headline is printed with toFixed; the parts are rounded to the same figure, half cents included
+    report = _only(passed, _workflow_with(passed, "passed"))
+    counted = [f for f in report["summary"]["findings"] if f["counted"]]
+    for f, share_of in zip(counted, (0.5, 0.3, 0.2), strict=False):
+        f["saving"] = cost * share_of
+    for f in counted[3:]:
+        f["saving"] = 0
+    report["summary"]["replaceable"]["cost"] = sum(f["saving"] for f in counted)
+    p = _pages(report)[""]
+    assert round(sum(_split(p)), 4) == _headline(p)
 
 
 def test_a_failed_finding_stays_in_the_headline(failed):

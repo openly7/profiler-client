@@ -448,10 +448,10 @@ function checkDetail(e) {
   const evidence = e.evidence ? `${String(e.evidence).charAt(0).toUpperCase()}${String(e.evidence).slice(1)}${e.bar ? ` (bar ${e.bar})` : ''}.` : '';
   return `<details class="note check"><summary>${checkBadge(e)}</summary><p>${esc([...nums, evidence].filter(Boolean).join(' '))}</p></details>`;
 }
-// the parts of a total in whole units of 1/scale, rounded so they add up to the rounded total
-function roundedParts(values, total, scale) {
-  const units = values.map(v => v * scale), out = units.map(Math.floor);
-  let k = Math.round(total * scale) - out.reduce((a, b) => a + b, 0);
+// the parts of a total in whole units of 10^-places, rounded so they add up to the total as money() shows it
+function roundedParts(values, total, places) {
+  const scale = 10 ** places, units = values.map(v => v * scale), out = units.map(Math.floor);
+  let k = Math.round(Number(total.toFixed(places)) * scale) - out.reduce((a, b) => a + b, 0);
   const order = units.map((u, i) => i).sort((a, b) => (units[b] - out[b]) - (units[a] - out[a]));
   for (const i of order) { if (k <= 0) break; out[i] += 1; k -= 1; }
   for (const i of [...order].reverse()) { if (k >= 0) break; if (out[i] > 0) { out[i] -= 1; k += 1; } }
@@ -470,7 +470,7 @@ function renderCheckSplit(q, data) {
     const k = result.get(i);
     sums[k in sums ? k : 'not_checkable'] += f.saving || 0;
   });
-  const places = r.cost < 1 ? 3 : 2, parts = roundedParts(SPLIT.map(([k]) => sums[k]), r.cost, 10 ** places);
+  const places = r.cost < 1 ? 3 : 2, parts = roundedParts(SPLIT.map(([k]) => sums[k]), r.cost, places);
   el.innerHTML = SPLIT.map(([k, label], i) => `${esc(label)}: ${'$' + parts[i].toFixed(places)}${k === 'failed' && parts[i] > 0 ? ' (still in the total)' : ''}`)
     .join(' · ') + '.';
 }
