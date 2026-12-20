@@ -1528,10 +1528,10 @@ function flowRemarks(m) {
   const out = [], top = id => { const b = m.box.get(id); return b ? [b.x + b.w - 8, b.y + 8] : [16, 16]; };
   const r = m.router;
   if (r) {
-    const share = m.total ? r.cost / m.total : 0;
     if (r.save > 1e-9) out.push({ at: [m.box.get(r.id)?.x + m.box.get(r.id)?.w - 14 || 890, 28], on: [r.id], save: r.save,
-      title: `The router takes ${share >= 0.01 ? Math.round(share * 100) + '%' : '<1%'} of the spend`,
-      text: n => `Calls of ${n(r.id)} made the same choice for the same input every time. A rule could make them.` });
+      title: `The router takes ${share(r.cost, m.total) || '<1%'} of the spend`,
+      // only the counted part of the router's spend can go, so the remark says how much of it that is
+      text: n => `${money(r.save)} of what ${n(r.id)} spent (${share(r.save, r.cost)}) went to calls a rule, a script or a cache could replace.` });
   }
   const others = [...m.agents.values()].filter(a => a.id !== m.ag.router && a.save > 1e-9).sort((a, b) => b.save - a.save);
   if (others.length) {
@@ -2048,6 +2048,18 @@ const HOW = {
   CROSS_AGENT_DUPLICATE: ['Fetch the result once in the run.', 'Pass it to the other agent in the handoff.'],
 };
 const LLM_AT = /^llm_call ← (.+)$/;
+// Why an action is worth doing. One finding gives its own reasons. Several findings make one action with one
+// saving, so a reason that quotes a single finding's count would sit beside the money of them all: give the
+// calls behind the whole saving instead, then the reasons that quote no figure
+const UNIT = { EXTRACT_DETERMINISTIC_SUBSTEP: 'time', CROSS_AGENT_DUPLICATE: 'run' };
+function actionWhy(a) {
+  const reasons = a.reasons.filter(r => !/not recorded/.test(r)), seen = plural(a.observations, UNIT[a.type] || 'call');
+  if (a.counts.length < 2) return reasons.slice(0, 2).join('; ') || `${seen} behind it`;
+  const lo = Math.min(...a.counts), hi = Math.max(...a.counts);
+  const all = `${a.type === 'CONDITIONAL_LLM_BYPASS' ? 'same choice every time: ' : ''}${seen} in ${a.counts.length} findings, ` +
+    `${lo === hi ? count(lo) : `${count(lo)} to ${count(hi)}`} in each`;
+  return [all, ...reasons.filter(r => !/\d/.test(r)).slice(0, 1)].join('; ');
+}
 const andList = xs => xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`;
 const TOP_ACTIONS = 3, ALSO_SHOWN = 2;
 
@@ -2077,10 +2089,11 @@ function savingsModel(data) {
       const at = LLM_AT.exec(f.title || '');
       const key = [wf, f.type, f.risk, at ? '@llm' : f.title].join('\u0000');
       if (!groups.has(key)) groups.set(key, { wf, type: f.type, risk: f.risk, action: f.action, title: at ? null : f.title,
-                                              places: [], saving: 0, observations: 0, reasons: [] });
+                                              places: [], saving: 0, observations: 0, counts: [], reasons: [] });
       const g = groups.get(key);
       g.saving += f.saving;
       g.observations += f.observations || 0;
+      g.counts.push(f.observations || 0);
       if (at) g.places.push(at[1]);
       for (const r of f.risk_reasons || []) if (!g.reasons.includes(r)) g.reasons.push(r);
     }
@@ -2146,7 +2159,7 @@ function renderActions(q, m, n) {
     const places = a.places.map(x => x === 'user_prompt' ? 'the prompt' : `<code>${stepName(x)}</code>`);
     const where = places.length ? `the LLM call after ${andList(places)}${places.length > 1 ? ` (${places.length} places)` : ''}`
       : `step <code>${stepName(a.title)}</code>`;
-    const why = a.reasons.filter(r => !/not recorded/.test(r)).slice(0, 2).join('; ') || `${plural(a.observations, 'call')} behind it`;
+    const why = actionWhy(a);
     const steps = HOW[a.type] || [a.action];
     return `<li class="sv-act"><span class="rank">${i + 1}</span>
       <div><h4>${esc(TITLE[a.type] || plainName(a.action || ''))}</h4><p class="where">${stepName(a.wf)} · ${where}</p>

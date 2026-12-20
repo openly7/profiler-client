@@ -137,6 +137,31 @@ def test_the_top_actions_are_exactly_the_ready_saving(fixture, page):
     assert "These 3 actions are $1.32 of the $1.78, all of the ready saving." in _text(page["svActionsNote"])
 
 
+def _bypass(title: str, calls: int, saving: float) -> dict:
+    return {"type": "CONDITIONAL_LLM_BYPASS", "title": title, "nodes": [title], "action": "Replace the LLM call with a rule",
+            "observations": calls, "saving": saving, "counted": True, "risk": "medium",
+            "risk_reasons": [f"same choice in all {calls} calls, but few calls", "replaces an LLM decision"]}
+
+
+def _why(findings: list[dict]) -> str:
+    total = sum(f["saving"] for f in findings)
+    data = {"overview": {"workflows": [{"name": "claims", "runs": 100, "spend": 9.0, "replaceable": total, "share": total / 9,
+                                        "findings": len(findings), "highest_risk": "medium"}],
+                         "totals": {"spend": 9.0, "replaceable": total, "share": total / 9, "findings": len(findings)}},
+            "reports": {"claims": {"summary": {"findings": findings, "totals": {"cost": 9.0}}}}}
+    return re.search(r'<p class="why">(.*?)</p>', _render(data)["slots"]["svActions"]["text"]).group(1)
+
+
+def test_an_action_of_several_findings_counts_the_calls_behind_its_whole_saving():
+    why = _why([_bypass("pick_queue", 19, 1.0), _bypass("pick_queue", 17, 0.9), _bypass("pick_queue", 15, 0.8)])
+    assert "Same choice every time: 51 calls in 3 findings, 15 to 19 in each; replaces an LLM decision." in why
+    assert "all 19 calls" not in why
+
+
+def test_an_action_of_one_finding_keeps_the_findings_own_reasons():
+    assert "Same choice in all 19 calls, but few calls; replaces an LLM decision." in _why([_bypass("pick_queue", 19, 1.0)])
+
+
 def test_one_steps_llm_calls_split_by_what_came_before_are_one_action(page):
     first = page["svActions"]["text"].split('class="sv-act"')[1]
     assert "(3 places)" in first and "$0.832" in first
