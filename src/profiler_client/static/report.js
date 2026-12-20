@@ -1531,7 +1531,7 @@ function flowRemarks(m) {
     if (r.save > 1e-9) out.push({ at: [m.box.get(r.id)?.x + m.box.get(r.id)?.w - 14 || 890, 28], on: [r.id], save: r.save,
       title: `The router takes ${share(r.cost, m.total) || '<1%'} of the spend`,
       // only the counted part of the router's spend can go, so the remark says how much of it that is
-      text: n => `${money(r.save)} of what ${n(r.id)} spent (${share(r.save, r.cost)}) went to calls a rule, a script or a cache could replace.` });
+      text: n => `${money(r.save)} of what ${n(r.id)} spent${r.cost ? ` (${share(r.save, r.cost)})` : ''} went to calls a rule, a script or a cache could replace.` });
   }
   const others = [...m.agents.values()].filter(a => a.id !== m.ag.router && a.save > 1e-9).sort((a, b) => b.save - a.save);
   if (others.length) {
