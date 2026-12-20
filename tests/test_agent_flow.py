@@ -167,6 +167,34 @@ def test_the_router_remark_says_how_much_of_its_spend_could_be_replaced(loan, fl
     assert "every time" not in remark
 
 
+def _saving_on(loan, *agents):
+    """The loan report with its counted savings placed on these agents, in turn."""
+    data = copy.deepcopy(loan)
+    counted = [f for f in _report(data)["summary"]["findings"] if f.get("counted")]
+    assert len(counted) >= len(agents)
+    for i, f in enumerate(counted):
+        f["agent"] = agents[i % len(agents)]
+    return data
+
+
+def test_the_other_agents_remark_says_how_much_of_each_ones_spend_could_be_replaced(loan):
+    data = _saving_on(loan, "pricing", "fraud-screening")
+    remark = next(i for i in _render(data, [{"tab": "flow"}])["flowRemarks"]["text"].split("<li ")[1:] if "Other agents have calls to replace too" in i)
+    costs = {a["id"]: a["cost"] for a in _report(data)["graph"]["agent_graph"]["agents"]}
+    for agent in ("pricing", "fraud-screening"):
+        saving = sum(f["saving"] for f in _report(data)["summary"]["findings"] if f.get("counted") and f["agent"] == agent)
+        assert f"${saving:.3f} of what {agent} spent ({100 * saving / costs[agent]:.0f}%)" in _plain(remark)
+    assert "went to calls a rule, a script or a cache could replace." in remark and "same next step" not in remark
+
+
+def test_share_safe_hides_the_name_when_one_other_agent_has_a_saving(loan):
+    data = _saving_on(loan, "pricing")
+    shown = _render(data, [{"tab": "flow"}])["flowRemarks"]["text"]
+    assert "Another agent has calls to replace too" in shown and "pricing" in shown
+    safe = _render(data, [{"tab": "flow"}, {"check": "flowSafe"}])["flowRemarks"]["text"]
+    assert "Another agent has calls to replace too" in safe and "pricing" not in safe
+
+
 def test_the_router_remark_leaves_out_the_share_when_its_cost_is_not_known(loan):
     data = copy.deepcopy(loan)
     next(a for a in _report(data)["graph"]["agent_graph"]["agents"] if a["id"] == "intake-supervisor")["cost"] = 0

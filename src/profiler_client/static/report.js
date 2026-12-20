@@ -1527,18 +1527,20 @@ function flowPorts(links, box) {
 function flowRemarks(m) {
   const out = [], top = id => { const b = m.box.get(id); return b ? [b.x + b.w - 8, b.y + 8] : [16, 16]; };
   const r = m.router;
+  // only the counted part of an agent's spend can go, so a remark says how much of it that is
+  const part = a => a.cost ? ` (${share(a.save, a.cost)})` : '';
   if (r) {
     if (r.save > 1e-9) out.push({ at: [m.box.get(r.id)?.x + m.box.get(r.id)?.w - 14 || 890, 28], on: [r.id], save: r.save,
       title: `The router takes ${share(r.cost, m.total) || '<1%'} of the spend`,
-      // only the counted part of the router's spend can go, so the remark says how much of it that is
-      text: n => `${money(r.save)} of what ${n(r.id)} spent${r.cost ? ` (${share(r.save, r.cost)})` : ''} went to calls a rule, a script or a cache could replace.` });
+      text: n => `${money(r.save)} of what ${n(r.id)} spent${part(r)} went to calls a rule, a script or a cache could replace.` });
   }
   const others = [...m.agents.values()].filter(a => a.id !== m.ag.router && a.save > 1e-9).sort((a, b) => b.save - a.save);
   if (others.length) {
     const sum = others.reduce((s, a) => s + a.save, 0);
     out.push({ at: top(others[0].id), on: others.map(a => a.id), save: sum,
-      title: others.length > 1 ? 'The agents’ own routing calls repeat too' : `${others[0].id}’s calls repeat`,
-      text: n => `${andList(others.map(a => `${n(a.id)} ${money(a.save)}`))}: their LLM calls pick the same next step for the same input.` });
+      // no name in the title: share-safe only relabels names in the text
+      title: others.length > 1 ? 'Other agents have calls to replace too' : 'Another agent has calls to replace too',
+      text: n => `${andList(others.map(a => `${money(a.save)} of what ${n(a.id)} spent${part(a)}`))} went to calls a rule, a script or a cache could replace.` });
   }
   if (m.unattributed > 1e-9) out.push({ at: [16, 16], on: [], save: m.unattributed, title: 'Counted on steps several agents share',
     text: () => 'Repeated choices on steps more than one agent runs; this report doesn’t say which agent’s calls they are.' });
