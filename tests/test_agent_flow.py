@@ -167,6 +167,13 @@ def test_the_router_remark_says_how_much_of_its_spend_could_be_replaced(loan, fl
     assert "every time" not in remark
 
 
+def test_the_router_remark_leaves_out_the_share_when_its_cost_is_not_known(loan):
+    data = copy.deepcopy(loan)
+    next(a for a in _report(data)["graph"]["agent_graph"]["agents"] if a["id"] == "intake-supervisor")["cost"] = 0
+    text = _plain(_render(data, [{"tab": "flow"}])["flowRemarks"]["text"])
+    assert "of what intake-supervisor spent went to calls a rule, a script or a cache could replace." in text
+
+
 def test_a_findings_own_agent_places_its_saving(loan):
     # until the server names each finding's agent, savings on steps several agents run are listed together;
     # with the agent named, every dollar lands on its agent and the shared remark goes
