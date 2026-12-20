@@ -459,6 +459,17 @@ def _today() -> dict:
         return json.load(f)
 
 
+# an action of several findings now gives the calls behind its whole saving, where it quoted one finding's count:
+# {(card, the sentence before): the sentence now}; a card of one finding keeps its sentence
+GROUPED_WHY = {
+    "passed": {(1, "168 calls in the slice; p=2.5e-24."): "337 calls in 2 findings, 168 to 169 in each.",
+               (2, "Same choice in all 664 calls."): "Same choice every time: 1,992 calls in 3 findings, 664 in each."},
+    "failed-counted": {(1, "76 calls in the slice; p=2.7e-12."): "149 calls in 2 findings, 73 to 76 in each.",
+                       (2, "Same choice in all 331 calls."): "Same choice every time: 993 calls in 3 findings, 331 in each."},
+    "savings-overview": {(1, "Same choice in all 57 calls."): "Same choice every time: 171 calls in 3 findings, 57 in each."},
+}
+
+
 @pytest.mark.parametrize("name", ["passed", "failed-counted", "savings-overview"])
 def test_without_the_key_every_page_is_as_today_but_the_skip_the_llm_sentence(name):
     path = SAVINGS if name == "savings-overview" else DATA / f"{name}.json.gz"
@@ -472,4 +483,11 @@ def test_without_the_key_every_page_is_as_today_but_the_skip_the_llm_sentence(na
                 assert got["text"].count(" " + SKIP_NOTE) == 1
                 got = {**got, "text": got["text"].replace(" " + SKIP_NOTE, "")}
             # a slot the page didn't fill before (the check's strip and split) stays empty and hidden
-            assert got == today[page].get(slot, {"text": "", "hidden": True}), (page, slot)
+            want = today[page].get(slot, {"text": "", "hidden": True})
+            if (page, slot) == ("", "svActions"):
+                cards = want["text"].split("<li class=")
+                for (n, was), is_now in GROUPED_WHY[name].items():
+                    assert cards[n].count(was) == 1
+                    cards[n] = cards[n].replace(was, is_now)
+                want = {**want, "text": "<li class=".join(cards)}
+            assert got == want, (page, slot)

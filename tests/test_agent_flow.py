@@ -157,6 +157,16 @@ def test_priced_remarks_keep_their_saving_line(flow):
         f'<span class="fl-sv">${v}</span> <span class="pill review">counted</span>' for v in ("0.115", "0.020", "0.028")]
 
 
+def test_the_router_remark_says_how_much_of_its_spend_could_be_replaced(loan, flow):
+    html = flow["flowRemarks"]["text"]
+    remark = next(_plain(i) for i in html.split("<li ")[1:] if "The router takes" in i)
+    router = next(a for a in _report(loan)["graph"]["agent_graph"]["agents"] if a["id"] == "intake-supervisor")
+    share = round(100 * _priced(flow)[0] / router["cost"])
+    assert 0 < share < 100  # only a part of it: the remark must not read as if every call could go
+    assert f"$0.115 of what intake-supervisor spent ({share}%) went to calls a rule, a script or a cache could replace." in remark
+    assert "every time" not in remark
+
+
 def test_a_findings_own_agent_places_its_saving(loan):
     # until the server names each finding's agent, savings on steps several agents run are listed together;
     # with the agent named, every dollar lands on its agent and the shared remark goes
