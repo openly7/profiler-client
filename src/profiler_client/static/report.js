@@ -19,6 +19,21 @@ const money = v => v == null ? '—' : v === 0 ? '$0' : `$${v.toFixed(v < 1 ? 3 
 const spend = v => v ? money(v) : '—';
 const count = n => Number(n || 0).toLocaleString();
 const plural = (n, word) => `${count(n)} ${word}${n === 1 ? '' : 's'}`;
+// a token count, short: 950, 12K, 1.2M, 3.4B
+// a token count in short form: 1.2M, 80K; a count that rounds up to 1000 of a unit takes the next one (999,999 is 1M)
+const tokens = n => {
+  n = Number(n || 0);
+  const units = [[1e9, 'B'], [1e6, 'M'], [1e3, 'K']];
+  for (const [i, [d, u]] of units.entries()) {
+    if (n < d) continue;
+    const v = +(n / d).toFixed(n < 10 * d ? 1 : 0);
+    if (v >= 1000 && i > 0) return `${+(n / units[i - 1][0]).toFixed(1)}${units[i - 1][1]}`;
+    return `${v}${u}`;
+  }
+  return String(n);
+};
+// what the report's units mean, near the top of every page
+const LEGEND = 'Run = one claim; Call = one request to a model, measured in tokens; cost = as recorded in the trace, or tokens x your price where the trace records none.';
 // every percent on the page: part of whole, rounded, with anything above 0 and under 1% as "<1%"
 const share = (part, whole) => { if (!whole) return ''; const p = 100 * part / whole; return p > 0 && p < 1 ? '<1%' : `${Math.round(p)}%`; };
 
@@ -134,6 +149,9 @@ const unsureTry = s => unsure(s) === 'unrecorded'
 // every pseudonym (h:…) in a name or a sentence shows as its first 7 characters; the whole text is in the tooltip
 const HASH = /h:([0-9a-f]{7})[0-9a-f]{8,}/g;  // global: used only with .replace, which ignores lastIndex
 const HAS_HASH = /h:[0-9a-f]{15,}/;  // non-global: safe for .test (no lastIndex state to leak between calls)
+// a whole pseudonym ("h:" and a sha256): one pattern for the step usage and for restoreNames
+const PSEUDONYM_TEXT = 'h:[0-9a-f]{64}';
+const IS_PSEUDONYM = new RegExp(`^${PSEUDONYM_TEXT}$`);
 // a hosted multi-agent report names its agents and their decisions "Agent 3", "After Agent 1": set per report
 let DISPLAY = new Map();
 const shortHashes = text => esc(text).replace(HASH, (m, s) => DISPLAY.has(m) ? esc(DISPLAY.get(m)) : `<span class="h">${s}</span>`);
@@ -476,6 +494,25 @@ function renderCheckSplit(q, data) {
 }
 
 
+// the model(s) and tokens behind a priced step's cost, under its call count. A model the client kept as a
+// pseudonym (h:…) is said to be unnamed, with its short form; tokens and calls are always shown. A step without
+// them (a tool step, or a result from before they were sent) shows nothing here.
+const USAGE_SHOWN = 3;
+const inOut = (i, o) => `${tokens(i)} in, ${tokens(o)} out`;
+function usage(s) {
+  if (!(s.total_cost > 0)) return '';
+  const models = (Array.isArray(s.models) ? s.models : []).filter(m => m && m.model);
+  if (models.length) {
+    const line = m => `<span class="note usage">${IS_PSEUDONYM.test(m.model) ? `model not named (${esc(shortId(m.model))})` : esc(m.model)}: ` +
+      `${inOut(m.input, m.output)} tokens${models.length > 1 ? `, ${plural(m.calls, 'call')}` : ''}</span>`;
+    const more = models.length - USAGE_SHOWN;
+    return models.slice(0, USAGE_SHOWN).map(line).join('') +
+      (more > 0 ? `<span class="note usage">${plural(more, 'more model')}</span>` : '');
+  }
+  const t = s.tokens;
+  return t && (t.input || t.output) ? `<span class="note usage">${inOut(t.input, t.output)} tokens</span>` : '';
+}
+
 // each step's answer: did the same input always get the same result?
 const ANSWER = { DETERMINISTIC: 'Deterministic', NON_DETERMINISTIC: 'Non-deterministic', INSUFFICIENT_EVIDENCE: 'Not enough evidence' };
 function renderSteps(q, data, showAllSteps) {
@@ -555,7 +592,7 @@ function renderSteps(q, data, showAllSteps) {
   const row = s => {
     const acts = tries(s);
     return `<tr class="${acts.length ? 'has-try' : ''}" data-node="${esc(s.node)}">
-      <td data-label="Step">${stepName(s.node)}<span class="note">${plural(s.occurrences, 'call')}</span></td>
+      <td data-label="Step">${stepName(s.node)}<span class="note">${plural(s.occurrences, 'call')}</span>${usage(s)}</td>
       <td class="barcell"><div class="spendbar"><i style="width:${max ? 100 * (s.total_cost || 0) / max : 0}%"></i><i class="rep" style="width:${max ? 100 * s.repeat / max : 0}%"></i></div></td>
       <td class="num" data-label="Cost">${s.total_cost ? `${money(s.total_cost)}<span class="note">${share(s.total_cost, cost)}</span>` : '—<span class="note">none recorded</span>'}</td>
       ${answered.length ? `<td${answer(s) ? ' data-label="Answer"' : ''}>${answer(s)}</td>` : ''}
@@ -602,6 +639,7 @@ const SHEET = HEAD + `
     <p class="why sv-wait" data-r="held" hidden></p>
     <p class="why mkey" data-r="moneyKey"></p>
   </div>
+  <p class="why legend" data-r="legend"></p>
   <ul class="risks" data-r="risks" hidden aria-label="Findings by risk"></ul>
   <p class="notes" data-r="notes"></p>
   <p class="totals" data-r="totals"></p>
@@ -1373,6 +1411,7 @@ function renderReport(root, data, { name = '', meta = [], showEvent = null, decl
     renderFirst(q, data, new Set([...q('map').querySelectorAll('g[data-node]')].map(g => g.dataset.node)));
   };
   renderLead(q, data);
+  q('legend').textContent = LEGEND;
   markEstimate(q, costEstimated(data));
   renderRisks(q, data.summary?.risk_totals, data.summary?.risk_labels,
     { found: (data.summary?.findings || []).map(f => ({ wf: '', f })), runs: data.summary?.totals?.runs,
@@ -1996,6 +2035,7 @@ const OVERVIEW = HEAD + FLOW_TABS + `
       <p class="sv-lead" data-r="svLead"></p>
       <p class="why mkey" data-r="moneyKey" hidden></p>
       <p class="why estimated" data-r="svEstimate" hidden></p>
+      <p class="why legend" data-r="legend"></p>
       <div class="sv-stack" data-r="svStack" role="img"></div>
       <p class="sv-legend" data-r="svLegend"></p>
       <p class="why" data-r="svInvestigate" hidden></p>
@@ -2257,6 +2297,7 @@ function renderOverview(root, data, { name = '', meta = [], showEvent = null, de
     renderHead(q, data.grade, name, meta, restored);
     showBrand(q, brand);
     renderSavings(q, data);
+    q('legend').textContent = LEGEND;
     const reports = Object.values(data.reports || {});
     if (reports.some(costEstimated)) {  // under the savings figure, where it's read
       // the spend leaves out calls with no price for their model; say how many
@@ -2300,7 +2341,7 @@ function renderOverview(root, data, { name = '', meta = [], showEvent = null, de
 // sent anywhere: this only reads the map it is given. Returns { data, restored, unmatched, unlisted } or, for a
 // map of other datasets or not a name map, { error }.
 const NAME_MAP = 'openly7-name-map';
-const PSEUDONYM = /h:[0-9a-f]{64}/g;
+const PSEUDONYM = new RegExp(PSEUDONYM_TEXT, 'g');
 function restoreNames(data, map) {
   if (!map || map.format !== NAME_MAP || map.version !== 1 || typeof map.names !== 'object' || !Array.isArray(map.datasets))
     return { error: 'This file isn’t a name map. Make one with: profiler-client names <report.json>' };
@@ -2308,7 +2349,7 @@ function restoreNames(data, map) {
     : typeof data?.payload_sha256 === 'string' ? [data.payload_sha256] : [];
   const listed = hashes.filter(h => map.datasets.includes(h));
   if (!listed.length) return { error: 'This name map is for another dataset, so no names were restored.' };
-  const names = new Map(Object.entries(map.names).filter(([k, v]) => /^h:[0-9a-f]{64}$/.test(k) && typeof v === 'string'));
+  const names = new Map(Object.entries(map.names).filter(([k, v]) => IS_PSEUDONYM.test(k) && typeof v === 'string'));
   const found = new Set(), missing = new Set();
   const swap = s => s.replace(PSEUDONYM, t => { if (names.has(t)) { found.add(t); return names.get(t); } missing.add(t); return t; });
   const walk = v => typeof v === 'string' ? swap(v)
