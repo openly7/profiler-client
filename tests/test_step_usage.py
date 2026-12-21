@@ -8,7 +8,7 @@ from test_savings import _render as _render_overview
 
 from profiler_client.report import view
 
-LEGEND = "Run = one claim; Call = one request to a model, measured in tokens; cost = tokens x price."
+LEGEND = "Run = one claim; Call = one request to a model, measured in tokens; cost = as recorded in the trace, or tokens x your price where the trace records none."
 HIDDEN = "h:" + "1a2b3c4" + "d" * 57
 
 
@@ -66,6 +66,13 @@ def test_a_step_without_models_or_tokens_is_drawn_as_before():
 def test_tokens_without_models_are_still_shown():
     report = _with(tokens={"input": 4_200, "output": 300})
     assert _usage(_row(_render(report)["steps"], _first())) == ["4.2K in, 300 out tokens"]
+
+
+def test_a_count_that_rounds_up_to_a_thousand_takes_the_next_unit():
+    report = _with(tokens={"input": 999_999, "output": 999_999_999})
+    assert _usage(_row(_render(report)["steps"], _first())) == ["1M in, 1B out tokens"]
+    report = _with(tokens={"input": 999, "output": 9_999})
+    assert _usage(_row(_render(report)["steps"], _first())) == ["999 in, 10K out tokens"]
 
 
 def test_a_step_with_no_cost_shows_no_usage():

@@ -20,9 +20,20 @@ const spend = v => v ? money(v) : '—';
 const count = n => Number(n || 0).toLocaleString();
 const plural = (n, word) => `${count(n)} ${word}${n === 1 ? '' : 's'}`;
 // a token count, short: 950, 12K, 1.2M, 3.4B
-const tokens = n => { n = Number(n || 0); for (const [d, u] of [[1e9, 'B'], [1e6, 'M'], [1e3, 'K']]) if (n >= d) return `${+(n / d).toFixed(n < 10 * d ? 1 : 0)}${u}`; return String(n); };
+// a token count in short form: 1.2M, 80K; a count that rounds up to 1000 of a unit takes the next one (999,999 is 1M)
+const tokens = n => {
+  n = Number(n || 0);
+  const units = [[1e9, 'B'], [1e6, 'M'], [1e3, 'K']];
+  for (const [i, [d, u]] of units.entries()) {
+    if (n < d) continue;
+    const v = +(n / d).toFixed(n < 10 * d ? 1 : 0);
+    if (v >= 1000 && i > 0) return `${+(n / units[i - 1][0]).toFixed(1)}${units[i - 1][1]}`;
+    return `${v}${u}`;
+  }
+  return String(n);
+};
 // what the report's units mean, near the top of every page
-const LEGEND = 'Run = one claim; Call = one request to a model, measured in tokens; cost = tokens x price.';
+const LEGEND = 'Run = one claim; Call = one request to a model, measured in tokens; cost = as recorded in the trace, or tokens x your price where the trace records none.';
 // every percent on the page: part of whole, rounded, with anything above 0 and under 1% as "<1%"
 const share = (part, whole) => { if (!whole) return ''; const p = 100 * part / whole; return p > 0 && p < 1 ? '<1%' : `${Math.round(p)}%`; };
 
@@ -138,6 +149,9 @@ const unsureTry = s => unsure(s) === 'unrecorded'
 // every pseudonym (h:…) in a name or a sentence shows as its first 7 characters; the whole text is in the tooltip
 const HASH = /h:([0-9a-f]{7})[0-9a-f]{8,}/g;  // global: used only with .replace, which ignores lastIndex
 const HAS_HASH = /h:[0-9a-f]{15,}/;  // non-global: safe for .test (no lastIndex state to leak between calls)
+// a whole pseudonym ("h:" and a sha256): one pattern for the step usage and for restoreNames
+const PSEUDONYM_TEXT = 'h:[0-9a-f]{64}';
+const IS_PSEUDONYM = new RegExp(`^${PSEUDONYM_TEXT}$`);
 // a hosted multi-agent report names its agents and their decisions "Agent 3", "After Agent 1": set per report
 let DISPLAY = new Map();
 const shortHashes = text => esc(text).replace(HASH, (m, s) => DISPLAY.has(m) ? esc(DISPLAY.get(m)) : `<span class="h">${s}</span>`);
@@ -489,7 +503,7 @@ function usage(s) {
   if (!(s.total_cost > 0)) return '';
   const models = (Array.isArray(s.models) ? s.models : []).filter(m => m && m.model);
   if (models.length) {
-    const line = m => `<span class="note usage">${/^h:[0-9a-f]{15,}$/.test(m.model) ? `model not named (${esc(shortId(m.model))})` : esc(m.model)}: ` +
+    const line = m => `<span class="note usage">${IS_PSEUDONYM.test(m.model) ? `model not named (${esc(shortId(m.model))})` : esc(m.model)}: ` +
       `${inOut(m.input, m.output)} tokens${models.length > 1 ? `, ${plural(m.calls, 'call')}` : ''}</span>`;
     const more = models.length - USAGE_SHOWN;
     return models.slice(0, USAGE_SHOWN).map(line).join('') +
@@ -2327,7 +2341,7 @@ function renderOverview(root, data, { name = '', meta = [], showEvent = null, de
 // sent anywhere: this only reads the map it is given. Returns { data, restored, unmatched, unlisted } or, for a
 // map of other datasets or not a name map, { error }.
 const NAME_MAP = 'openly7-name-map';
-const PSEUDONYM = /h:[0-9a-f]{64}/g;
+const PSEUDONYM = new RegExp(PSEUDONYM_TEXT, 'g');
 function restoreNames(data, map) {
   if (!map || map.format !== NAME_MAP || map.version !== 1 || typeof map.names !== 'object' || !Array.isArray(map.datasets))
     return { error: 'This file isn’t a name map. Make one with: profiler-client names <report.json>' };
@@ -2335,7 +2349,7 @@ function restoreNames(data, map) {
     : typeof data?.payload_sha256 === 'string' ? [data.payload_sha256] : [];
   const listed = hashes.filter(h => map.datasets.includes(h));
   if (!listed.length) return { error: 'This name map is for another dataset, so no names were restored.' };
-  const names = new Map(Object.entries(map.names).filter(([k, v]) => /^h:[0-9a-f]{64}$/.test(k) && typeof v === 'string'));
+  const names = new Map(Object.entries(map.names).filter(([k, v]) => IS_PSEUDONYM.test(k) && typeof v === 'string'));
   const found = new Set(), missing = new Set();
   const swap = s => s.replace(PSEUDONYM, t => { if (names.has(t)) { found.add(t); return names.get(t); } missing.add(t); return t; });
   const walk = v => typeof v === 'string' ? swap(v)

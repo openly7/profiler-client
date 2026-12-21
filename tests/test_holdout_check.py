@@ -55,7 +55,7 @@ let input = ''; process.stdin.on('data', d => { input += d; }).on('end', () => {
 """
 
 SKIP_NOTE = "“Skip the LLM” counts the whole call as saved and assumes the step’s only output is the choice."
-LEGEND = "Run = one claim; Call = one request to a model, measured in tokens; cost = tokens x price."
+LEGEND = "Run = one claim; Call = one request to a model, measured in tokens; cost = as recorded in the trace, or tokens x your price where the trace records none."
 
 
 def _pages(data: dict, views: list | None = None) -> dict:
