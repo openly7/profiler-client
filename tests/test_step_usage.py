@@ -115,3 +115,54 @@ def test_an_older_result_without_usage_is_viewed_as_before():
     action = {"node": "llm", "occurrences": 2, "total_cost": 1.0}
     viewed = view({"mine": {"by_agent": {"a": {"actions": [action]}}}})["mine"]["by_agent"]["a"]["actions"][0]
     assert "tokens" not in viewed and "models" not in viewed
+
+
+CHOSE = "Choosing it cost {} (counted on the step that chose it)"
+
+
+def _chosen(row: str) -> list[str]:
+    return re.findall(r'<span class="note chosen">([^<]*)</span>', row)
+
+
+def _cost_cell(row: str) -> str:
+    return re.search(r'data-label="Cost">(.*?)</td>', row, re.DOTALL).group(1)
+
+
+def test_a_step_with_a_choosing_cost_says_it_on_its_own_line_and_its_cost_and_share_stay_the_same():
+    before = _cost_cell(_row(_render(_report())["steps"], _first()))
+    row = _row(_render(_with(decision_cost=1.25))["steps"], _first())
+    assert _chosen(row) == [CHOSE.format("$1.25")]
+    assert _cost_cell(row) == before + f'<span class="note chosen">{CHOSE.format("$1.25")}</span>'
+    assert "$5.85" in before and "58%" in before  # the row's own cost and share of spend, without the choosing cost
+
+
+def test_a_step_without_a_choosing_cost_or_with_zero_is_drawn_as_before():
+    before = _row(_render(_report())["steps"], _first())
+    assert _chosen(before) == []
+    assert _row(_render(_with(decision_cost=0))["steps"], _first()) == before
+
+
+def test_a_step_priced_only_by_its_choosing_cost_stays_in_the_default_table():
+    report = _report()
+    actions = report["mine"]["by_agent"]["sup"]["actions"]
+    actions += [{"node": "kyc_lookup", "total_cost": 0, "occurrences": 4, "decision_cost": 0.5},
+                {"node": "validate", "total_cost": 0, "occurrences": 1}]
+    steps = _render(report)["steps"]
+    row = _row(steps, "kyc_lookup")
+    assert _cost_cell(row).startswith('—<span class="note">none recorded</span>')
+    assert _chosen(row) == [CHOSE.format("$0.500")]
+    assert 'data-node="validate"' not in steps and "1 more step recorded no cost and no repeats." in steps
+
+
+def test_the_biggest_cost_sentence_reads_the_steps_own_cost():
+    report = _report()
+    report["mine"]["by_agent"]["sup"]["actions"][1]["decision_cost"] = 9.0
+    assert 'The biggest cost is <span class="step">route_kyc</span>: <b>$5.85</b>, 58% of the spend.' in _render(report)["says"]
+
+
+def test_the_local_page_keeps_a_steps_choosing_cost_when_the_result_has_one():
+    viewed = view({"mine": {"by_agent": {"a": {"actions": [
+        {"node": "lookup", "occurrences": 2, "total_cost": 0, "decision_cost": 0.4},
+        {"node": "llm", "occurrences": 2, "total_cost": 1.0}]}}}})["mine"]["by_agent"]["a"]["actions"]
+    assert viewed[0]["decision_cost"] == 0.4
+    assert "decision_cost" not in viewed[1]
