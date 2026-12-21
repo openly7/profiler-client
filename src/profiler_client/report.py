@@ -221,7 +221,7 @@ def _workflow_view(report: dict) -> dict:
     evidence = ("occurrences", "unique_inputs", "repeated_inputs", "repeated_observations", "determinism_confidence")
     by_agent = _pick(report.get("mine"), ("by_agent",)).get("by_agent")
     mine = {"by_agent": {agent: {"actions": [
-        {**_pick(a, ("node", "occurrences", "total_cost", "classification")), "evidence": _pick(a.get("evidence"), evidence),
+        {**_pick(a, ("node", "occurrences", "total_cost", "decision_cost", "classification")), "evidence": _pick(a.get("evidence"), evidence),
          **_usage(a)}
         for a in _list(_pick(by, ("actions",)).get("actions")) if isinstance(a, dict)]}
         for agent, by in (by_agent.items() if isinstance(by_agent, dict) else ())}}

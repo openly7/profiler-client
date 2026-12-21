@@ -513,6 +513,9 @@ function usage(s) {
   return t && (t.input || t.output) ? `<span class="note usage">${inOut(t.input, t.output)} tokens</span>` : '';
 }
 
+// what it cost to choose a step, when the result says: not part of the step's cost, which the step that chose it counts
+const chosen = s => s.decision_cost > 0 ? `<span class="note chosen">Choosing it cost ${money(s.decision_cost)} (counted on the step that chose it)</span>` : '';
+
 // each step's answer: did the same input always get the same result?
 const ANSWER = { DETERMINISTIC: 'Deterministic', NON_DETERMINISTIC: 'Non-deterministic', INSUFFICIENT_EVIDENCE: 'Not enough evidence' };
 function renderSteps(q, data, showAllSteps) {
@@ -525,7 +528,7 @@ function renderSteps(q, data, showAllSteps) {
   }
   for (const s of steps) s.repeat = s.finds.filter(o => o.type === 'CACHE_RESULT').reduce((n, o) => n + (o.saving || 0), 0);
   steps.sort((a, b) => (b.total_cost || 0) - (a.total_cost || 0) || b.finds.length - a.finds.length);
-  const listed = steps.filter(s => s.total_cost > 0 || s.finds.length), shown = showAllSteps ? steps : listed;
+  const listed = steps.filter(s => s.total_cost > 0 || s.decision_cost > 0 || s.finds.length), shown = showAllSteps ? steps : listed;
   const max = Math.max(0, ...steps.map(s => s.total_cost || 0)), cost = t.cost || 0;
   const repeated = steps.reduce((n, s) => n + s.repeat, 0), first = listed[0];
 
@@ -594,7 +597,7 @@ function renderSteps(q, data, showAllSteps) {
     return `<tr class="${acts.length ? 'has-try' : ''}" data-node="${esc(s.node)}">
       <td data-label="Step">${stepName(s.node)}<span class="note">${plural(s.occurrences, 'call')}</span>${usage(s)}</td>
       <td class="barcell"><div class="spendbar"><i style="width:${max ? 100 * (s.total_cost || 0) / max : 0}%"></i><i class="rep" style="width:${max ? 100 * s.repeat / max : 0}%"></i></div></td>
-      <td class="num" data-label="Cost">${s.total_cost ? `${money(s.total_cost)}<span class="note">${share(s.total_cost, cost)}</span>` : '—<span class="note">none recorded</span>'}</td>
+      <td class="num" data-label="Cost">${s.total_cost ? `${money(s.total_cost)}<span class="note">${share(s.total_cost, cost)}</span>` : '—<span class="note">none recorded</span>'}${chosen(s)}</td>
       ${answered.length ? `<td${answer(s) ? ' data-label="Answer"' : ''}>${answer(s)}</td>` : ''}
       <td data-label="Repeats">${repeats(s)}</td></tr>` +
       (acts.length ? `<tr class="try" data-node="${esc(s.node)}"><td colspan="${cols}">${acts.map(a => `<strong>Try:</strong> ${a}`).join('<br>')}</td></tr>` : '');
