@@ -55,6 +55,7 @@ let input = ''; process.stdin.on('data', d => { input += d; }).on('end', () => {
 """
 
 SKIP_NOTE = "“Skip the LLM” counts the whole call as saved and assumes the step’s only output is the choice."
+LEGEND = "Run = one claim; Call = one request to a model, measured in tokens; cost = tokens x price."
 
 
 def _pages(data: dict, views: list | None = None) -> dict:
@@ -479,6 +480,9 @@ def test_without_the_key_every_page_is_as_today_but_the_skip_the_llm_sentence(na
     for page, slots in now.items():
         assert today[page].keys() <= slots.keys()
         for slot, got in slots.items():
+            if slot == "legend":  # new on every page since: what a run, a call and a cost are, exactly this
+                assert got == {"text": LEGEND, "hidden": False}, page
+                continue
             if slot == "moneyKey":
                 assert got["text"].count(" " + SKIP_NOTE) == 1
                 got = {**got, "text": got["text"].replace(" " + SKIP_NOTE, "")}

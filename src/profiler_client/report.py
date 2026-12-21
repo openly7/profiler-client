@@ -174,6 +174,17 @@ def view(report: dict) -> dict:
     return _workflow_view(report)
 
 
+def _usage(action: dict) -> dict:
+    """A step's tokens and the models behind them (each model's calls and tokens), when the result has them:
+    numbers and model names only. An older result has neither, and the step row is drawn as before."""
+    out: dict = {}
+    if isinstance(action.get("tokens"), dict):
+        out["tokens"] = _pick(action["tokens"], ("input", "output"))
+    if isinstance(action.get("models"), list):
+        out["models"] = [_pick(m, ("model", "calls", "input", "output")) for m in action["models"] if isinstance(m, dict)]
+    return out
+
+
 def _held(held: Any) -> dict | None:
     return _pick(held, ("cost", "share", "findings", "text")) or None
 
@@ -210,7 +221,8 @@ def _workflow_view(report: dict) -> dict:
     evidence = ("occurrences", "unique_inputs", "repeated_inputs", "repeated_observations", "determinism_confidence")
     by_agent = _pick(report.get("mine"), ("by_agent",)).get("by_agent")
     mine = {"by_agent": {agent: {"actions": [
-        {**_pick(a, ("node", "occurrences", "total_cost", "classification")), "evidence": _pick(a.get("evidence"), evidence)}
+        {**_pick(a, ("node", "occurrences", "total_cost", "classification")), "evidence": _pick(a.get("evidence"), evidence),
+         **_usage(a)}
         for a in _list(_pick(by, ("actions",)).get("actions")) if isinstance(a, dict)]}
         for agent, by in (by_agent.items() if isinstance(by_agent, dict) else ())}}
     observe = _pick(report.get("observe"), ("selected_workflow",))
