@@ -30,7 +30,8 @@ HARNESS = """
 const el = () => { const kids = new Map(); return { innerHTML: '', textContent: '', hidden: false, dataset: {}, style: {},
   value: '', classList: { toggle() {}, add() {}, remove() {} }, on: {}, addEventListener(t, f) { this.on[t] = f; },
   setAttribute(k, v) { this['@' + k] = v; }, kids,
-  querySelector: sel => { if (!kids.has(sel)) kids.set(sel, el()); return kids.get(sel); },
+  querySelector: sel => { if (/data-r=/.test(sel)) return root.querySelector(sel);  // a workflow's report drawn inside the page (the Workflows tab) fills the page's slots
+    if (!kids.has(sel)) kids.set(sel, el()); return kids.get(sel); },
   querySelectorAll: () => [], focus() {}, scrollIntoView() {}, childNodes: [], append() {} }; };
 const text = e => [e.innerHTML || e.textContent, ...[...e.kids.values()].map(text)].join('');
 const slots = new Map(), root = el(), tools = el();
