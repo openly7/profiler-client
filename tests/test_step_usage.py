@@ -8,7 +8,10 @@ from test_savings import _render as _render_overview
 
 from profiler_client.report import view
 
-LEGEND = "Run = one claim; Call = one request to a model, measured in tokens; cost = as recorded in the trace, or tokens x your price where the trace records none."
+# what a run, a call and a cost are, as a short list: "claim" was one sample's word, not every workflow's
+LEGEND = ("<b>How to read the numbers</b><ul><li><b>Run</b>: one end-to-end pass of a workflow, from its first call to its last.</li>"
+          "<li><b>Call</b>: one request inside a run, to a model (LLM call) or to a tool (tool call). Models are billed by tokens.</li>"
+          "<li><b>Cost</b>: as recorded in the trace, or tokens × your price where the trace records none.</li></ul>")
 HIDDEN = "h:" + "1a2b3c4" + "d" * 57
 
 

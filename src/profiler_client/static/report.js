@@ -33,7 +33,12 @@ const tokens = n => {
   return String(n);
 };
 // what the report's units mean, near the top of every page
-const LEGEND = 'Run = one claim; Call = one request to a model, measured in tokens; cost = as recorded in the trace, or tokens x your price where the trace records none.';
+const LEGEND_ITEMS = [
+  ['Run', 'one end-to-end pass of a workflow, from its first call to its last.'],
+  ['Call', 'one request inside a run, to a model (LLM call) or to a tool (tool call). Models are billed by tokens.'],
+  ['Cost', 'as recorded in the trace, or tokens × your price where the trace records none.'],
+];
+const LEGEND = `<b>How to read the numbers</b><ul>${LEGEND_ITEMS.map(([k, v]) => `<li><b>${k}</b>: ${v}</li>`).join('')}</ul>`;
 // every percent on the page: part of whole, rounded, with anything above 0 and under 1% as "<1%"
 const share = (part, whole) => { if (!whole) return ''; const p = 100 * part / whole; return p > 0 && p < 1 ? '<1%' : `${Math.round(p)}%`; };
 
@@ -427,8 +432,8 @@ const kind = k => ` <span class="mkind" data-kind="${k}">${k}</span>`;
 const spendKind = reports => reports.some(costEstimated) ? 'estimated' : 'measured';
 function renderMoneyKey(q, spent, checked) {
   const words = k => k === 'candidate' && checked ? CANDIDATE_CHECKED : MONEY_KINDS[k];
-  q('moneyKey').innerHTML = [spent, 'candidate'].map(k => `<span class="mkind" data-kind="${k}">${k}</span> ${esc(words(k))}`).join('. ') +
-    `. ${esc(SKIP_LLM)}`;
+  q('moneyKey').innerHTML = `<ul>${[spent, 'candidate'].map(k => `<li><span class="mkind" data-kind="${k}">${k}</span> ${esc(words(k))}.</li>`).join('')}` +
+    `<li>${esc(SKIP_LLM)}</li></ul>`;
 }
 
 // The held-out check: whether a finding also held on runs that weren't used to find it. `holdout_replay.entries`
@@ -518,7 +523,20 @@ const chosen = s => s.decision_cost > 0 ? `<span class="note chosen">Choosing it
 
 // each step's answer: did the same input always get the same result?
 const ANSWER = { DETERMINISTIC: 'Deterministic', NON_DETERMINISTIC: 'Non-deterministic', INSUFFICIENT_EVIDENCE: 'Not enough evidence' };
-function renderSteps(q, data, showAllSteps) {
+// "What your report says": one <li> a line. The line that points at the steps table's Try rows starts with TRY_LINE, so
+// a page without that table (the dataset's savings tab) can leave it out
+const TRY_LINE = '\u0000try\u0000';
+const saysHtml = (lines, withTry = true) => lines.filter(l => l && (withTry || !l.startsWith(TRY_LINE)))
+  .map(l => `<li>${l.startsWith(TRY_LINE) ? l.slice(TRY_LINE.length) : l}</li>`).join('');
+// a workflow's lines without drawing its report: renderSteps writes into slots no page shows
+function saysOf(data) {
+  const slots = new Map(), slot = () => ({ innerHTML: '', textContent: '', hidden: false, querySelector: () => slot() });
+  let says = [];
+  renderSteps(k => { if (!slots.has(k)) slots.set(k, slot()); return slots.get(k); }, data, false, l => { says = l; });
+  return saysHtml(says, false);
+}
+
+function renderSteps(q, data, showAllSteps, onSays = null) {
   const t = data.summary?.totals || {}, opps = data.summary?.opportunities || [], replaceable = data.summary?.replaceable;
   const steps = Object.entries(data.mine?.by_agent || {}).flatMap(([agent, a]) => (a.actions || []).map(x => ({ ...x, agent, finds: [] })));
   for (const o of opps) {
@@ -574,7 +592,7 @@ function renderSteps(q, data, showAllSteps) {
   const runs = t.runs || 0, gaps = gapsOf(data).length, asked = listed.filter(s => !s.finds.length && needsTry(s));
   const toTry = listed.flatMap(tries).length - asked.length;
   const needRuns = asked.filter(s => unsure(s) === 'few').length, unrecorded = asked.length - needRuns;
-  q('says').innerHTML = [
+  const says = [
     runs && cost ? `One run costs about <b>${money(cost / runs)}</b>.` : '',
     first && cost && listed.length > 1 ? `The biggest cost is ${stepName(first.node)}: <b>${money(first.total_cost)}</b>, ${share(first.total_cost, cost)} of the spend.` : '',
     // the headline's figure, each call counted once; adding up the rows' repeats would count some calls twice
@@ -585,12 +603,14 @@ function renderSteps(q, data, showAllSteps) {
       ? `<b>${money(repeated)}</b> (${share(repeated, cost)}) went on repeated calls: the same input and the same result as an earlier call. Reusing those results instead of calling again would avoid that spend.`
       : 'The report found no repeated calls.',
     data.mode === 'diagnose' ? ''
-      : toTry ? `There ${toTry === 1 ? 'is 1 change' : `are ${count(toTry)} changes`} to try, on the rows marked <strong>Try:</strong> in the table below.`
-      : 'There are no changes to try yet.',
+      : TRY_LINE + (toTry ? `There ${toTry === 1 ? 'is 1 change' : `are ${count(toTry)} changes`} to try, on the rows marked <strong>Try:</strong> in the table below.`
+      : 'There are no changes to try yet.'),
     needRuns ? `For ${plural(needRuns, 'step')}, the report can’t tell yet whether calls repeat: it needs more runs of this workflow.` : '',
     unrecorded ? `For ${plural(unrecorded, 'step')}, the trace doesn’t record all of what the step saw, so the report can’t compare its calls.` : '',
     gaps ? `Your data is missing ${plural(gaps, 'kind')} of information, so the report may have missed some findings: see “What the report couldn’t see”.` : '',
-  ].filter(Boolean).map(l => `<li>${l}</li>`).join('');
+  ];
+  q('says').innerHTML = saysHtml(says);
+  if (onSays) onSays(says);
 
   const row = s => {
     const acts = tries(s);
@@ -634,15 +654,17 @@ const HEAD = `
     <div class="tools"></div>
   </div>`;
 
-const SHEET = HEAD + `
+// the workflow report's parts: the full sheet draws them in this order; the dataset's Workflows tab puts them
+// in nested tabs (WF_SHEET). Both keep every slot, so the same render fills either.
+const S_TOP = `
   <div class="lead" data-r="lead" hidden>
     <p class="head" data-r="head"></p>
     <p class="sub" data-r="sub"></p>
     <p class="why check" data-r="checkSplit" hidden></p>
     <p class="why sv-wait" data-r="held" hidden></p>
-    <p class="why mkey" data-r="moneyKey"></p>
+    <div class="why mkey" data-r="moneyKey"></div>
   </div>
-  <p class="why legend" data-r="legend"></p>
+  <div class="why legend" data-r="legend"></div>
   <ul class="risks" data-r="risks" hidden aria-label="Findings by risk"></ul>
   <p class="notes" data-r="notes"></p>
   <p class="totals" data-r="totals"></p>
@@ -651,9 +673,8 @@ const SHEET = HEAD + `
   <section class="says">
     <h3>What your report says</h3>
     <ul data-r="says"></ul>
-  </section>
-  <section class="map">
-    <h3>How your workflow runs</h3>
+  </section>`;
+const S_MAP = `
     <div class="mapbox" data-r="map"></div>
     <p class="why" data-r="mapWhy"></p>
     <div class="stepsof" data-r="stepsOf" hidden>
@@ -661,40 +682,28 @@ const SHEET = HEAD + `
       <div class="mapbox" data-r="stepMap"></div>
       <p class="why" data-r="stepWhy"></p>
     </div>
-    <div class="events" data-r="events" hidden></div>
-    <details class="capacity" data-r="capacity" hidden>
-      <summary>Capacity view for this workflow</summary>
-      <div data-r="capBody"></div>
-    </details>
-  </section>
-  <section class="handoffs" data-r="handoffSection" hidden>
-    <h3>Handoffs</h3>
+    <div class="events" data-r="events" hidden></div>`;
+const S_HANDOFFS = `
     <table class="tbl" data-r="handoffs">
       <thead><tr><th>From</th><th>To</th><th>Kind</th><th class="num">Runs</th><th class="num">Share</th></tr></thead>
       <tbody></tbody>
-    </table>
-    <p class="why">Share: of the runs that reach where the handoff starts. A route under 10% of runs is not drawn on the map.</p>
-  </section>
-  <section class="amprint" data-r="amPrint" hidden></section>
-  <section class="first" data-r="firstSection" hidden>
+    </table>`;
+const S_FIRST = `
     <h3>Do these first</h3>
-    <div data-r="first"></div>
-  </section>
-  <section class="between" data-r="betweenSection" hidden>
+    <div data-r="first"></div>`;
+const S_BETWEEN = `
     <h3>Between agents</h3>
     <p class="why">Calls more than one agent makes in the same run, with the same input and the same result. One fetch could serve them all.</p>
-    <div data-r="between"></div>
-  </section>
-  <section class="allfind" data-r="allSection" hidden>
+    <div data-r="between"></div>`;
+const S_ALL = `
     <h3>All findings</h3>
     <p class="why check" data-r="checkStrip" hidden></p>
     <table class="tbl" data-r="all">
       <thead><tr><th>What to change</th><th>Evidence</th><th>Risk</th><th class="num">In this dataset</th></tr></thead>
       <tbody></tbody>
     </table>
-    <p class="why">Most saving first. Greyed rows aren’t in the headline: each says why.</p>
-  </section>
-  <section>
+    <p class="why">Most saving first. Greyed rows aren’t in the headline: each says why.</p>`;
+const S_MONEY = `
     <h3>Where the money went</h3>
     <p class="keys" aria-hidden="true"><span class="key"><b></b>Spend</span><span class="key"><b class="rep"></b>Spent on repeats</span></p>
     <p class="why" data-r="answers" hidden></p>
@@ -703,12 +712,91 @@ const SHEET = HEAD + `
       <tbody></tbody>
     </table>
     <p class="why">Each % is that step's share of the workflow's total spend. <code>llm_call ← X</code> is the model deciding what to do after X. A tool's cost includes the LLM calls that chose it, so those dollars also appear in the <code>llm_call</code> rows: rows overlap, and their % don't add up to 100. A dash: the trace records no cost for that step, as for most tool calls.</p>
-    <p class="why">Repeats are calls with the same input and the same result as an earlier call.</p>
-  </section>
-  <section data-r="gapsSection">
+    <p class="why">Repeats are calls with the same input and the same result as an earlier call.</p>`;
+const S_GAPS = `
     <h3>What the report couldn't see</h3>
-    <dl class="gaps" data-r="gaps"></dl>
+    <dl class="gaps" data-r="gaps"></dl>`;
+const SHARE_WHY = 'Share: of the runs that reach where the handoff starts. A route under 10% of runs is not drawn on the map.';
+
+const SHEET = HEAD + S_TOP + `
+  <section class="map">
+    <h3>How your workflow runs</h3>` + S_MAP + `
+    <details class="capacity" data-r="capacity" hidden>
+      <summary>Capacity view for this workflow</summary>
+      <div data-r="capBody"></div>
+    </details>
+  </section>
+  <section class="handoffs" data-r="handoffSection" hidden>
+    <h3>Handoffs</h3>` + S_HANDOFFS + `
+    <p class="why">${SHARE_WHY}</p>
+  </section>
+  <section class="amprint" data-r="amPrint" hidden></section>
+  <section class="first" data-r="firstSection" hidden>` + S_FIRST + `
+  </section>
+  <section class="between" data-r="betweenSection" hidden>` + S_BETWEEN + `
+  </section>
+  <section class="allfind" data-r="allSection" hidden>` + S_ALL + `
+  </section>
+  <section>` + S_MONEY + `
+  </section>
+  <section data-r="gapsSection">` + S_GAPS + `
   </section>` + FOOT;
+
+// the Workflows tab's explanations, at the top of their nested tabs
+const HANDOFFS_INTRO = `<div class="intro">
+  <p><b>Who passes work to whom in this workflow, and how often.</b> A handoff is the moment one part of the workflow starts an agent: usually the router’s LLM call deciding which agent runs next, sometimes an agent calling another directly.</p>
+  <ul><li><b>From:</b> the router decision (or the agent) that started the next one. <b>To:</b> the agent it started.</li>
+    <li><b>Kind:</b> <i>one of several</i>, the decision picks one agent out of a few; <i>together with another</i>, it starts two agents in the same run; <i>back to an earlier agent</i>, a loop, with how many passes it takes; <i>direct, no LLM decision</i>, an agent starts another itself. <i>Not drawn</i>: taken by under 10% of runs, so it is left off the map.</li>
+    <li><b>Runs</b> and <b>Share:</b> how many runs took this route, and their share of the runs that reached its starting point.</li></ul>
+  <p class="why">Why it matters: an LLM decision that always picks the same agent may be replaceable by a rule (All findings says which ones are), and a loop back costs a second pass.</p></div>`;
+const CAPACITY_INTRO = `<div class="intro">
+  <p><b>How many LLM calls to plan for in one run of this workflow.</b> Use it to set a rate limit, a quota or a reserved-throughput plan, so busy runs are covered without paying for capacity you never use.</p>
+  <ul><li><b>The peak</b> is a high percentile of the calls per run across your runs (for example the p95), not the single largest run.</li>
+    <li><b>Size for</b> weighs the cost of a call against what a used call is worth: more capacity only pays while the calls it covers are worth more than they cost.</li>
+    <li><b>Per agent:</b> the same sizing for each agent, for when each one has its own limit.</li>
+    <li><b>Inputs:</b> which numbers come from your traces and which are assumed. The value of a used call can’t be seen in traces, so the last table shows how the size moves with it.</li></ul></div>`;
+// the nested tabs of the Workflows tab, in order: id, label
+const WF_TABS = [['first', 'Do these first'], ['map', 'How your workflow runs'], ['handoffs', 'Handoffs'], ['all', 'All findings'],
+  ['money', 'Where the money went'], ['capacity', 'Capacity']];
+const NOTHING = '<p class="why nothing">Nothing to show here for this workflow.</p>';
+// one workflow's report in the Workflows tab: its header and top lines are kept (the render fills them) but never shown
+const WF_SHEET = `
+  <div hidden>` + HEAD + S_TOP + FOOT + `</div>
+  <div class="wf-tabs" role="tablist" aria-label="Workflow report" data-r="wfTabs">${WF_TABS.map(([id, label], i) =>
+    `<button type="button" role="tab" data-nest="${id}" aria-selected="${!i}"${i ? ' tabindex="-1"' : ''}>${label}</button>`).join('')}</div>
+  <div role="tabpanel" class="nest" data-r="nest-first">
+    <section class="first" data-r="firstSection" hidden>` + S_FIRST + `
+    </section>` + NOTHING + `
+  </div>
+  <div role="tabpanel" class="nest" data-r="nest-map" hidden>
+    <section class="map">
+      <h3>How your workflow runs</h3>` + S_MAP + `
+    </section>
+    <section class="amprint" data-r="amPrint" hidden></section>
+  </div>
+  <div role="tabpanel" class="nest" data-r="nest-handoffs" hidden>
+    <section class="handoffs" data-r="handoffSection" hidden>
+      <h3>Handoffs</h3>` + HANDOFFS_INTRO + S_HANDOFFS + `
+    </section>` + NOTHING + `
+  </div>
+  <div role="tabpanel" class="nest" data-r="nest-all" hidden>
+    <section class="allfind" data-r="allSection" hidden>` + S_ALL + `
+    </section>
+    <section class="between" data-r="betweenSection" hidden>` + S_BETWEEN + `
+    </section>` + NOTHING + `
+  </div>
+  <div role="tabpanel" class="nest" data-r="nest-money" hidden>
+    <section>` + S_MONEY + `
+    </section>
+    <section data-r="gapsSection">` + S_GAPS + `
+    </section>
+  </div>
+  <div role="tabpanel" class="nest" data-r="nest-capacity" hidden>
+    <section class="capacity" data-r="capacity" hidden>
+      <h3>Capacity</h3>` + CAPACITY_INTRO + `
+      <div data-r="capBody"></div>
+    </section>
+  </div>`;
 
 // With `showEvent` (the report's path on this machine), a map step lists a few of its calls, each with the
 // profiler-client command that prints its original record. The page runs nothing itself.
@@ -1370,7 +1458,7 @@ function renderCapacity(q, data) {
   q('capBody').innerHTML = `
     <p>Size this workflow for <b>${capCalls(p.x.x)}</b> per run; runs used ${capCalls(p.y?.y)} at that size.
       The peak is the ${esc(model)} of ${plural(st.count, 'run')}${st.count ? ` (median ${capCalls(st.p50)}, most ${capCalls(st.max)})` : ''}.</p>
-    <p class="why">This sizes capacity only. It doesn’t change any finding or the saving above.</p>
+    <p class="why">This sizes capacity only. It doesn’t change any finding or saving in this report.</p>
     ${agents ? `<table class="tbl"><thead><tr><th>Agent</th><th class="num">Peak calls per run</th><th class="num">Size for</th></tr></thead><tbody>${agents}</tbody></table>` : ''}
     ${inputs ? `<table class="tbl"><thead><tr><th>Input</th><th>Source</th><th>How</th></tr></thead><tbody>${inputs}</tbody></table>` : ''}
     ${sens ? `<p class="why">The value of a used call can’t be seen in traces, so here is how the size moves with it.</p>
@@ -1387,9 +1475,29 @@ function agentCountText(ag) {
   return ag.router && ag.agents.some(a => a.id === ag.router) ? `${plural(n, 'agent')}: 1 router and ${plural(n - 1, 'other')}` : plural(n, 'agent');
 }
 
-function renderReport(root, data, { name = '', meta = [], showEvent = null, declareReadOnly = null, restored = false, brand = false } = {}) {
-  root.innerHTML = SHEET;
+// the Workflows tab's nested tabs: returns show(id). A tab whose panel has nothing to show (Capacity without a
+// profile) is left out, on screen and on paper
+function wireNested(q) {
+  const ids = WF_TABS.map(([id]) => id), tab = id => q('wfTabs').querySelector(`[data-nest="${id}"]`);
+  const on = () => ids.filter(id => !tab(id).hidden);
+  const show = id => {
+    for (const k of ids) { const sel = k === id; tab(k).setAttribute('aria-selected', String(sel)); tab(k).tabIndex = sel ? 0 : -1; q(`nest-${k}`).hidden = !sel; }
+  };
+  q('wfTabs').addEventListener('click', e => { const b = e.target.closest('[data-nest]'); if (b) show(b.dataset.nest); });
+  q('wfTabs').addEventListener('keydown', e => {
+    const list = on(), at = list.findIndex(k => tab(k) === e.target); if (at < 0) return;
+    const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: list.length - 1 }[e.key]; if (to == null) return;
+    e.preventDefault(); const k = list[(to + list.length) % list.length]; tab(k).focus(); show(k);
+  });
+  show('first');
+  return show;
+}
+
+// With `tabbed`, the report is drawn for the dataset's Workflows tab: its parts in nested tabs (WF_SHEET)
+function renderReport(root, data, { name = '', meta = [], showEvent = null, declareReadOnly = null, restored = false, brand = false, tabbed = false } = {}) {
+  root.innerHTML = tabbed ? WF_SHEET : SHEET;
   const q = k => root.querySelector(`[data-r="${k}"]`);
+  const nest = tabbed ? wireNested(q) : null;
   const sm = data.summary || {}, t = sm.totals || {}, g = data.grade;
   renderHead(q, g, name, meta, restored);
   showBrand(q, brand);
@@ -1414,7 +1522,7 @@ function renderReport(root, data, { name = '', meta = [], showEvent = null, decl
     renderFirst(q, data, new Set([...q('map').querySelectorAll('g[data-node]')].map(g => g.dataset.node)));
   };
   renderLead(q, data);
-  q('legend').textContent = LEGEND;
+  q('legend').innerHTML = LEGEND;
   markEstimate(q, costEstimated(data));
   renderRisks(q, data.summary?.risk_totals, data.summary?.risk_labels,
     { found: (data.summary?.findings || []).map(f => ({ wf: '', f })), runs: data.summary?.totals?.runs,
@@ -1431,6 +1539,7 @@ function renderReport(root, data, { name = '', meta = [], showEvent = null, decl
     const b = e.target.closest('button[data-first]');
     if (!b) return;
     const on = findingNodes(data.summary.next_steps[b.dataset.first]);
+    if (nest) nest('map');
     if (am) selectAgent(on.map(am.where).find(Boolean));
     else pickOnMap(q, new Set(on));
     q('map').scrollIntoView({ block: 'center', behavior: 'smooth' });
@@ -1468,6 +1577,11 @@ function renderReport(root, data, { name = '', meta = [], showEvent = null, decl
   });
 
   renderCapacity(q, data);
+  if (nest) {
+    const cap = q('wfTabs').querySelector('[data-nest="capacity"]');
+    cap.hidden = q('capacity').hidden;
+    q('nest-capacity').classList.toggle('none', cap.hidden);
+  }
   const gaps = gapsOf(data);
   q('gaps').innerHTML = gaps.map(gap => `<dt>${esc(gap.label.charAt(0).toUpperCase() + gap.label.slice(1))}</dt><dd>${esc(gap.effect || '')}</dd>`).join('');
   q('gapsSection').hidden = gaps.length === 0;
@@ -1486,6 +1600,8 @@ const FLOW_TABS = `
     <button type="button" role="tab" id="tab-savings" data-view="savings" aria-selected="true" aria-controls="view-savings">Savings report</button>
     <button type="button" role="tab" id="tab-flow" data-view="flow" aria-selected="false" aria-controls="view-flow" tabindex="-1">Agent flow</button>
     <button type="button" role="tab" id="tab-live" data-view="live" aria-selected="false" aria-controls="view-live" tabindex="-1">Live demo</button>
+    <button type="button" role="tab" id="tab-workflows" data-view="workflows" aria-selected="false" aria-controls="view-workflows" tabindex="-1">Workflows</button>
+    <button type="button" role="tab" id="tab-calc" data-view="calc" aria-selected="false" aria-controls="view-calc" tabindex="-1">Monthly calculator</button>
   </div>`;
 const FLOW_VIEW = `
   <div class="fl-none" data-r="flowNone" hidden></div>
@@ -1792,8 +1908,8 @@ function renderFlow(q, data) {
 
 // the overview's two views, as tabs: click, arrow keys, Home and End; one tab in the tab order
 function wireTabs(q, onShow) {
-  const order = ['savings', 'flow', 'live'];
-  const views = { savings: q('viewSavings'), flow: q('viewFlow'), live: q('viewLive') };
+  const order = ['savings', 'flow', 'live', 'workflows', 'calc'];
+  const views = { savings: q('viewSavings'), flow: q('viewFlow'), live: q('viewLive'), workflows: q('viewWorkflows'), calc: q('viewCalc') };
   const tabs = Object.fromEntries(order.map(v => [v, q('tabs').querySelector(`[data-view="${v}"]`)]));
   const show = v => { for (const k of order) { const on = k === v; tabs[k].setAttribute('aria-selected', String(on)); tabs[k].tabIndex = on ? 0 : -1; views[k].hidden = !on; } onShow(v); };
   q('tabs').addEventListener('click', e => { const b = e.target.closest('[data-view]'); if (b) show(b.dataset.view); });
@@ -2036,38 +2152,25 @@ const OVERVIEW = HEAD + FLOW_TABS + `
     <div class="sv-card">
       <p class="sv-big" data-r="svBig"></p>
       <p class="sv-lead" data-r="svLead"></p>
-      <p class="why mkey" data-r="moneyKey" hidden></p>
-      <p class="why estimated" data-r="svEstimate" hidden></p>
-      <p class="why legend" data-r="legend"></p>
       <div class="sv-stack" data-r="svStack" role="img"></div>
       <p class="sv-legend" data-r="svLegend"></p>
+      <div class="why mkey" data-r="moneyKey" hidden></div>
+      <p class="why estimated" data-r="svEstimate" hidden></p>
+      <div class="why legend" data-r="legend"></div>
       <p class="why" data-r="svInvestigate" hidden></p>
       <p class="why sv-wait" data-r="svWaiting" hidden></p>
       <p class="why sv-wait" data-r="svHeld" hidden></p>
     </div>
-    <div class="sv-card sv-proj" data-r="svProj">
-      <label for="sv-runs">Your runs per month</label>
-      <input id="sv-runs" data-r="svRuns" type="number" min="0" step="1000" inputmode="numeric" placeholder="for example 100000">
-      <p class="sv-out" data-r="svOut"></p>
-      <p data-r="svOutReady"></p>
-      <p class="why" data-r="svNote"></p>
-    </div>
   </div>
+  <section class="says" data-r="svSaysSec" hidden>
+    <h3>What your report says</h3>
+    <div data-r="svSays"></div>
+  </section>
   <section data-r="svActionsSec">
     <h3>Do these first</h3>
     <ol class="sv-actions" data-r="svActions"></ol>
     <p class="why" data-r="svActionsNote"></p>
     <div data-r="svAlso"></div>
-  </section>
-  <section>
-    <h3>Where the savings are</h3>
-    <p class="why">The workflows with the most spend a rule, a script or a cache could replace come first. Open one to see its map and every finding.</p>
-    <p class="keys" aria-hidden="true"><span class="key"><b></b>Spend</span><span class="key"><b class="rep"></b>Could be replaced</span></p>
-    <table class="tbl wfs" data-r="workflows">
-      <thead><tr><th>Workflow</th><th class="barh"><span class="sr">Spend that could be replaced</span></th><th class="num">Spend</th><th class="num">Could be replaced</th><th>Findings</th></tr></thead>
-      <tbody></tbody>
-    </table>
-    <p class="why">Each call belongs to one workflow, so the rows add up to the total above.</p>
   </section>
   <details class="sv-more" open>
     <summary>Details for engineers</summary>
@@ -2078,6 +2181,19 @@ const OVERVIEW = HEAD + FLOW_TABS + `
   <div id="view-flow" role="tabpanel" aria-labelledby="tab-flow" data-r="viewFlow" hidden>` + FLOW_VIEW + `
   </div>
   <div id="view-live" role="tabpanel" aria-labelledby="tab-live" data-r="viewLive" hidden>` + LIVE_VIEW + `
+  </div>
+  <div id="view-workflows" role="tabpanel" aria-labelledby="tab-workflows" data-r="viewWorkflows" hidden>
+    <p class="wf-pick"><label data-r="wfPickWrap" hidden>Workflow <select data-r="wfPick"></select></label><span data-r="wfOne" hidden></span> <span class="wf-note" data-r="wfNote"></span></p>
+    <div class="wf-report" data-r="wfReport"></div>
+  </div>
+  <div id="view-calc" role="tabpanel" aria-labelledby="tab-calc" data-r="viewCalc" hidden>
+    <div class="sv-card sv-proj" data-r="svProj">
+      <label for="sv-runs">Your runs per month</label>
+      <input id="sv-runs" data-r="svRuns" type="number" min="0" step="1000" inputmode="numeric" placeholder="for example 100000">
+      <p class="sv-out" data-r="svOut"></p>
+      <p data-r="svOutReady"></p>
+      <p class="why" data-r="svNote"></p>
+    </div>
   </div>` + FOOT;
 
 // a risk in words, never color alone
@@ -2266,24 +2382,35 @@ function renderSavings(q, data) {
   return m;
 }
 
-function renderOverviewRows(q, o, reports) {
-  const rows = o.workflows || [], labels = o.risk_labels || {};
-  const agents = r => Object.keys(reports?.[r.name]?.mine?.by_agent || {}).length;
-  // the same count and wording as the workflow's own report whenever it has an agent graph; the old count only without one
-  const agentsNote = r => { const ag = reports?.[r.name]?.graph?.agent_graph;
-    return ag ? agentCountText(ag) : agents(r) > 1 ? plural(agents(r), 'agent') : ''; };
-  const max = Math.max(0, ...rows.map(r => r.spend || 0));
-  const w = v => max ? 100 * (v || 0) / max : 0;
-  q('workflows').querySelector('tbody').innerHTML = rows.map(r => `<tr>
-      <td><button class="link open-wf" type="button" data-wf="${esc(r.name)}">${stepName(r.name)}</button><span class="note">${plural(r.runs, 'run')}${agentsNote(r) ? ` · ${agentsNote(r)}` : ''}</span></td>
-      <td class="barcell"><div class="spendbar"><i style="width:${w(r.spend)}%"></i><i class="rep" style="width:${w(r.replaceable)}%"></i></div></td>
-      <td class="num" data-label="Spend">${money(r.spend)}</td>
-      <td class="num" data-label="Could be replaced">${money(r.replaceable)}<span class="note">${r.spend ? share(r.replaceable || 0, r.spend) : ''}</span></td>
-      <td data-label="Findings">${count(r.findings)}${r.highest_risk ? `<span class="note">${esc(labels[r.highest_risk] || r.highest_risk)}</span>` : ''}</td></tr>`).join('');
+// the workflows in the order the dataset lists them (most spend a rule could replace first), each with a report
+const workflowNames = data => (data.overview?.workflows || []).map(r => r.name).filter(n => data.reports?.[n]);
+
+// "What your report says" for the whole dataset: each workflow's lines, without the one about the Try rows
+function renderSays(q, data) {
+  const names = workflowNames(data), many = names.length > 1;
+  const html = names.map(n => [n, saysOf(data.reports[n])]).filter(([, l]) => l)
+    .map(([n, l]) => `${many ? `<h4>${stepName(n)}</h4>` : ''}<ul>${l}</ul>`).join('');
+  q('svSays').innerHTML = html;
+  q('svSaysSec').hidden = !html;
 }
 
 function renderOverview(root, data, { name = '', meta = [], showEvent = null, declareReadOnly = null, workflow = null, restored = false, brand = false } = {}) {
-  const o = data.overview;
+  const o = data.overview, names = workflowNames(data);
+  let q = null, tab = null, current = null;
+  // beside the picker: the workflow's runs and, from its agent graph, how many agents it has (as its own report says it)
+  const rows = new Map((o.workflows || []).map(r => [r.name, r]));
+  const note = wf => {
+    const ag = data.reports[wf]?.graph?.agent_graph, mine = Object.keys(data.reports[wf]?.mine?.by_agent || {}).length;
+    const agents = ag ? agentCountText(ag) : mine > 1 ? plural(mine, 'agent') : '';
+    return [rows.get(wf)?.runs != null ? plural(rows.get(wf).runs, 'run') : '', agents].filter(Boolean).join(' · ');
+  };
+  // the Workflows tab: one workflow's report in nested tabs, picked from a list when there are several
+  const drawWorkflow = wf => {
+    current = wf;
+    q('wfPick').value = wf;
+    q('wfNote').textContent = note(wf);
+    renderReport(q('wfReport'), data.reports[wf], { name: wf, meta: [plainName(name), ...meta].filter(Boolean), showEvent, declareReadOnly, restored, tabbed: true });
+  };
   // redraw `root`, keeping what the host added: its buttons in .tools and anything after the sheet
   let own = new Set();
   const redraw = draw => {
@@ -2294,13 +2421,13 @@ function renderOverview(root, data, { name = '', meta = [], showEvent = null, de
     root.querySelector('.tools').append(...tools);
     root.append(...after);
   };
-  const overview = (from = null) => redraw(() => {
+  const overview = () => redraw(() => {
     root.innerHTML = OVERVIEW;
-    const q = k => root.querySelector(`[data-r="${k}"]`);
+    q = k => root.querySelector(`[data-r="${k}"]`);
     renderHead(q, data.grade, name, meta, restored);
     showBrand(q, brand);
     renderSavings(q, data);
-    q('legend').textContent = LEGEND;
+    q('legend').innerHTML = LEGEND;
     const reports = Object.values(data.reports || {});
     if (reports.some(costEstimated)) {  // under the savings figure, where it's read
       // the spend leaves out calls with no price for their model; say how many
@@ -2313,29 +2440,34 @@ function renderOverview(root, data, { name = '', meta = [], showEvent = null, de
     renderRisks(q, o.risk_totals, o.risk_labels,
       { found, runs, recorded: { unrecorded: reports.filter(inputsUnrecorded).length, workflows: reports.length } });
     q('totals').innerHTML = `${money(o.totals?.spend)}${o.totals?.spend ? kind(spendKind(reports)) : ''} <span class="k">across</span> ${plural(runs, 'run')} <span class="k">in</span> ${plural((o.workflows || []).length, 'workflow')}.`;
-    renderOverviewRows(q, o, data.reports);
+    renderSays(q, data);
+    q('wfPick').innerHTML = names.map(n => `<option value="${esc(n)}">${esc(plainName(n))}</option>`).join('');
+    q('wfPickWrap').hidden = names.length < 2;
+    q('wfOne').hidden = names.length !== 1;
+    q('wfOne').innerHTML = names.length === 1 ? `Workflow: <b>${stepName(names[0])}</b>` : '';
+    q('wfPick').addEventListener('change', () => drawWorkflow(q('wfPick').value));
+    q('wfNote').textContent = names.length ? note(names[0]) : '';
     const flow = renderFlow(q, data);
     const live = renderLive(q, data, { visible: () => !q('viewLive').hidden });
-    wireTabs(q, v => { if (v !== 'flow') flow?.stop(); if (v === 'live') live?.start(); else live?.stop(); });
-    q('workflows').addEventListener('click', e => {
-      const b = e.target.closest('button[data-wf]');
-      if (b) show(b.dataset.wf);
+    current = null;
+    // a workflow's report is drawn the first time the Workflows tab opens, not with the page
+    tab = wireTabs(q, v => {
+      if (v !== 'flow') flow?.stop();
+      if (v === 'live') live?.start(); else live?.stop();
+      if (v === 'workflows' && current == null && names.length) drawWorkflow(names[0]);
     });
-    if (from != null) [...root.querySelectorAll('button[data-wf]')].find(b => b.dataset.wf === from)?.focus();
   });
   const show = wf => {
     if (!data.reports[wf]) return;
-    redraw(() => {
-      renderReport(root, data.reports[wf], { name: wf, meta: [plainName(name), ...meta].filter(Boolean), showEvent, declareReadOnly, restored, brand });
-      const back = root.querySelector('[data-r="back"]');
-      back.hidden = false;
-      back.addEventListener('click', () => overview(wf));
-    });
-    root.querySelector('[data-r="name"]').focus({ preventScroll: true });
-    root.scrollIntoView({ block: 'start' });
+    if (!q) overview();
+    if (current !== wf) drawWorkflow(wf);
+    tab('workflows');
+    root.querySelector('#tab-workflows')?.focus?.({ preventScroll: true });
+    root.scrollIntoView?.({ block: 'start' });
   };
-  if (workflow && data.reports[workflow]) show(workflow); else overview();
-  return { show, overview: () => overview() };
+  overview();
+  if (workflow && data.reports[workflow]) show(workflow);
+  return { show, overview: () => tab('savings') };
 }
 
 // A report with your names put back from a name map (`profiler-client names`), in this browser: the same

@@ -138,5 +138,5 @@ def test_a_report_with_no_cost_has_no_demo():
 
 
 def test_the_live_tab_is_reached_by_keys(report):
-    out = _render(report, [{"key": "End", "from": "savings"}])
+    out = _render(report, [{"key": "ArrowRight", "from": "flow"}])
     assert not out["viewLive"]["hidden"] and out["viewSavings"]["hidden"] and out["viewFlow"]["hidden"]

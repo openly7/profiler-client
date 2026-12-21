@@ -18,7 +18,8 @@ JS = Path(__file__).parent.parent / "src" / "profiler_client" / "static" / "repo
 HARNESS = """
 const el = () => { const kids = new Map(); return { innerHTML: '', textContent: '', hidden: false, dataset: {}, style: {},
   classList: { toggle() {}, add() {}, remove() {} }, on: {}, addEventListener(t, f) { this.on[t] = f; }, setAttribute() {}, kids,
-  querySelector: sel => { if (!kids.has(sel)) kids.set(sel, el()); return kids.get(sel); },
+  querySelector: sel => { if (/data-r=/.test(sel)) return root.querySelector(sel);  // a workflow's report drawn inside the page (the Workflows tab) fills the page's slots
+    if (!kids.has(sel)) kids.set(sel, el()); return kids.get(sel); },
   querySelectorAll: () => [], focus() {}, scrollIntoView() {}, childNodes: [], append() {} }; };
 const text = e => [e.innerHTML || e.textContent, ...[...e.kids.values()].map(text)].join('');
 const slots = new Map(), root = el(), tools = el();  // .tools: where the host's buttons go
@@ -515,7 +516,8 @@ def test_the_overview_count_uses_the_same_wording_as_the_workflow_report():
     report = _with_agents(names, names[0])
     overview = {"overview": {"workflows": [{"name": "wf", "runs": 3, "spend": 10.0, "replaceable": 0, "findings": 0}],
                              "totals": {"spend": 10.0, "replaceable": 0, "findings": 0}}, "reports": {"wf": report}}
-    assert "3 runs · 8 agents: 1 router and 7 others" in _render(overview)["workflows"]
+    # the workflow table is gone: the count sits beside the Workflows tab's picker
+    assert _render(overview)["wfNote"] == "3 runs · 8 agents: 1 router and 7 others"
 
 
 def test_one_agent_or_no_agent_graph_has_no_agent_line():
@@ -535,8 +537,7 @@ def test_the_overview_without_a_router_says_only_the_count():
     overview = {"overview": {"workflows": [{"name": "wf", "runs": 3, "spend": 10.0, "replaceable": 0, "findings": 0}],
                              "totals": {"spend": 10.0, "replaceable": 0, "findings": 0}},
                 "reports": {"wf": _with_agents(names, None)}}
-    row = _render(overview)["workflows"]
-    assert "3 runs · 7 agents</span>" in row and "router" not in row
+    assert _render(overview)["wfNote"] == "3 runs · 7 agents"
 
 
 def test_the_overview_count_follows_the_agent_graph_whenever_there_is_one():
@@ -545,5 +546,5 @@ def test_the_overview_count_follows_the_agent_graph_whenever_there_is_one():
     report["mine"]["by_agent"] = {"a": {"actions": []}, "b": {"actions": []}, "c": {"actions": []}}
     overview = {"overview": {"workflows": [{"name": "wf", "runs": 3, "spend": 10.0, "replaceable": 0, "findings": 0}],
                              "totals": {"spend": 10.0, "replaceable": 0, "findings": 0}}, "reports": {"wf": report}}
-    assert "agent" not in _render(overview)["workflows"]
+    assert _render(overview)["wfNote"] == "3 runs"
     assert _render(report)["agentcount"] == ""

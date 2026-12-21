@@ -33,7 +33,8 @@ HARNESS = """
 const el = () => { const kids = new Map(); return { innerHTML: '', textContent: '', hidden: false, dataset: {}, style: {},
   value: '', classList: { toggle() {}, add() {}, remove() {} }, on: {}, addEventListener(t, f) { this.on[t] = f; },
   setAttribute(k, v) { this['@' + k] = v; }, kids,
-  querySelector: sel => { if (!kids.has(sel)) kids.set(sel, el()); return kids.get(sel); },
+  querySelector: sel => { if (/data-r=/.test(sel)) return root.querySelector(sel);  // a workflow's report drawn inside the page (the Workflows tab) fills the page's slots
+    if (!kids.has(sel)) kids.set(sel, el()); return kids.get(sel); },
   querySelectorAll: () => [], focus() {}, scrollIntoView() {}, childNodes: [], append() {} }; };
 const text = e => [e.innerHTML || e.textContent, ...[...e.kids.values()].map(text)].join('');
 let slots = new Map();
@@ -55,7 +56,10 @@ let input = ''; process.stdin.on('data', d => { input += d; }).on('end', () => {
 """
 
 SKIP_NOTE = "“Skip the LLM” counts the whole call as saved and assumes the step’s only output is the choice."
-LEGEND = "Run = one claim; Call = one request to a model, measured in tokens; cost = as recorded in the trace, or tokens x your price where the trace records none."
+# what a run, a call and a cost are, as a short list: "claim" was one sample's word, not every workflow's
+LEGEND = ("<b>How to read the numbers</b><ul><li><b>Run</b>: one end-to-end pass of a workflow, from its first call to its last.</li>"
+          "<li><b>Call</b>: one request inside a run, to a model (LLM call) or to a tool (tool call). Models are billed by tokens.</li>"
+          "<li><b>Cost</b>: as recorded in the trace, or tokens × your price where the trace records none.</li></ul>")
 
 
 def _pages(data: dict, views: list | None = None) -> dict:
@@ -471,6 +475,13 @@ GROUPED_WHY = {
 }
 
 
+# the tabbed layout's own slots, which no page had before, and the two it removed
+NEW_LAYOUT = {"svSays", "svSaysSec", "wfPick", "wfPickWrap", "wfOne", "wfNote", "wfReport", "wfTabs", "viewWorkflows", "viewCalc"}
+REMOVED = {"workflows", "back"}
+CAP_NOTE = "It doesn’t change any finding or saving in this report."
+CAP_NOTE_WAS = "It doesn’t change any finding or the saving above."
+
+
 @pytest.mark.parametrize("name", ["passed", "failed-counted", "savings-overview"])
 def test_without_the_key_every_page_is_as_today_but_the_skip_the_llm_sentence(name):
     path = SAVINGS if name == "savings-overview" else DATA / f"{name}.json.gz"
@@ -478,14 +489,21 @@ def test_without_the_key_every_page_is_as_today_but_the_skip_the_llm_sentence(na
     today = _today()[name]
     assert now.keys() == today.keys()
     for page, slots in now.items():
-        assert today[page].keys() <= slots.keys()
+        # the tabbed layout (issue #39): a workflow is drawn in the overview's Workflows tab, so its page also holds
+        # the overview's slots (checked under page "") and the tab's own; the workflow table and the back button are gone
+        assert today[page].keys() - REMOVED <= slots.keys()
         for slot, got in slots.items():
+            if slot in NEW_LAYOUT or slot.startswith("nest-") or (page and slot in now[""] and slot not in today[page]):
+                continue
+            if slot == "capBody":
+                got = {**got, "text": got["text"].replace(CAP_NOTE, CAP_NOTE_WAS)}
             if slot == "legend":  # new on every page since: what a run, a call and a cost are, exactly this
                 assert got == {"text": LEGEND, "hidden": False}, page
                 continue
-            if slot == "moneyKey":
-                assert got["text"].count(" " + SKIP_NOTE) == 1
-                got = {**got, "text": got["text"].replace(" " + SKIP_NOTE, "")}
+            if slot == "moneyKey":  # now a list: each kind, then the Skip the LLM sentence, as their own items
+                assert got["text"].count(f"<li>{SKIP_NOTE}</li>") == 1
+                text = got["text"].replace(f"<li>{SKIP_NOTE}</li>", "").removeprefix("<ul>").removesuffix("</ul>")
+                got = {**got, "text": " ".join(i.removesuffix("</li>") for i in text.split("<li>") if i)}
             # a slot the page didn't fill before (the check's strip and split) stays empty and hidden
             want = today[page].get(slot, {"text": "", "hidden": True})
             if (page, slot) == ("", "svActions"):
