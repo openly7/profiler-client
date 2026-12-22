@@ -476,8 +476,14 @@ GROUPED_WHY = {
 
 
 # the tabbed layout's own slots, which no page had before, and the two it removed
-NEW_LAYOUT = {"svSays", "svSaysSec", "wfPick", "wfPickWrap", "wfOne", "wfNote", "wfReport", "wfTabs", "viewWorkflows", "viewCalc"}
+NEW_LAYOUT = {"svSays", "svSaysSec", "wfPick", "wfPickWrap", "wfOne", "wfNote", "wfReport", "wfTabs", "viewWorkflows", "viewCalc", "capCover"}
 REMOVED = {"workflows", "back"}
+# the size at each assumed value of a call: a table, now one sentence where the size never moves
+CAP_STEADY = re.compile(r"<p><b>(\d+ calls?) holds whether a call is worth 1\.5× or 5× what it costs you\.</b> Only if a call is worth no "
+                        r"more than its cost is there no reason to pay for capacity\.</p>\n    ")
+CAP_TABLE_WAS = """
+    <p class="why">The value of a used call can’t be seen in traces, so here is how the size moves with it.</p>
+      <table class="tbl"><thead><tr><th>If a used call is worth</th><th class="num">Size for</th></tr></thead><tbody><tr><td>1× its cost</td><td class="num" data-label="Size for">None, not worth providing</td></tr><tr><td>1.5× to 5× its cost</td><td class="num" data-label="Size for">{}</td></tr></tbody></table>"""
 CAP_NOTE = "It doesn’t change any finding or saving in this report."
 CAP_NOTE_WAS = "It doesn’t change any finding or the saving above."
 
@@ -497,6 +503,12 @@ def test_without_the_key_every_page_is_as_today_but_the_skip_the_llm_sentence(na
                 continue
             if slot == "capBody":
                 got = {**got, "text": got["text"].replace(CAP_NOTE, CAP_NOTE_WAS)}
+                if got["text"]:
+                    text, n = CAP_STEADY.subn(lambda m: CAP_TABLE_WAS.format(m[1]).lstrip("\n "), got["text"])
+                    assert n == 1, page
+                    got = {**got, "text": text}
+            if slot == "all":  # each finding's row now carries its number, for a handoff's link to it
+                got = {**got, "text": re.sub(r'<tr data-row="\d+"', "<tr", got["text"])}
             if slot == "legend":  # new on every page since: what a run, a call and a cost are, exactly this
                 assert got == {"text": LEGEND, "hidden": False}, page
                 continue
