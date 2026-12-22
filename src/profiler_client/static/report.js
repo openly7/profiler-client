@@ -295,7 +295,20 @@ function renderMap(q, data, all = false) {
     level++;
   }
 
-  const W = 172, H = 68, PW = 96, PH = 44, CX = 236, RY = 200, PAD = 16, TOP = 40, HEAD = banded ? 36 : 0;
+  // where a step goes more than one way, each way's share of everything that left it (all links, not just those drawn)
+  const out = new Map();
+  for (const e of graph.edges) out.set(e.from, [...(out.get(e.from) || []), e]);
+  const share = e => { const all = out.get(e.from), p = 100 * e.transition_count / all.reduce((s, x) => s + x.transition_count, 0); return p < 1 ? '<1%' : `${Math.round(p)}%`; };
+  const splits = e => out.get(e.from).length > 1;
+  const linkText = e => `${count(e.transition_count)}${splits(e) ? ` · ${share(e)}` : ''}`;
+
+  // room for the links' labels, so no box covers one: the space between two columns fits the longest label written
+  // there, and the space at the sides the longest one beside an upright link
+  const textW = t => t.length * 7.3;  // 12px mono
+  const drawn = links.filter(e => e.from !== e.to && at.has(e.from) && at.has(e.to));
+  const widest = on => Math.max(0, ...drawn.filter(e => !handoff(e) && on(at.get(e.from).c, at.get(e.to).c)).map(e => textW(linkText(e))));
+  const W = 172, H = 68, PW = 96, PH = 44, RY = 200, TOP = 40, HEAD = banded ? 36 : 0;
+  const CX = W + Math.max(64, Math.ceil(widest((a, b) => b > a)) + 10), PAD = Math.max(16, Math.ceil(widest((a, b) => a === b)) + 44 - W / 2);
   const rowY = (r, b) => TOP + r * RY + (b + 1) * HEAD;  // a band's name sits above its first row
   const box = id => {
     const { c, r, b } = at.get(id), end = MAP_END[id], w = end ? PW : W, h = end ? PH : H;
@@ -318,13 +331,16 @@ function renderMap(q, data, all = false) {
   const max = Math.max(1, ...links.map(e => e.transition_count));
   const ARROW = 'markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" viewBox="0 0 10 10" refX="9" refY="5" orient="auto-start-reverse"';
 
-  // where a step goes more than one way, each way's share of everything that left it (all links, not just those drawn)
-  const out = new Map();
-  for (const e of graph.edges) out.set(e.from, [...(out.get(e.from) || []), e]);
-  const share = e => { const all = out.get(e.from), p = 100 * e.transition_count / all.reduce((s, x) => s + x.transition_count, 0); return p < 1 ? '<1%' : `${Math.round(p)}%`; };
-  const splits = e => out.get(e.from).length > 1;
+  // a label over a level link goes in its middle, or, where a box is in the way, between two columns, nearest the arrow first
+  const boxes = [...at.keys()].map(box);
+  const overLevel = (e, mid, y) => {
+    const w = textW(linkText(e)) / 2, ca = at.get(e.from).c, cb = at.get(e.to).c;
+    const clear = x => !boxes.some(b => x + w > b.x && x - w < b.x + b.w && y + 4 > b.y - 10 && y - 11 < b.y + b.h);
+    const between = Array.from({ length: cb - ca }, (_, i) => PAD + (cb - i) * CX - (CX - W) / 2);
+    return [mid, ...between].find(clear) ?? between[0];
+  };
 
-  const paths = links.filter(e => e.from !== e.to && at.has(e.from) && at.has(e.to)).map(e => {
+  const paths = drawn.map(e => {
     const a = box(e.from), b = box(e.to), w = 1.5 + 8 * e.transition_count / max;
     const { c: ca, r: ra } = at.get(e.from), { c: cb, r: rb } = at.get(e.to);
     const isHot = hot && e.to === hot.id && e.kind === 'reads_result';
@@ -339,14 +355,15 @@ function renderMap(q, data, all = false) {
     if (ca === cb) {  // same column: down on the left, up on the right
       const down = b.y > a.y, x = a.cx + (down ? -30 : 30);
       const y1 = down ? a.y + a.h : a.y, y2 = down ? b.y - 2 : b.y + b.h + 2;
-      d = `M${x},${y1} L${x},${y2}`; lx = x + (down ? -10 : 10); ly = (y1 + y2) / 2 + 4; anchor = down ? 'end' : 'start';
+      d = `M${x},${y1} L${x},${y2}`; lx = x + (down ? -10 : 10); anchor = down ? 'end' : 'start';
+      ly = (Math.abs(rb - ra) > 1 ? y2 + (down ? -1 : 1) * (RY - H) / 2 : (y1 + y2) / 2) + 4;  // past a box in between: next to the arrow
     } else if (ra === rb && cb > ca) {  // same row, rightwards
       const x1 = a.x + a.w, x2 = b.x - 2;
-      d = `M${x1},${a.cy} L${x2},${b.cy}`; lx = (x1 + x2) / 2; ly = a.cy - 12;
+      d = `M${x1},${a.cy} L${x2},${b.cy}`; ly = a.cy - 12; lx = overLevel(e, (x1 + x2) / 2, ly);
     } else if (cb > ca) {  // rightwards to another row: leave by the top or bottom, clear of the row's own links
       const up = rb < ra, x1 = a.x + a.w - 10, y1 = up ? a.y : a.y + a.h, x2 = b.x - 2, y2 = b.cy;
       d = `M${x1},${y1} C${x1},${y2} ${x1},${y2} ${x2},${y2}`;
-      lx = (x1 + x2) / 2; ly = y2 - 8;  // over its level run, between the two columns
+      ly = y2 - 8; lx = overLevel(e, (x1 + x2) / 2, ly);
     } else {  // back to an earlier column: arc over the top
       const x1 = a.cx, x2 = b.cx, y1 = a.y, y2 = b.y - 2, high = Math.min(y1, y2) - 34;
       d = `M${x1},${y1} C${x1},${high} ${x2},${high} ${x2},${y2}`; lx = (x1 + x2) / 2; ly = high + 8;
@@ -354,7 +371,7 @@ function renderMap(q, data, all = false) {
     const kind = LINK_KIND[e.kind];
     return `<path class="edge k-${esc(e.kind)}${isHot ? ' hot' : ''}" d="${d}" stroke-width="${w.toFixed(1)}" marker-end="url(#${isHot ? 'mapArrowHot' : 'mapArrow'})">` +
       `<title>${esc(label(e.from))} → ${esc(label(e.to))}${kind ? ` (${esc(kind.word)})` : ''}: ${esc(plural(e.transition_count, 'time'))} in ${esc(plural(e.distinct_run_count, 'run'))}${splits(e) ? `, ${share(e)} of what left ${esc(label(e.from))}` : ''}</title></path>` +
-      `<text class="edge-n" x="${lx}" y="${ly}" text-anchor="${anchor}">${esc(count(e.transition_count))}${splits(e) ? ` · ${share(e)}` : ''}</text>`;
+      `<text class="edge-n" x="${lx}" y="${ly}" text-anchor="${anchor}">${esc(linkText(e))}</text>`;
   });
   const loops = new Map(links.filter(e => e.from === e.to).map(e => [e.from, e.transition_count]));
   const nodes = shown.filter(n => at.has(n.id)).map(n => {

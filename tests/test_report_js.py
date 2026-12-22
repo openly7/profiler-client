@@ -635,3 +635,54 @@ def test_the_overview_count_follows_the_agent_graph_whenever_there_is_one():
                              "totals": {"spend": 10.0, "replaceable": 0, "findings": 0}}, "reports": {"wf": report}}
     assert _render(overview)["wfNote"] == "3 runs"
     assert _render(report)["agentcount"] == ""
+
+
+def _step_map(nodes: list[tuple], edges: list[tuple]) -> str:
+    graph = {"version": 3, "relation": "invokes", "run_count": 3017,
+             "nodes": [{"id": i, "kind": kind, "occurrences": n, "cost": 0.0} for i, kind, n in nodes],
+             "edges": [{"from": a, "to": b, "kind": kind, "transition_count": n, "distinct_run_count": n} for a, b, kind, n in edges]}
+    return _render({"availability": {"graph": {"available": True}}, "graph": graph,
+                    "summary": {"totals": {"cost": 0.0, "runs": 3017}, "opportunities": [], "next_steps": []}})["map"]
+
+
+def _covered_labels(svg: str) -> list[str]:
+    """The link labels a step's box covers, or the map's edge cuts (12px mono: 7.2px a character)."""
+    width = float(re.search(r'viewBox="0 0 ([\d.]+)', svg)[1])
+    boxes = [tuple(map(float, b)) for b in re.findall(r'<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)" rx="(?:6|22)"', svg)]
+    labels = re.findall(r'<text class="edge-n" x="([-\d.]+)" y="([-\d.]+)" text-anchor="(\w+)">([^<]+)</text>', svg.replace("&lt;", "‹"))
+    assert boxes and labels
+    bad = []
+    for x, y, anchor, text in labels:
+        w = 7.2 * len(text)
+        left, y = float(x) - {"start": 0, "middle": w / 2, "end": w}[anchor], float(y)
+        if left < 0 or left + w > width or any(left < bx + bw and left + w > bx and y - 9 < by + bh and y + 2 > by for bx, by, bw, bh in boxes):
+            bad.append(text)
+    return bad
+
+
+def test_no_box_covers_a_link_label_on_the_step_map():
+    for many in (1, 1000):  # from "1,464 · 49%" to "1,464,000 · 49%"
+        n, some = 3017 * many, 1464 * many
+        after = "llm_call ← {}".format
+        svg = _step_map(
+            [("@prompt", "start", n), (after("user_prompt"), "llm_call", n), ("search", "step", n), (after("search"), "llm_call", n),
+             ("account", "step", some), (after("account"), "llm_call", some), ("@reply", "end", n)],
+            [("@prompt", after("user_prompt"), "invokes", n), (after("user_prompt"), "search", "invokes", n),
+             ("search", after("search"), "reads_result", n), (after("search"), "@reply", "invokes", n - some),
+             (after("search"), "account", "invokes", some), ("account", after("account"), "reads_result", some),
+             (after("account"), "@reply", "invokes", some)])
+        assert f"{some:,} · 49%" in svg
+        assert _covered_labels(svg) == []
+
+
+def test_a_link_past_a_box_keeps_its_label_in_view():
+    # a → the reply runs along the first row behind b, the tool it calls in the other runs
+    along = _step_map([("@prompt", "start", 9), ("a", "llm_call", 9), ("b", "step", 5), ("c", "llm_call", 5), ("d", "step", 5), ("@reply", "end", 9)],
+                      [("@prompt", "a", "invokes", 9), ("a", "b", "invokes", 5), ("a", "@reply", "invokes", 4),
+                       ("b", "c", "reads_result", 5), ("c", "d", "invokes", 5), ("d", "@reply", "invokes", 5)])
+    assert "4 · 44%" in along
+    # p → z runs down the column behind y
+    down = _step_map([("p", "step", 9), ("x", "step", 9), ("y", "step", 9), ("z", "step", 9), ("s", "step", 9)],
+                     [("p", "x", "invokes", 9), ("s", "y", "invokes", 8), ("s", "z", "invokes", 7), ("x", "z", "follows", 6)])
+    assert _covered_labels(along) == []
+    assert _covered_labels(down) == []
