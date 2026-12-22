@@ -42,7 +42,8 @@ const LEGEND_ITEMS = [
   ['Call', 'one request inside a run, to a model (LLM call) or to a tool (tool call). Models are billed by tokens.'],
   ['Cost', 'as recorded in the trace, or tokens × your price where the trace records none.'],
 ];
-const LEGEND = `<b>How to read the numbers</b><ul>${LEGEND_ITEMS.map(([k, v]) => `<li><b>${k}</b>: ${v}</li>`).join('')}</ul>`;
+const LEGEND_LIST = `<ul>${LEGEND_ITEMS.map(([k, v]) => `<li><b>${k}</b>: ${v}</li>`).join('')}</ul>`;
+const LEGEND = `<b>How to read the numbers</b>${LEGEND_LIST}`;
 // every percent on the page: part of whole, rounded, with anything above 0 and under 1% as "<1%"
 const share = (part, whole) => { if (!whole) return ''; const p = 100 * part / whole; return p > 0 && p < 1 ? '<1%' : `${Math.round(p)}%`; };
 
@@ -563,20 +564,7 @@ const chosen = s => s.decision_cost > 0 ? `<span class="note chosen">Choosing it
 
 // each step's answer: did the same input always get the same result?
 const ANSWER = { DETERMINISTIC: 'Deterministic', NON_DETERMINISTIC: 'Non-deterministic', INSUFFICIENT_EVIDENCE: 'Not enough evidence' };
-// "What your report says": one <li> a line. The line that points at the steps table's Try rows starts with TRY_LINE, so
-// a page without that table (the dataset's savings tab) can leave it out
-const TRY_LINE = '\u0000try\u0000';
-const saysHtml = (lines, withTry = true) => lines.filter(l => l && (withTry || !l.startsWith(TRY_LINE)))
-  .map(l => `<li>${l.startsWith(TRY_LINE) ? l.slice(TRY_LINE.length) : l}</li>`).join('');
-// a workflow's lines without drawing its report: renderSteps writes into slots no page shows
-function saysOf(data) {
-  const slots = new Map(), slot = () => ({ innerHTML: '', textContent: '', hidden: false, querySelector: () => slot() });
-  let says = [];
-  renderSteps(k => { if (!slots.has(k)) slots.set(k, slot()); return slots.get(k); }, data, false, l => { says = l; }, 'overview');
-  return saysHtml(says, false);
-}
-
-function renderSteps(q, data, showAllSteps, onSays = null, at = 'page') {
+function renderSteps(q, data, showAllSteps, at = 'page') {
   const t = data.summary?.totals || {}, opps = data.summary?.opportunities || [], replaceable = data.summary?.replaceable;
   const steps = Object.entries(data.mine?.by_agent || {}).flatMap(([agent, a]) => (a.actions || []).map(x => ({ ...x, agent, finds: [] })));
   for (const o of opps) {
@@ -643,14 +631,13 @@ function renderSteps(q, data, showAllSteps, onSays = null, at = 'page') {
       ? `<b>${money(repeated)}</b> (${share(repeated, cost)}) went on repeated calls: the same input and the same result as an earlier call. Reusing those results instead of calling again would avoid that spend.`
       : 'The report found no repeated calls.',
     data.mode === 'diagnose' ? ''
-      : TRY_LINE + (toTry ? `There ${toTry === 1 ? 'is 1 change' : `are ${count(toTry)} changes`} to try, on the rows marked <strong>Try:</strong> in the table below.`
-      : 'There are no changes to try yet.'),
+      : toTry ? `There ${toTry === 1 ? 'is 1 change' : `are ${count(toTry)} changes`} to try, on the rows marked <strong>Try:</strong> in the table below.`
+      : 'There are no changes to try yet.',
     needRuns ? `For ${plural(needRuns, 'step')}, the report can’t tell yet whether calls repeat: it needs more runs of this workflow.` : '',
     unrecorded ? `For ${plural(unrecorded, 'step')}, the trace doesn’t record all of what the step saw, so the report can’t compare its calls.` : '',
     gaps ? `Your data is missing ${plural(gaps, 'kind')} of information, so the report may have missed some findings: ${SEE_GAPS[at]}.` : '',
   ];
-  q('says').innerHTML = saysHtml(says);
-  if (onSays) onSays(says);
+  q('says').innerHTML = says.filter(Boolean).map(l => `<li>${l}</li>`).join('');
 
   const row = s => {
     const acts = tries(s);
@@ -973,6 +960,35 @@ function renderRisks(q, totals, labels = {}, { found = [], runs = 0, recorded } 
     const figure = risk === 'high' ? '' : `<p class="fig">${t.saving ? `${money(t.saving)}${kind('candidate')} <span class="k">in this dataset</span>` : 'No saving counted'}</p>`;
     const list = risk === 'high' && high.length ? investigateList(high, many) : '';
     return `${head}${figure}<p>${plural(t.count, 'finding')}${inHeadline(t)}</p>${list}<p class="k">${esc(act)}</p></li>`;
+  }).join('');
+}
+
+// the dataset's three tiles, for the person who plans the work: what each group is, what it's worth and the next step.
+// Findings are the ones the headline counts; each workflow's All findings lists the rest
+const PLAN_TILES = [
+  ['low', 'Ready to start', 'Low risk in the runs analyzed.', 'An engineer replays these against past calls, then you switch.'],
+  ['medium', 'Review first', 'A saving to approve: someone who knows the agent should agree first.', 'Its owner checks the reasons on each finding against the code.'],
+  ['high', 'Investigate first', 'Some results change for the same input, so no saving is counted yet.', 'The owner of these steps finds out why results change:'],
+];
+const PLAN_STEPS = 3;
+function renderPlan(q, totals, { found = [], runs = 0, recorded } = {}) {
+  q('risks').hidden = !totals;
+  if (!totals) return;
+  const steps = new Map();
+  for (const { wf, f } of found.filter(x => x.f.risk === 'high')) {
+    const step = (f.nodes || [])[0] ?? f.title, key = `${wf}\u0000${step}`, s = steps.get(key) || { wf, step, n: 0, own: false };
+    steps.set(key, { ...s, n: s.n + 1, own: s.own || f.type === 'REVIEW_HIDDEN_STATE' });
+  }
+  // the step whose own result changes first, then the one with the most findings
+  const names = [...steps.values()].sort((a, b) => b.own - a.own || b.n - a.n).map(s => `${stepName(s.step)} in ${stepName(s.wf)}`);
+  const more = names.length - PLAN_STEPS;
+  q('risks').innerHTML = PLAN_TILES.map(([risk, name, what, next]) => {
+    const t = totals[risk] || { count: 0, saving: 0 }, head = `<li class="tile" data-risk="${risk}"><h3>${name}</h3>`;
+    if (!t.count) return `${head}<p class="empty">${esc(risk === 'low' ? 'Nothing yet. More runs can move a finding here.' : EMPTY_TILE[risk](runs, recorded))}</p></li>`;
+    const figure = risk === 'high' ? '' : `<p class="fig">${t.saving ? `${money(t.saving)}${kind('candidate')} <span class="k">${plural(t.counted ?? t.count, 'finding')}</span>` : 'No saving counted'}</p>`;
+    const list = risk === 'high' && names.length ? `<ul class="inv">${names.slice(0, PLAN_STEPS).map(n => `<li>${n}</li>`).join('')}</ul>` +
+      (more > 0 ? `<p class="k">And ${plural(more, 'more step')}, in each workflow’s All findings.</p>` : '') : '';
+    return `${head}${figure}<p>${what}</p><p><b>Next step:</b> ${next}</p>${list}</li>`;
   }).join('');
 }
 
@@ -2256,37 +2272,37 @@ function renderLive(q, data, { visible = () => true } = {}) {
 }
 
 // The savings overview: what the dataset could save, what to do first, and where. Every figure is a finding the
-// server's analysis counts in its headline (each call counted once); "Also found" findings are shown but never added.
+// server's analysis counts in its headline (each call counted once).
 const OVERVIEW = HEAD + FLOW_TABS + `
   <div id="view-savings" role="tabpanel" aria-labelledby="tab-savings" data-r="viewSavings">
   <div class="sv-hero">
     <div class="sv-card">
-      <p class="sv-big" data-r="svBig"></p>
+      <div class="sv-top"><p class="sv-big" data-r="svBig"></p><dl class="sv-facts" data-r="svFacts" hidden></dl></div>
       <p class="sv-lead" data-r="svLead"></p>
       <div class="sv-stack" data-r="svStack" role="img"></div>
       <p class="sv-legend" data-r="svLegend"></p>
-      <div class="why mkey" data-r="moneyKey" hidden></div>
       <p class="why estimated" data-r="svEstimate" hidden></p>
-      <div class="why legend" data-r="legend"></div>
       <p class="why" data-r="svInvestigate" hidden></p>
       <p class="why sv-wait" data-r="svWaiting" hidden></p>
       <p class="why sv-wait" data-r="svHeld" hidden></p>
+      <details class="sv-key" data-r="svKeyFold" hidden><summary><i class="whole"></i>measured <i class="part"></i>candidate <span>What do they mean?</span></summary>
+        <div class="why mkey" data-r="moneyKey"></div></details>
+      <details class="sv-key"><summary><i class="term"></i>Run <i class="term"></i>Call <i class="term"></i>Cost <span>How to read the numbers</span></summary>
+        <div class="why legend" data-r="legend"></div></details>
     </div>
   </div>
   <section class="says" data-r="svSaysSec" hidden>
     <h3>What your report says</h3>
-    <div data-r="svSays"></div>
+    <ul class="pitch" data-r="svPitch"></ul>
+    <p class="why" data-r="svMissing" hidden></p>
   </section>
   <section data-r="svActionsSec">
     <h3>Do these first</h3>
     <ol class="sv-actions" data-r="svActions"></ol>
-    <p class="why" data-r="svActionsNote"></p>
-    <div data-r="svAlso"></div>
   </section>
   <details class="sv-more" open>
-    <summary>Details for engineers</summary>
+    <summary>Plan the work</summary>
     <ul class="risks" data-r="risks" hidden aria-label="Findings by risk"></ul>
-    <p class="totals" data-r="totals"></p>
   </details>
   </div>
   <div id="view-flow" role="tabpanel" aria-labelledby="tab-flow" data-r="viewFlow" hidden>` + FLOW_VIEW + `
@@ -2336,14 +2352,14 @@ function actionWhy(a) {
   return [all, ...reasons.filter(r => !/\d/.test(r)).slice(0, 1)].join('; ');
 }
 const andList = xs => xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`;
-const TOP_ACTIONS = 3, ALSO_SHOWN = 2;
+const TOP_ACTIONS = 3;
 
 // The overview's figures from the result: totals and risk tiers from `overview`, actions from each workflow's
 // counted findings. One step's LLM calls, split by what came before them (llm_call ← X), are one action.
 function savingsModel(data) {
   const o = data.overview || {}, t = o.totals || {}, rt = o.risk_totals;
   const runs = (o.workflows || []).reduce((n, r) => n + (r.runs || 0), 0);
-  const groups = new Map(), also = [], waiting = new Map();
+  const groups = new Map(), waiting = new Map();
   for (const [wf, rep] of Object.entries(data.reports || {})) {
     const fs = rep?.summary?.findings || [];
     const countedSteps = new Set(fs.filter(f => f.counted).flatMap(f => f.nodes || []));
@@ -2359,8 +2375,7 @@ function savingsModel(data) {
         waiting.get(key).saving += f.saving;
         continue;
       }
-      // not counted because other findings already count its calls: shown, never added
-      if (!f.counted) { if (f.covered_by != null || f.held_out === 'overlap') also.push({ wf, f }); continue; }
+      if (!f.counted) continue;  // other findings already count its calls: each workflow's All findings lists it
       const at = LLM_AT.exec(f.title || '');
       const key = [wf, f.type, f.risk, at ? '@llm' : f.title].join('\u0000');
       if (!groups.has(key)) groups.set(key, { wf, type: f.type, risk: f.risk, action: f.action, title: at ? null : f.title,
@@ -2376,11 +2391,12 @@ function savingsModel(data) {
   // ready (low risk) first, then review first, each by saving: "do these first" starts with what's safe to do
   const rank = r => ({ low: 0, medium: 1, high: 2 }[r] ?? 1);
   const actions = [...groups.values()].sort((a, b) => rank(a.risk) - rank(b.risk) || b.saving - a.saving || a.wf.localeCompare(b.wf));
-  also.sort((a, b) => b.f.saving - a.f.saving);
-  return { spend: t.spend || 0, saved: t.replaceable || 0, runs, actions, also,
+  return { spend: t.spend || 0, saved: t.replaceable || 0, runs, workflows: (o.workflows || []).length,
+           savingRuns: (o.workflows || []).filter(w => w.replaceable > 0).reduce((n, w) => n + (w.runs || 0), 0), actions,
            waiting: [...waiting.values()].sort((a, b) => b.saving - a.saving),
            checked: Object.values(data.reports || {}).some(r => checkEntries(r)),
-           tiers: rt ? { ready: rt.low?.saving || 0, review: rt.medium?.saving || 0, investigate: rt.high?.count || 0 } : null };
+           tiers: rt ? { ready: rt.low?.saving || 0, review: rt.medium?.saving || 0,
+                          readyFindings: rt.low?.counted || 0, reviewFindings: rt.medium?.counted || 0, investigate: rt.high?.count || 0 } : null };
 }
 
 // one rounding for every figure: whole dollars once the total reaches $100, else cents; a total shown with its
@@ -2395,6 +2411,13 @@ const perRunMoney = v => v >= 0.01 ? money(v) : `$${v.toFixed(4)}`;
 function renderSavingsHead(q, m, spent) {
   const what = 'a rule, a script or a cache could replace';
   q('svStack').hidden = q('svLegend').hidden = !m.spend || !m.saved;
+  // beside the headline: the saving as a share of the spend, and how many of the runs are in a workflow with a saving
+  // (the result doesn't say which runs each finding touched, so the page doesn't claim it per run)
+  const facts = [m.spend ? [share(m.saved, m.spend) || '0%', 'Savings ratio', 'of the spend could be saved'] : null,
+    m.runs ? [count(m.runs), m.runs === 1 ? 'Run analyzed' : 'Runs analyzed', m.saved
+      ? `${count(m.savingRuns)} of ${count(m.runs)} (${share(m.savingRuns, m.runs)}) are in ${m.workflows === 1 ? 'the workflow' : 'workflows'} with a saving` : `in ${plural(m.workflows, 'workflow')}`] : null].filter(Boolean);
+  q('svFacts').hidden = !facts.length;
+  q('svFacts').innerHTML = facts.map(([n, label, note]) => `<div><dt>${label}</dt><dd><b>${n}</b><span>${note}</span></dd></div>`).join('');
   if (!m.spend) {
     q('svBig').textContent = '';
     q('svLead').textContent = `No cost is recorded in this dataset, so the report can’t say how much of it went to calls ${what}. Give token prices to estimate it.`;
@@ -2402,17 +2425,19 @@ function renderSavingsHead(q, m, spent) {
   }
   q('svBig').innerHTML = `${money(m.saved)}${kind('candidate')} <small>of ${money(m.spend)}${kind(spent)} could be saved</small>`;
   renderMoneyKey(q, spent, m.checked);
-  q('moneyKey').hidden = false;
+  q('svKeyFold').hidden = false;
   if (!m.saved) { q('svLead').textContent = `The report found no calls in this dataset that ${what}.`; return; }
-  q('svLead').innerHTML = `<b>${share(m.saved, m.spend)}</b> of what these agents spent went to calls ${what}.`;
+  q('svLead').textContent = `That’s what went to calls ${what}, each call counted once.`;
   const pct = v => (100 * v / m.spend).toFixed(2) + '%';
-  const needed = `<span><i class="needed"></i>${money(Math.max(0, m.spend - m.saved))} needed work</span>`;
+  const needed = `<span><i class="needed"></i>${money(Math.max(0, m.spend - m.saved))} needed work · ${share(Math.max(0, m.spend - m.saved), m.spend)}</span>`;
   if (m.tiers) {
     const { ready, review } = m.tiers;
     q('svStack').innerHTML = `<i class="ready" style="width:${pct(ready)}"></i><i class="review" style="width:${pct(review)}"></i>`;
     q('svStack').setAttribute('aria-label', `Spend: ${money(ready)} ready to save, ${money(review)} to review first, ${money(m.spend - m.saved)} needed`);
-    q('svLegend').innerHTML = `<span><i class="ready"></i><b>${money(ready)}</b>${kind('candidate')} ready to save · low risk</span>` +
-      `<span><i class="review"></i><b>${money(review)}</b>${kind('candidate')} review first</span>${needed}`;
+    // each amount with its share of the spend and the findings behind it; a tier with nothing in it isn't listed
+    const tier = (cls, v, n, words) => v ? `<span><i class="${cls}"></i><b>${money(v)}</b>${kind('candidate')} ${words} · ${share(v, m.spend)}${n ? ` · ${plural(n, 'finding')}` : ''}</span>` : '';
+    q('svLegend').innerHTML = tier('ready', ready, m.tiers.readyFindings, 'ready to save, low risk') +
+      tier('review', review, m.tiers.reviewFindings, 'review first') + needed;
     q('svInvestigate').hidden = !m.tiers.investigate;
     q('svInvestigate').innerHTML = m.tiers.investigate ? `<span class="pill invest">Investigate</span> Plus ${plural(m.tiers.investigate, 'finding')} to investigate: results that change for the same input. They aren’t priced until the cause is known.` : '';
   } else {  // a result from before risk tiers: one bar for all of it
@@ -2444,11 +2469,6 @@ function renderActions(q, m, n) {
   }).join('');
   const sum = top.reduce((s, a) => s + a.saving, 0);
   const allReady = m.tiers && top.length && top.every(a => a.risk === 'low') && Math.abs(sum - m.tiers.ready) < 1e-6;
-  q('svActionsNote').textContent = top.length ? `Savings never overlap: each call is counted once, under one action. ` +
-    `${top.length === 1 ? 'This action is' : `These ${top.length} actions are`} ${money(sum)} of the ${money(m.saved)}${allReady ? ', all of the ready saving' : ''}.` : '';
-  q('svAlso').innerHTML = m.also.slice(0, ALSO_SHOWN).map(({ wf, f }) =>
-    `<p class="sv-also"><b>Also found, adds nothing to the total:</b> ${esc(TITLE[f.type] || plainName(f.action || ''))} in ${stepName(wf)} (<code>${stepName(f.title)}</code>). ` +
-    `${money(f.saving)} on its own, but its calls are already counted above.</p>`).join('');
   return { monthly, allReady };
 }
 
@@ -2499,13 +2519,35 @@ function renderSavings(q, data) {
 // the workflows in the order the dataset lists them (most spend a rule could replace first), each with a report
 const workflowNames = data => (data.overview?.workflows || []).map(r => r.name).filter(n => data.reports?.[n]);
 
-// "What your report says" for the whole dataset: each workflow's lines, without the one about the Try rows
+// "What your report says" for the whole dataset: two lines, what a run could cost and where to start. A line is left
+// out when the result can't back it; every saving is marked candidate and all spend measured or estimated
+function pitch(m, spent) {
+  if (!m.spend) return [];
+  if (!m.saved) return [['Nothing to cut here.', 'The report found no calls that a rule, a script or a cache could replace.']];
+  const lines = [], now = perRunMoney(m.spend / (m.runs || 1)), then = perRunMoney((m.spend - m.saved) / (m.runs || 1));
+  if (m.runs && now !== then) lines.push([`You could cut each run from ${now} to ${then}.`,
+    `The average over ${plural(m.runs, 'run')}: ${now}${kind(spent)} today, ${then}${kind('candidate')} without the calls you could replace.`]);
+  const a = m.actions[0];  // the first of "Do these first"
+  if (a) lines.push([`Start here to get ${share(a.saving, m.saved)} of the saving.`,
+    `${esc(TITLE[a.type] || plainName(a.action || ''))}${a.places.length > 1 ? ` in ${count(a.places.length)} places` : ''} in ${stepName(a.wf)}: ` +
+    `${money(a.saving)}${kind('candidate')}. <button class="link" type="button" data-start>Show me how</button>`]);
+  return lines;
+}
+
+// the lines and, when the data lacks something, that there may be more to find
 function renderSays(q, data) {
-  const names = workflowNames(data), many = names.length > 1;
-  const html = names.map(n => [n, saysOf(data.reports[n])]).filter(([, l]) => l)
-    .map(([n, l]) => `${many ? `<h4>${stepName(n)}</h4>` : ''}<ul>${l}</ul>`).join('');
-  q('svSays').innerHTML = html;
-  q('svSaysSec').hidden = !html;
+  const reports = Object.values(data.reports || {}), lines = pitch(savingsModel(data), spendKind(reports));
+  q('svPitch').innerHTML = lines.map(([line, why]) => `<li><b>${line}</b><span>${why}</span></li>`).join('');
+  q('svPitch').addEventListener('click', e => {  // to the first action, with its steps open
+    if (!e.target.closest('[data-start]')) return;
+    const how = q('svActions').querySelector('details');
+    if (how) how.open = true;
+    q('svActionsSec').scrollIntoView({ block: 'start' });
+  });
+  const gaps = new Set(reports.flatMap(r => gapsOf(r).map(g => g.key))).size;
+  q('svMissing').hidden = !gaps;
+  q('svMissing').textContent = gaps ? `There may be more to find: your data is missing ${plural(gaps, 'kind')} of information (${SEE_GAPS.overview}).` : '';
+  q('svSaysSec').hidden = !lines.length && !gaps;
 }
 
 // run `before` and `after` around a print of the page, until `root` is drawn again: a host draws one report after
@@ -2561,13 +2603,16 @@ function renderOverview(root, data, { name = '', meta = [], showEvent = null, de
     DISPLAY = display;
     return html;
   };
-  const clearPaper = () => { q('wfBefore').innerHTML = q('wfAfter').innerHTML = ''; };
+  let folds = [];
+  const clearPaper = () => { folds.forEach(d => { d.open = false; }); folds = []; q('wfBefore').innerHTML = q('wfAfter').innerHTML = ''; };
   const drawPaper = () => {
     if (!names.length) return;
     if (current == null) drawWorkflow(names[0]);
     const display = DISPLAY, at = names.indexOf(current);  // each report drawn sets DISPLAY: put the open one's back
     q('wfName').innerHTML = paperName(current);
     clearPaper();
+    folds = [...root.querySelectorAll('.sv-key:not([open])')];  // on paper nothing can be opened: print the folded notes open, and fold them again after
+    folds.forEach(d => { d.open = true; });
     for (const [slot, list] of [['wfBefore', names.slice(0, at)], ['wfAfter', names.slice(at + 1)]]) {
       const key = wf => `paper-${names.indexOf(wf)}`;
       q(slot).innerHTML = list.map(wf => `${paperName(wf)}<div class="wf-report" data-r="${key(wf)}"></div>`).join('');
@@ -2594,7 +2639,7 @@ function renderOverview(root, data, { name = '', meta = [], showEvent = null, de
     renderHead(q, data.grade, name, meta, restored);
     showBrand(q, brand);
     renderSavings(q, data);
-    q('legend').innerHTML = LEGEND;
+    q('legend').innerHTML = LEGEND_LIST;
     const reports = Object.values(data.reports || {});
     if (reports.some(costEstimated)) {  // under the savings figure, where it's read
       // the spend leaves out calls with no price for their model; say how many
@@ -2604,9 +2649,7 @@ function renderOverview(root, data, { name = '', meta = [], showEvent = null, de
     }
     const runs = (o.workflows || []).reduce((n, r) => n + (r.runs || 0), 0);
     const found = Object.entries(data.reports || {}).flatMap(([wf, r]) => (r?.summary?.findings || []).map(f => ({ wf, f })));
-    renderRisks(q, o.risk_totals, o.risk_labels,
-      { found, runs, recorded: { unrecorded: reports.filter(inputsUnrecorded).length, workflows: reports.length } });
-    q('totals').innerHTML = `${money(o.totals?.spend)}${o.totals?.spend ? kind(spendKind(reports)) : ''} <span class="k">across</span> ${plural(runs, 'run')} <span class="k">in</span> ${plural((o.workflows || []).length, 'workflow')}.`;
+    renderPlan(q, o.risk_totals, { found, runs, recorded: { unrecorded: reports.filter(inputsUnrecorded).length, workflows: reports.length } });
     renderSays(q, data);
     q('wfPick').innerHTML = names.map(n => `<option value="${esc(n)}">${esc(plainName(n))}</option>`).join('');
     q('wfPickWrap').hidden = names.length < 2;

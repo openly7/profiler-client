@@ -345,8 +345,6 @@
 /* the money key and "How to read the numbers": short lists */
 .sheet .mkey ul, .sheet .why.legend ul { margin: 4px 0 0; padding-left: 20px; }
 .sheet .mkey li + li, .sheet .why.legend li + li { margin-top: 3px; }
-.sheet .says h4 { margin: 12px 0 0; }
-.sheet .says h4 + ul { margin-top: 4px; }
 /* the Monthly calculator tab */
 .sheet #view-calc .sv-proj { max-width: 420px; margin-top: 18px; }
 /* the Workflows tab: a picker, then the workflow's report in nested tabs */
@@ -391,7 +389,30 @@
 .sheet .sv-card { border: 1px solid var(--rule); border-radius: 10px; padding: 18px; }
 .sheet .sv-big { font-size: 40px; font-weight: 800; letter-spacing: -.02em; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .sheet .sv-big small { font-size: 17px; font-weight: 600; color: var(--ink-2); letter-spacing: 0; }
-.sheet .sv-lead { font-size: 17px; margin: 6px 0 16px; max-width: 60ch; }
+.sheet .sv-top { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 14px 32px; }
+.sheet .sv-facts { display: flex; gap: 28px; margin: 0; }
+.sheet .sv-facts[hidden] { display: none; }
+.sheet .sv-facts dt { font-size: 14px; font-weight: 600; }
+.sheet .sv-facts dd { margin: 0; }
+.sheet .sv-facts dd b { display: block; font-size: 28px; font-weight: 800; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.sheet .sv-facts dd span { display: block; max-width: 24ch; font-size: 13px; color: var(--ink-2); }
+/* the notes under the figures: one line each, opened by the reader, with the bar's colours */
+.sheet .sv-key { border-top: 1px solid var(--rule); }
+.sheet .sv-key[hidden] { display: none; }
+.sheet .sv-card > p + .sv-key { margin-top: 12px; }
+.sheet .sv-key summary { cursor: pointer; padding: 10px 0; font-size: 14px; font-weight: 600; }
+.sheet .sv-key summary i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin: 0 6px 0 8px; }
+.sheet .sv-key summary span { margin-left: 10px; font-weight: 400; color: var(--ink-2); }
+.sheet .sv-key .whole { background: linear-gradient(90deg, var(--shared) 33%, var(--estimate) 33% 66%, var(--rule) 66%); }  /* all of the bar */
+.sheet .sv-key .part { background: linear-gradient(90deg, var(--shared) 50%, var(--estimate) 50%); }  /* its saving */
+.sheet .sv-key .term { background: var(--carbon); }
+.sheet .sv-key .why { margin: 0 0 12px; }
+/* "What your report says": a short line that carries the figure, and under it what the figure rests on */
+.sheet .says .pitch { list-style: none; padding: 0; max-width: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 18px 32px; margin-top: 12px; }
+.sheet .says .pitch li { margin: 0; }
+.sheet .says .pitch li > b { display: block; font-size: 21px; font-weight: 800; line-height: 1.25; letter-spacing: -.01em; text-wrap: balance; }
+.sheet .says .pitch li > span { display: block; margin-top: 4px; font-size: 15px; color: var(--ink-2); }
+.sheet .sv-lead { font-size: 17px; margin: 6px 0 16px; max-width: 80ch; }
 .sheet .sv-stack { display: flex; height: 20px; border-radius: 6px; overflow: hidden; background: var(--rule); }
 .sheet .sv-stack i { display: block; height: 100%; }
 .sheet .sv-stack .ready, .sheet .sv-legend .ready { background: var(--shared); }
@@ -420,7 +441,7 @@
 .sheet .pill.ready { background: var(--o7-shared-bg); color: var(--shared); }
 .sheet .pill.review { background: var(--estimate-bg); color: var(--estimate); }
 .sheet .pill.invest { background: var(--bad-bg); color: var(--bad); }
-.sheet .sv-also { margin-top: 10px; border: 1px dashed var(--rule); border-radius: 10px; padding: 12px 16px; font-size: 14px; }
+@media print { .sheet .pitch .link { display: none; } }  /* nothing to click on paper */
 .sheet .sv-more { margin-top: 22px; }
 .sheet .sv-more summary { cursor: pointer; font-weight: 700; }
 

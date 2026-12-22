@@ -3,7 +3,7 @@
 The fixture is a real overview result over six synthetic agents, prepared by this client without --keep-names, with the
 name map ``profiler-client names`` exported for it. Every figure the page shows must add up: the
 headline is the workflow rows' sum and the risk tiers' sum, the top actions never exceed the headline
-(here they are exactly the ready saving), "Also found" adds to nothing, and the monthly projection's
+(here they are exactly the ready saving), and the monthly projection's
 parts add up to what it shows. And the page must look the same restored on this machine (``open``)
 and restored in a browser from the name map (the Openly7 page).
 """
@@ -107,16 +107,20 @@ def test_the_headline_is_the_sum_of_the_workflow_rows(fixture, page):
     assert sum(r["replaceable"] for r in o["workflows"]) == pytest.approx(o["totals"]["replaceable"])
     assert sum(r["spend"] for r in o["workflows"]) == pytest.approx(o["totals"]["spend"])
     assert _text(page["svBig"]).startswith("$1.78 of $8.23 could be saved")
-    assert "22%" in _text(page["svLead"])
+    facts = _text(page["svFacts"])
+    assert "22%of the spend could be saved" in facts
+    # the runs in a workflow with a saving, of all the runs: the result doesn't say which runs a finding touched
+    runs, saving = (sum(r["runs"] for r in o["workflows"] if ok(r)) for ok in (lambda r: True, lambda r: r["replaceable"] > 0))
+    assert (saving, runs) == (229, 343) and "343229 of 343 (67%) are in workflows with a saving" in facts
 
 
 def test_the_overview_money_figures_say_measured_or_candidate(page):
     kinds = lambda k: re.findall(r'(\$[\d.,]+)(?:</b>)? <span class="mkind" data-kind="(\w+)">', page[k]["text"])
     assert kinds("svBig") == [("$1.78", "candidate"), ("$8.23", "measured")]
     assert {k for _, k in kinds("svLegend")} == {"candidate"}
-    assert kinds("totals")[0] == ("$8.23", "measured")
+    assert {k for _, k in kinds("svPitch")} == {"measured", "candidate"}
     assert {k for _, k in kinds("risks")} <= {"candidate"}
-    assert not page["moneyKey"]["hidden"] and 'candidate</span> a cost a rule could replace' in page["moneyKey"]["text"]
+    assert not page["svKeyFold"]["hidden"] and 'candidate</span> a cost a rule could replace' in page["moneyKey"]["text"]
 
 
 def test_the_headline_is_the_sum_of_the_counted_findings_and_of_the_risk_tiers(fixture, page):
@@ -125,7 +129,9 @@ def test_the_headline_is_the_sum_of_the_counted_findings_and_of_the_risk_tiers(f
     assert sum(f["saving"] for f in _counted(report)) == pytest.approx(total)
     assert rt["low"]["saving"] + rt["medium"]["saving"] + rt["high"]["saving"] == pytest.approx(total)
     legend = _text(page["svLegend"])
-    assert "$1.32 ready to save · low risk" in legend and "$0.463 review first" in legend and "$6.45 needed work" in legend
+    assert "$1.32 ready to save, low risk · 16% · 5 findings" in legend and "$0.463 review first · 6% · 5 findings" in legend
+    assert "$6.45 needed work · 78%" in legend
+    assert rt["low"]["counted"] + rt["medium"]["counted"] == len(_counted(report)) == 10
 
 
 def test_the_top_actions_are_exactly_the_ready_saving(fixture, page):
@@ -135,7 +141,6 @@ def test_the_top_actions_are_exactly_the_ready_saving(fixture, page):
     assert cards.count("Ready · low risk") == 3 and "Review first" not in cards
     amounts = [float(m) for m in re.findall(r'<p class="money"><b>\$([0-9.]+)</b>', cards)]
     assert sum(amounts) == pytest.approx(rt["low"]["saving"], abs=0.002)  # each shown to the tenth of a cent
-    assert "These 3 actions are $1.32 of the $1.78, all of the ready saving." in _text(page["svActionsNote"])
 
 
 def _bypass(title: str, calls: int, saving: float) -> dict:
@@ -170,7 +175,7 @@ def test_one_steps_llm_calls_split_by_what_came_before_are_one_action(page):
 
 
 def test_actions_never_exceed_the_headline_and_ready_comes_first(fixture):
-    # with nothing ready, review-first actions lead, and the note never claims "all of the ready saving"
+    # with nothing ready, review-first actions lead, and the empty ready tier isn't listed
     report = copy.deepcopy(fixture[0])
     for f in (f for r in report["reports"].values() for f in r["summary"]["findings"]):
         if f.get("risk") == "low":
@@ -183,22 +188,50 @@ def test_actions_never_exceed_the_headline_and_ready_comes_first(fixture):
     assert "Ready · low risk" not in cards and cards.count("Review first") == 3
     amounts = [float(m) for m in re.findall(r'<p class="money"><b>\$([0-9.]+)</b>', cards)]
     assert sum(amounts) <= report["overview"]["totals"]["replaceable"] + 1e-9
-    assert "ready saving" not in _text(slots["svActionsNote"])
-    assert "$0 ready to save" in _text(slots["svLegend"])
+    assert "ready to save" not in _text(slots["svLegend"]) and "$1.78 review first · 22% · 10 findings" in _text(slots["svLegend"])
 
 
-def test_also_found_is_shown_but_never_added_to_any_sum(fixture, page):
+def test_a_finding_whose_calls_are_already_counted_is_not_on_the_savings_tab(fixture, page):
     report = fixture[0]
-    also = _text(page["svAlso"])
-    assert also.count("Also found, adds nothing to the total") == 2
-    assert "Script a fixed sequence" in also and "$0.570 on its own" in also
-    # the chain is not counted, and nothing counted is listed as "also found"
     chain = next(f for r in report["reports"].values() for f in r["summary"]["findings"]
                  if f["type"] == "EXTRACT_DETERMINISTIC_SUBSTEP" and f["saving"] > 0.5)
     assert not chain["counted"] and chain["held_out"] == "overlap"
     assert sum(f["saving"] for f in _counted(report)) == pytest.approx(report["overview"]["totals"]["replaceable"])
-    note = _text(page["svActionsNote"])
-    assert "$0.570" not in note and "$1.32" in note
+    shown = "".join(_text(page[k]) for k in ("svPitch", "svActions", "svLegend", "risks"))
+    assert "$0.570" not in shown and "Script a fixed sequence" not in shown
+
+
+# --- "What your report says": two lines that lead to the first action ------------------------------
+
+def test_the_two_lines_say_what_a_run_could_cost_and_where_to_start(fixture, page):
+    o = fixture[0]["overview"]
+    runs, spend, saved = sum(r["runs"] for r in o["workflows"]), o["totals"]["spend"], o["totals"]["replaceable"]
+    says = _text(page["svPitch"])
+    assert page["svPitch"]["text"].count("<li>") == 2 and not page["svSaysSec"]["hidden"]
+    assert f"You could cut each run from ${spend / runs:.3f} to ${(spend - saved) / runs:.3f}." in says
+    # the first of "Do these first", as a share of the headline
+    first = float(re.search(r'<p class="money"><b>\$([0-9.]+)</b>', page["svActions"]["text"]).group(1))
+    assert f"Start here to get {round(100 * first / saved)}% of the saving." in says
+    assert f"in 3 places in pull-request-review: ${first:.3f}." in says
+
+
+def _overview(spend: float, saved: float, runs: int = 4) -> dict:
+    return {"overview": {"workflows": [{"name": "wf", "runs": runs, "spend": spend, "replaceable": saved, "findings": 1}],
+                         "totals": {"spend": spend, "replaceable": saved, "findings": 1}}, "reports": {"wf": {"summary": {}}}}
+
+
+def test_a_line_the_result_cant_back_is_left_out():
+    says = lambda *a: _render(_overview(*a))["slots"]
+    assert _text(says(10.0, 0)["svPitch"]).startswith("Nothing to cut here.")
+    # too small to show in the cost of a run, and no finding to start from: no line, no empty section
+    tiny = says(10.0, 0.0001)
+    assert tiny["svPitch"]["text"] == "" and tiny["svSaysSec"]["hidden"]
+    assert says(0, 0)["svSaysSec"]["hidden"]
+
+
+def test_show_me_how_opens_the_first_action():
+    source = JS.read_text(encoding="utf-8")
+    assert "data-start>Show me how</button>" in source and "e.target.closest('[data-start]')" in source
 
 
 @pytest.mark.parametrize("runs", [100_000, 37_000, 19_000, 2_500, 1_234_567])
@@ -343,10 +376,10 @@ def test_view_keeps_what_marks_an_estimated_cost(fixture):
     assert "7 calls have no price" in _text(slots["svEstimate"])
 
 
-def test_details_for_engineers_start_open():
-    # the risk tiles and totals are shown without a click; the summary still folds them away
+def test_the_plan_starts_open():
+    # the risk tiles are shown without a click; the summary still folds them away
     source = JS.read_text(encoding="utf-8")
-    assert re.search(r'<details class="sv-more" open>\s*<summary>Details for engineers</summary>', source)
+    assert re.search(r'<details class="sv-more" open>\s*<summary>Plan the work</summary>', source)
 
 
 # --- risk tiles: what an empty one means, and where to investigate -------------------------------
@@ -356,8 +389,8 @@ def test_an_empty_risk_tile_says_what_that_means():
     from test_agent_flow import FLOW, _load
     tiles = _text(_render(_load(FLOW))["slots"]["risks"])
     assert "Nothing to investigate: no step gave different results for the same input in 16 runs." in tiles
-    assert "None yet: every finding needs a check first." in tiles
-    assert "0 findings" not in tiles and "Find the cause" not in tiles
+    assert "Nothing yet. More runs can move a finding here." in tiles
+    assert "0 findings" not in tiles and "finds out why" not in tiles
 
 
 def test_investigate_first_names_the_steps_to_look_at(fixture, page):
@@ -373,11 +406,10 @@ def test_investigate_first_names_the_steps_to_look_at(fixture, page):
     ranked = sorted(steps.items(), key=lambda kv: (-kv[1]["own"], -kv[1]["n"]))
     tiles = _text(page["risks"])
     high = tiles[tiles.index("Investigate first"):]
-    assert f"{sum(s['n'] for s in steps.values())} findings, none in the headline" in high
-    for (wf, step), s in ranked[:5]:
-        said = "gives different results for the same input" if s["own"] else "results change for the same input elsewhere"
-        assert f"{step} · {wf}: {said}" in high, step
-    assert f"And {len(ranked) - 5} more step" in high and "Find the cause before changing this step." in high
+    assert "no saving is counted yet" in high
+    at = [high.index(f"{step} in {wf}") for (wf, step), _ in ranked[:3]]
+    assert at == sorted(at)  # the step whose own result changes first
+    assert f"And {len(ranked) - 3} more step" in high and "finds out why results change" in high
 
 
 # --- savings one answer away ---------------------------------------------------------------------
