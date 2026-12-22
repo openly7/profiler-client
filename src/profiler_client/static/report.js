@@ -808,20 +808,26 @@ const WF_SHEET = `
 // profiler-client command that prints its original record. The page runs nothing itself.
 const shellQuote = s => `'${String(s).replace(/'/g, `'\\''`)}'`;
 
-function wireEvents(q, data, reportPath) {
+function exampleCalls(data) {
   const examples = new Map();
   for (const e of data.graph?.edges || []) {
     const ids = examples.get(e.to) || new Set();
     for (const x of e.evidence_sample || []) if (ids.size < 5) ids.add(x.event_id);
     examples.set(e.to, ids);
   }
-  const panel = q('events');
-  const show = g => {
-    const id = g.dataset.node, ids = [...examples.get(id)];
-    panel.innerHTML = `<p><b>${stepName(g.dataset.step)}</b>: ${plural(ids.length, 'example call')}. On this machine, each command prints the call's original record from your trace file.</p>` +
-      `<ul>${ids.map(x => `<li><code>profiler-client show-event ${esc(shellQuote(reportPath))} ${esc(x)}</code> <button type="button" class="link" data-copy>Copy</button></li>`).join('')}</ul>`;
-    panel.hidden = false;
-  };
+  return examples;
+}
+
+function showCalls(q, step, calls, reportPath) {
+  const panel = q('events'), ids = [...calls];
+  panel.innerHTML = `<p><b>${stepName(step)}</b>: ${plural(ids.length, 'example call')}. On this machine, each command prints the call's original record from your trace file.</p>` +
+    `<ul>${ids.map(x => `<li><code>profiler-client show-event ${esc(shellQuote(reportPath))} ${esc(x)}</code> <button type="button" class="link" data-copy>Copy</button></li>`).join('')}</ul>`;
+  panel.hidden = false;
+}
+
+function wireEvents(q, data, reportPath) {
+  const examples = exampleCalls(data);
+  const show = g => showCalls(q, g.dataset.step, examples.get(g.dataset.node), reportPath);
   for (const g of q('map').querySelectorAll('g[data-node]')) {
     if (!examples.get(g.dataset.node)?.size) continue;
     g.classList.add('pick');
@@ -1072,21 +1078,27 @@ function renderBetween(q, data) {
 // select steps on the map as it is drawn now
 const pickOnMap = (q, ids) => q('map').querySelectorAll('g[data-node]').forEach(g => g.classList.toggle('sel', ids.has(g.dataset.node) || ids.has(g.dataset.step)));
 
+// highlight these steps' rows in the steps table and go to them, listing the steps it leaves out if one is among them.
+// In the Workflows tab the table is in another nested tab: `nest` opens it first, as a hidden row can't be scrolled to
+function showStepRows(q, data, ids, nest) {
+  const rows = () => [...q('steps').querySelectorAll('tr[data-node]')].filter(tr => ids.has(tr.dataset.node));
+  let found = rows();
+  if (new Set(found.map(tr => tr.dataset.node)).size < ids.size && q('steps').querySelector('button[data-steps="all"]')) {
+    renderSteps(q, data, true);
+    found = rows();
+  }
+  q('steps').querySelectorAll('tr.hl').forEach(tr => tr.classList.remove('hl'));
+  found.forEach(tr => tr.classList.add('hl'));
+  if (nest) nest('money');
+  found[0]?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+}
+
 // a marked map step shows its rows in the table
-function wireMarks(q, data, marks) {
+function wireMarks(q, data, marks, nest) {
   const groups = [...q('map').querySelectorAll('g[data-node]')];
-  const rows = ids => [...q('steps').querySelectorAll('tr[data-node]')].filter(tr => ids.has(tr.dataset.node));
-  const showRows = id => {
-    const ids = marks.get(id).rows;
-    let found = rows(ids);
-    if (new Set(found.map(tr => tr.dataset.node)).size < ids.size && q('steps').querySelector('button[data-steps="all"]')) {
-      renderSteps(q, data, true);
-      found = rows(ids);
-    }
-    q('steps').querySelectorAll('tr.hl').forEach(tr => tr.classList.remove('hl'));
-    found.forEach(tr => tr.classList.add('hl'));
+  const showRows = (id, to) => {
     pickOnMap(q, new Set([id, ...(marks.get(id).peers || [])]));
-    found[0]?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    showStepRows(q, data, marks.get(id).rows, to);
   };
   for (const g of groups.filter(g => marks.has(g.dataset.node))) {
     const id = g.dataset.node, events = g.classList.contains('pick');
@@ -1094,8 +1106,10 @@ function wireMarks(q, data, marks) {
     g.setAttribute('tabindex', '0');
     g.setAttribute('role', 'button');
     g.setAttribute('aria-label', `${g.dataset.step}, ${g.dataset.marks}: show its rows in the table${events ? ' and example calls' : ''}`);
-    g.addEventListener('click', () => showRows(id));
-    g.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); showRows(id); } });
+    // a step that also lists its example calls under the map stays on the map: opening the table's tab would hide them
+    const to = events ? null : nest;
+    g.addEventListener('click', () => showRows(id, to));
+    g.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); showRows(id, to); } });
   }
 }
 
@@ -1368,21 +1382,21 @@ function agentPanel(q, data, m, id, showEvent) {
 }
 
 // the per-agent step map, under the agent map: today's map, limited to one agent's steps
-function renderAgentSteps(q, data, m, id, showEvent, all = false) {
+function renderAgentSteps(q, data, m, id, showEvent, nest, all = false) {
   // only the links between its own steps: how runs reach it and leave it is on the agent map above
   q('stepsOf').hidden = false;
   q('stepsOfName').textContent = `${m.items.get(id).name}${m.items.get(id).sub ? ` (${m.items.get(id).sub})` : ''}: its steps`;
   const { graph, sub, marks } = agentStepsInto(q, data, m, m.items.get(id), 'stepMap', 'stepWhy', all);
   if (!marks) return;
   if (showEvent) wireEvents(sub, { ...data, graph }, showEvent);
-  wireMarks(sub, data, marks);
+  wireMarks(sub, data, marks, nest);
   q('stepMap').onclick = e => {  // its own "show all links" control
     const b = e.target.closest('button[data-map]');
-    if (b) renderAgentSteps(q, data, m, id, showEvent, b.dataset.map === 'all');
+    if (b) renderAgentSteps(q, data, m, id, showEvent, nest, b.dataset.map === 'all');
   };
 }
 
-function wireAgentMap(q, data, m, showEvent) {
+function wireAgentMap(q, data, m, showEvent, nest) {
   const select = id => {
     q('map').querySelectorAll('[data-an]').forEach(g => {
       const on = g.dataset.an === id;
@@ -1397,16 +1411,12 @@ function wireAgentMap(q, data, m, showEvent) {
     const act = e.target.closest('button[data-act]');
     if (!act) return;
     const id = q('amPanel').dataset.an, it = m.items.get(id);
-    if (act.dataset.act === 'steps') { renderAgentSteps(q, data, m, id, showEvent); q('stepsOf').scrollIntoView({ block: 'start', behavior: 'smooth' }); }
-    if (act.dataset.act === 'evidence') {  // its rows in the table below
-      const rows = [...q('steps').querySelectorAll('tr[data-node]')].filter(tr => tr.dataset.node === stepOf(m.byId.get(id) || { id }));
-      q('steps').querySelectorAll('tr.hl').forEach(tr => tr.classList.remove('hl'));
-      rows.forEach(tr => tr.classList.add('hl'));
-      rows[0]?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-    }
+    if (act.dataset.act === 'steps') { renderAgentSteps(q, data, m, id, showEvent, nest); q('stepsOf').scrollIntoView({ block: 'start', behavior: 'smooth' }); }
+    if (act.dataset.act === 'evidence') showStepRows(q, data, new Set([stepOf(m.byId.get(id) || { id })]), nest);  // its rows in the steps table
     if (act.dataset.act === 'calls') {
-      const owner = it.d?.agent;
-      if (owner) { renderAgentSteps(q, data, m, owner, showEvent); q('stepMap').querySelector(`g[data-node="${CSS.escape(id)}"]`)?.dispatchEvent(new MouseEvent('click')); q('events').scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+      const calls = exampleCalls(data).get(id);  // from the whole graph: its agent's own steps leave out the links from other agents
+      if (it.d?.agent) renderAgentSteps(q, data, m, it.d.agent, showEvent, nest);
+      if (calls?.size) { showCalls(q, stepOf(m.byId.get(id) || { id }), calls, showEvent); q('events').scrollIntoView({ block: 'center', behavior: 'smooth' }); }
     }
   });
   q('map').addEventListener('keydown', e => {
@@ -1520,14 +1530,14 @@ function renderReport(root, data, { name = '', meta = [], showEvent = null, decl
       renderAgentMap(q, data, am);
       renderAgentPrint(q, data, am);
       renderHandoffs(q, am);
-      selectAgent = wireAgentMap(q, data, am, showEvent);
+      selectAgent = wireAgentMap(q, data, am, showEvent, nest);
       const onMap = new Set(data.graph.nodes.flatMap(n => [n.id, stepOf(n)]).filter(s => am.where(s)));
       renderFirst(q, data, onMap);
       return;
     }
     const marks = renderMap(q, data, all);
     if (showEvent) wireEvents(q, data, showEvent);
-    wireMarks(q, data, marks);
+    wireMarks(q, data, marks, nest);
     renderFirst(q, data, new Set([...q('map').querySelectorAll('g[data-node]')].map(g => g.dataset.node)));
   };
   renderLead(q, data);
