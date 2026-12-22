@@ -686,3 +686,37 @@ def test_a_link_past_a_box_keeps_its_label_in_view():
                      [("p", "x", "invokes", 9), ("s", "y", "invokes", 8), ("s", "z", "invokes", 7), ("x", "z", "follows", 6)])
     assert _covered_labels(along) == []
     assert _covered_labels(down) == []
+
+
+def _clashing_labels(svg: str) -> list[tuple[str, str]]:
+    """The pairs of link labels on the step map that print over each other (12px mono: 7.2px a character)."""
+    labels = re.findall(r'<text class="edge-n" x="([-\d.]+)" y="([-\d.]+)" text-anchor="(\w+)">([^<]+)</text>', svg.replace("&lt;", "‹"))
+    spans = []
+    for x, y, anchor, text in labels:
+        w = 7.2 * len(text)
+        left = float(x) - {"start": 0, "middle": w / 2, "end": w}[anchor]
+        spans.append((left, left + w, float(y), text))
+    return [(a[3], b[3]) for i, a in enumerate(spans) for b in spans[i + 1:]
+            if a[0] < b[1] and b[0] < a[1] and abs(a[2] - b[2]) < 13]
+
+
+def test_upright_links_into_one_step_keep_their_labels_apart():
+    for many in (1, 1000):
+        near, far, back = 2102 * many, 1406 * many, 777 * many
+        # the reply sits atop its column; one link climbs to it from the next row, the other from two rows down
+        up = [("@prompt", "@reply", "invokes", 1), ("s", "u", "invokes", near), ("t", "v", "invokes", far),
+              ("u", "@reply", "invokes", near), ("v", "@reply", "invokes", far)]
+        nodes = [("@prompt", "start", near + far), ("s", "step", near), ("t", "step", far),
+                 ("u", "llm_call", near), ("v", "llm_call", far), ("@reply", "end", near + far)]
+        # and with a link from the bottom row to the middle one, every gap the long link passes is labelled already
+        full = up + [("v", "u", "invokes", back)]
+        # down the column: a step under the first is reached from the one above it and from the first, past it
+        down = [("a", "x", "reads_result", near), ("a", "y", "reads_result", far), ("x", "y", "invokes", back)]
+        maps = [(_step_map(nodes, up), up), (_step_map(nodes, full), full),
+                (_step_map([("a", "step", near), ("x", "llm_call", near), ("y", "llm_call", near)], down), down)]
+        for svg, links in maps:
+            assert len(re.findall(r'<text class="edge-n"', svg)) == len(links)  # every link is labelled
+            assert _clashing_labels(svg) == []
+            assert _covered_labels(svg) == []
+        lines = re.findall(r'<path class="edge[^"]*" d="M([\d.]+),[\d.]+ L\1,', maps[2][0])
+        assert len(lines) == 3 and len(set(lines)) == 1  # all three run down one line

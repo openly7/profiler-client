@@ -339,6 +339,21 @@ function renderMap(q, data, all = false) {
     const between = Array.from({ length: cb - ca }, (_, i) => PAD + (cb - i) * CX - (CX - W) / 2);
     return [mid, ...between].find(clear) ?? between[0];
   };
+  // a label beside an upright link goes in the gap between two rows the link passes that holds the fewest labels on its
+  // line, nearest the arrow first, under any already there; a link to the next row has only one gap, so those go first
+  const upright = new Map(), labelled = new Map();
+  const span = e => Math.abs(at.get(e.to).r - at.get(e.from).r);
+  for (const e of drawn.filter(e => !handoff(e) && at.get(e.from).c === at.get(e.to).c).sort((x, y) => span(x) - span(y))) {
+    const a = box(e.from), b = box(e.to), { c, r: ra } = at.get(e.from), rb = at.get(e.to).r, down = rb > ra;
+    const gap = i => `${c},${down},${down ? rb - 1 - i : rb + i}`;  // the gap under row k is k; i counts back from the arrow
+    const ys = i => labelled.get(gap(i)) || [];
+    const i = Array.from({ length: span(e) }, (_, i) => i).reduce((best, i) => ys(i).length < ys(best).length ? i : best);
+    const y2 = down ? b.y - 2 : b.y + b.h + 2;
+    let y = span(e) === 1 ? ((down ? a.y + a.h : a.y) + y2) / 2 : y2 + (down ? -1 : 1) * ((RY - H) / 2 + i * RY);
+    while (ys(i).some(t => Math.abs(t - y) < 16)) y += 16;
+    labelled.set(gap(i), [...ys(i), y]);
+    upright.set(e, y);
+  }
 
   const paths = drawn.map(e => {
     const a = box(e.from), b = box(e.to), w = 1.5 + 8 * e.transition_count / max;
@@ -356,7 +371,7 @@ function renderMap(q, data, all = false) {
       const down = b.y > a.y, x = a.cx + (down ? -30 : 30);
       const y1 = down ? a.y + a.h : a.y, y2 = down ? b.y - 2 : b.y + b.h + 2;
       d = `M${x},${y1} L${x},${y2}`; lx = x + (down ? -10 : 10); anchor = down ? 'end' : 'start';
-      ly = (Math.abs(rb - ra) > 1 ? y2 + (down ? -1 : 1) * (RY - H) / 2 : (y1 + y2) / 2) + 4;  // past a box in between: next to the arrow
+      ly = upright.get(e) + 4;
     } else if (ra === rb && cb > ca) {  // same row, rightwards
       const x1 = a.x + a.w, x2 = b.x - 2;
       d = `M${x1},${a.cy} L${x2},${b.cy}`; ly = a.cy - 12; lx = overLevel(e, (x1 + x2) / 2, ly);
