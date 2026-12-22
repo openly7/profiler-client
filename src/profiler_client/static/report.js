@@ -689,7 +689,7 @@ const S_MAP = `
     <div class="events" data-r="events" hidden></div>`;
 const S_HANDOFFS = `
     <table class="tbl" data-r="handoffs">
-      <thead><tr><th>From</th><th>To</th><th>Kind</th><th class="num">Runs</th><th class="num">Share</th></tr></thead>
+      <thead><tr><th>From</th><th>To</th><th>Kind</th><th class="num">Runs</th><th class="num">Share</th><th>What to do</th></tr></thead>
       <tbody></tbody>
     </table>`;
 const S_FIRST = `
@@ -748,17 +748,9 @@ const SHEET = HEAD + S_TOP + `
 
 // the Workflows tab's explanations, at the top of their nested tabs
 const HANDOFFS_INTRO = `<div class="intro">
-  <p><b>Who passes work to whom in this workflow, and how often.</b> A handoff is the moment one part of the workflow starts an agent: usually the router’s LLM call deciding which agent runs next, sometimes an agent calling another directly.</p>
-  <ul><li><b>From:</b> the router decision (or the agent) that started the next one. <b>To:</b> the agent it started.</li>
-    <li><b>Kind:</b> <i>one of several</i>, the decision picks one agent out of a few; <i>together with another</i>, it starts two agents in the same run; <i>back to an earlier agent</i>, a loop, with how many passes it takes; <i>direct, no LLM decision</i>, an agent starts another itself. <i>Not drawn</i>: taken by under 10% of runs, so it is left off the map.</li>
-    <li><b>Runs</b> and <b>Share:</b> how many runs took this route, and their share of the runs that reached its starting point.</li></ul>
-  <p class="why">Why it matters: an LLM decision that always picks the same agent may be replaceable by a rule (All findings says which ones are), and a loop back costs a second pass.</p></div>`;
+  <p><b>Which agent hands work to which, and where you can save.</b> If the LLM always picks the same agent, a rule may do the job. If work goes back to an earlier agent, you pay for those steps again.</p></div>`;
 const CAPACITY_INTRO = `<div class="intro">
-  <p><b>How many LLM calls to plan for in one run of this workflow.</b> Use it to set a rate limit, a quota or a reserved-throughput plan, so busy runs are covered without paying for capacity you never use.</p>
-  <ul><li><b>The peak</b> is a high percentile of the calls per run across your runs (for example the p95), not the single largest run.</li>
-    <li><b>Size for</b> weighs the cost of a call against what a used call is worth: more capacity only pays while the calls it covers are worth more than they cost.</li>
-    <li><b>Per agent:</b> the same sizing for each agent, for when each one has its own limit.</li>
-    <li><b>Inputs:</b> which numbers come from your traces and which are assumed. The value of a used call can’t be seen in traces, so the last table shows how the size moves with it.</li></ul></div>`;
+  <p><b>How many LLM calls should you allow for one run?</b> <span data-r="capCover"></span> To set a rate limit, multiply this number by how many runs you expect per minute.</p></div>`;
 // the nested tabs of the Workflows tab, in order: id, label
 const WF_TABS = [['first', 'Do these first'], ['map', 'How your workflow runs'], ['handoffs', 'Handoffs'], ['all', 'All findings'],
   ['money', 'Where the money went'], ['capacity', 'Capacity']];
@@ -782,6 +774,7 @@ const WF_SHEET = `
   <div role="tabpanel" class="nest" data-r="nest-handoffs" hidden>
     <section class="handoffs" data-r="handoffSection" hidden>
       <h3>Handoffs</h3>` + HANDOFFS_INTRO + S_HANDOFFS + `
+      <p class="why">${SHARE_WHY}</p>
     </section>` + NOTHING + `
   </div>
   <div role="tabpanel" class="nest" data-r="nest-all" hidden>
@@ -987,7 +980,7 @@ function renderAll(q, data, showAll, declare, open = new Set()) {
     : `<b>Does this step only read?</b> ${declare ? `<button type="button" class="btn-map" data-declare="${rows.indexOf(r)}">Declare it read-only</button>`
       : 'Not in the headline until you say so: declare it read-only (Tell us about the agent), then analyze again.'}`;
   const tr = (r, sub) =>
-    `<tr${r.counted ? '' : ` class="held${sub ? ' sub' : ''}"`}><td><b>${esc(title(r))}</b><span class="note">${(r.nodes || [r.title]).map(stepName).join(' → ')}</span>` +
+    `<tr data-row="${rows.indexOf(r)}"${r.counted ? '' : ` class="held${sub ? ' sub' : ''}"`}><td><b>${esc(title(r))}</b><span class="note">${(r.nodes || [r.title]).map(stepName).join(' → ')}</span>` +
     `${checkDetail(checkOf.get(rows.indexOf(r)))}${why(r) ? `<span class="note readq">${why(r)}</span>` : ''}</td><td data-label="Evidence">${esc(evidenceOf(r))}</td>` +
     `<td data-label="Risk">${esc(labels[r.risk] || r.risk)}</td><td class="num" data-label="In this dataset">${r.saving ? money(r.saving) : '—'}</td></tr>`;
   const fold = r => {
@@ -1185,7 +1178,17 @@ function agentMapModel(data) {
   const where = step => items.has(step) ? step : agentOfStep(step).find(a => items.has(a));
   // the names the rest of the report uses for the same pseudonyms
   const display = new Map(hosted ? [...items.values()].filter(it => it.sub && /^h:[0-9a-f]+$/.test(it.id)).map(it => [it.id, it.name]) : []);
-  return { ag, byId, marks, items, hot, hosted, agentName, decisionName: id => items.get(id)?.name || stepTitle(id), where, display };
+  // the finding about a decision's own choice (a rule for it, or for part of it), a counted one first: its row in
+  // summary.findings, or -1. Those rows name no agent, so where agents share the step, the opportunity it came from tells
+  const rows = data.summary?.findings || [], opps = data.summary?.opportunities || [];
+  const choiceFinding = id => {
+    const node = byId.get(id), step = node ? stepOf(node) : id;
+    const mine = f => !node?.step || opps.some(o => o.type === f.type && rowOf(o) === step && o.identity?.agent === node.agent &&
+      o.observations === f.observations && (o.action || '') === (f.action || ''));
+    const on = rows.filter(f => CHOICE_TYPES.has(f.type) && rowOf(f) === step && mine(f));
+    return rows.indexOf(on.find(f => f.counted) || on[0]);
+  };
+  return { ag, byId, marks, items, hot, hosted, rows, choiceFinding, agentName, decisionName: id => items.get(id)?.name || stepTitle(id), where, display };
 }
 
 function renderAgentMap(q, data, m) {
@@ -1283,6 +1286,19 @@ function renderAgentMap(q, data, m) {
 // every handoff on the agent map, the routes too rare to draw among them: from, to, kind, runs, share
 const passes = n => `${count(n)} pass${n === 1 ? '' : 'es'}`;
 const HANDOFF_KIND = { both: 'together with another', either: 'one of several', return: 'back to an earlier agent' };
+const CHOICE_TYPES = new Set(['CONDITIONAL_LLM_BYPASS', 'PARTIAL_LLM_BYPASS', 'DETERMINISTIC_REGION']);
+// what a handoff's row says to do: { text, finding }, the finding's row where one backs it. It never suggests a
+// rule on the shares alone: a finding must back it, and one the headline leaves out says it needs a look first
+function handoffAct(m, x) {
+  if (x.mode === 'return') return { text: `Loop${x.loop ? ` in ${runPct(x.loop.share_of_runs)} of runs` : ''}: check why it goes back` };
+  if (x.kind !== 'handoff') return { text: 'Nothing to do: no LLM decision here' };
+  const always = m.ag.links.filter(l => l.kind === 'handoff' && l.decision === x.decision).every(l => l.share === 1);
+  const finding = m.choiceFinding(x.decision), f = m.rows[finding];
+  if (!f) return { text: always ? 'Same choice in every run, but no finding backs a rule yet' : 'Nothing to do: the choice varies' };
+  if (f.counted && f.risk !== 'high') return { finding, text: always ? 'Always the same choice: try a rule' : 'Same choice for some inputs: try a rule for those' };
+  if (f.held_out === 'overlap') return { finding, text: 'Covered by a larger finding: see which' };
+  return { finding, text: f.type === 'PARTIAL_LLM_BYPASS' ? 'Mostly the same choice: review before trying a rule' : 'A rule may fit: review the finding first' };
+}
 function renderHandoffs(q, m) {
   // in run order: a decision ranks with the latest agent whose result it reads
   const rank = new Map(m.ag.agents.map(a => [a.id, a.rank ?? -1]));
@@ -1292,9 +1308,10 @@ function renderHandoffs(q, m) {
   q('handoffs').querySelector('tbody').innerHTML = rows.map(x => {
     const from = x.kind === 'handoff' ? m.decisionName(x.decision) : m.agentName(x.from_agent);
     const kind = (x.kind === 'direct' && x.mode !== 'return' ? 'direct, no LLM decision' : HANDOFF_KIND[x.mode] || x.mode) +
-      (x.loop ? `, ${passes(x.loop.passes)} each` : '') + ((x.share || 0) < 0.1 ? ' · not drawn' : '');
+      (x.loop ? `, ${passes(x.loop.passes)} each` : '') + ((x.share || 0) < 0.1 ? ' · not drawn' : ''), act = handoffAct(m, x);
     return `<tr><td data-label="From">${esc(from)}</td><td data-label="To">${esc(m.agentName(x.to_agent))}</td><td data-label="Kind">${esc(kind)}</td>` +
-      `<td class="num" data-label="Runs">${count(x.runs)}</td><td class="num" data-label="Share">${amPct(x.share)}</td></tr>`;
+      `<td class="num" data-label="Runs">${count(x.runs)}</td><td class="num" data-label="Share">${amPct(x.share)}</td><td data-label="What to do">${act.finding == null ? esc(act.text)
+        : `<button type="button" class="link" data-finding="${act.finding}">${esc(act.text)}</button>`}</td></tr>`;
   }).join('');
 }
 
@@ -1463,20 +1480,41 @@ function capSensitivity(sens) {
   }
   return runs.map(r => `<tr><td>${times(r.from)}${r.to !== r.from ? ` to ${times(r.to)}` : ''} its cost</td><td class="num" data-label="Size for">${r.x ? capCalls(r.x) : 'None, not worth providing'}</td></tr>`).join('');
 }
+// the size holds at every value tested above the cost of a call: one sentence says so. '' when it moves, or when
+// fewer than two values above the cost were tested: the table then shows it
+function capSteady(sens, size) {
+  const at = s => Math.max(0, s.x?.x || 0), above = (sens || []).filter(s => s.ratio > 1), rest = (sens || []).filter(s => s.ratio <= 1);
+  if (above.length < 2 || !size || above.some(s => at(s) !== size) || rest.some(at)) return '';
+  const r = above.map(s => s.ratio);
+  return `<b>${capCalls(size)} holds whether a call is worth ${times(Math.min(...r))} or ${times(Math.max(...r))} what it costs you.</b>` +
+    (rest.length ? ' Only if a call is worth no more than its cost is there no reason to pay for capacity.' : '');
+}
+// how many runs the size covers. It is the peak (a percentile of the calls per run) whenever a used call is worth
+// more than it costs and the headroom lets the size reach the peak; otherwise it can be lower, so no share is claimed
+function capCover(f) {
+  const u = f?.used || {}, pct = +(/^p(\d+)$/.exec(u.demand_model || '') || [])[1];
+  if (!(u.unit_value > u.unit_cost && u.capacity_headroom >= 1)) return 'The number to plan for is below.';
+  if (u.demand_model === 'max') return 'Enough for every run in this dataset.';
+  return pct ? `Enough for about ${pct}% of your runs${pct > 50 ? ', not just the typical one' : ''}.` : 'The number to plan for is below.';
+}
 function renderCapacity(q, data) {
   const p = data.profile, f = data.formula;
   q('capacity').hidden = !p?.x;
   if (!p?.x) { q('capBody').innerHTML = ''; return; }
   const st = f?.defaults?.usage_stats || {}, model = f?.used?.demand_model || f?.defaults?.demand_model || '';
-  const inputs = capInputs(f, st), sens = capSensitivity(p.sensitivity);
+  const inputs = capInputs(f, st), steady = capSteady(p.sensitivity, p.x.x), sens = steady ? '' : capSensitivity(p.sensitivity);
+  const cover = q('capCover');  // only in the Workflows tab, which explains itself
+  if (cover) cover.textContent = capCover(f);
   const agents = (p.by_agent?.agents || []).map(a =>
     `<tr><td>${stepName(a.agent)}</td><td class="num" data-label="Peak calls per run">${capCalls(a.demand)}</td><td class="num" data-label="Size for">${capCalls(a.x)}</td></tr>`).join('');
   q('capBody').innerHTML = `
     <p>Size this workflow for <b>${capCalls(p.x.x)}</b> per run; runs used ${capCalls(p.y?.y)} at that size.
       The peak is the ${esc(model)} of ${plural(st.count, 'run')}${st.count ? ` (median ${capCalls(st.p50)}, most ${capCalls(st.max)})` : ''}.</p>
     <p class="why">This sizes capacity only. It doesn’t change any finding or saving in this report.</p>
-    ${agents ? `<table class="tbl"><thead><tr><th>Agent</th><th class="num">Peak calls per run</th><th class="num">Size for</th></tr></thead><tbody>${agents}</tbody></table>` : ''}
+    ${agents ? `<p class="why">The same sizing for each agent, for when each one has its own limit.</p>
+      <table class="tbl"><thead><tr><th>Agent</th><th class="num">Peak calls per run</th><th class="num">Size for</th></tr></thead><tbody>${agents}</tbody></table>` : ''}
     ${inputs ? `<table class="tbl"><thead><tr><th>Input</th><th>Source</th><th>How</th></tr></thead><tbody>${inputs}</tbody></table>` : ''}
+    ${steady ? `<p>${steady}</p>` : ''}
     ${sens ? `<p class="why">The value of a used call can’t be seen in traces, so here is how the size moves with it.</p>
       <table class="tbl"><thead><tr><th>If a used call is worth</th><th class="num">Size for</th></tr></thead><tbody>${sens}</tbody></table>` : ''}`;
 }
@@ -1593,6 +1631,19 @@ function renderReport(root, data, { name = '', meta = [], showEvent = null, decl
     } else allShown = b.dataset.all === 'all';
     renderAll(q, data, allShown, declareReadOnly, allOpen);
     if (b.dataset.covered) q('all').querySelector(`button[data-covered="${b.dataset.covered}"]`)?.focus();
+  });
+
+  // a handoff's "What to do" goes to its finding: opens All findings, and the list or the fold the row is in
+  if (am) q('handoffs').addEventListener('click', e => {
+    const b = e.target.closest('button[data-finding]');
+    if (!b) return;
+    const i = Number(b.dataset.finding), f = data.summary.findings[i], row = () => q('all').querySelector(`tr[data-row="${i}"]`);
+    if (!f.counted && data.summary.findings[f.covered_by]?.counted) allOpen.add(f.covered_by);
+    renderAll(q, data, allShown, declareReadOnly, allOpen);
+    if (!row()) renderAll(q, data, allShown = true, declareReadOnly, allOpen);
+    if (nest) nest('all');
+    row()?.classList.add('hl');
+    row()?.scrollIntoView({ block: 'center', behavior: 'smooth' });
   });
 
   renderCapacity(q, data);

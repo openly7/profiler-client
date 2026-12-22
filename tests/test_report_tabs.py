@@ -31,6 +31,8 @@ const el = () => { const kids = new Map(); return { innerHTML: '', textContent: 
   addEventListener(t, f) { const had = this.on[t]; this.on[t] = had ? e => { had(e); f(e); } : f; },
   setAttribute(k, v) { this.attrs[k] = String(v); }, kids,
   querySelector(sel) { if (/data-r=/.test(sel)) return root.querySelector(sel);
+    const row = (sel.match(/^tr\\[data-row="(\\d+)"\\]$/) || [])[1];  // a findings row: only one that is drawn
+    if (row != null) { if (!text(this).includes(`<tr data-row="${row}"`)) return null; const r = el(); r.dataset.node = `row ${row}`; return r; }
     if (!kids.has(sel)) kids.set(sel, el()); return kids.get(sel); },
   querySelectorAll(sel) { const kind = (sel.match(/^(g|tr)\\[data-node\\]$/) || [])[1]; if (!kind) return [];
     const html = text(this); if (this.drawn !== html) { this.drawn = html; this.nodes = nodesIn(html); }
@@ -64,6 +66,7 @@ let input = ''; process.stdin.on('data', d => { input += d; }).on('end', () => {
     if (a.act) { slots.get('amPanel').dataset.an = a.on;
       slots.get('map').on.click({ target: { closest: sel => sel === 'button[data-act]' ? { dataset: { act: a.act } } : null } }); }
     if (a.step) slots.get('map').querySelectorAll('g[data-node]').find(g => g.dataset.node === a.step).on.click({});
+    if (a.finding != null) slots.get('handoffs').on.click({ target: { closest: () => ({ dataset: { finding: String(a.finding) } }) } });
     if (a.show) page.show(a.show);
     if (a.go) page.go(...a.go);
   }
@@ -198,11 +201,11 @@ def test_handoffs_and_capacity_explain_themselves():
     src = JS.read_text(encoding="utf-8")
     handoffs = src[src.index("const HANDOFFS_INTRO"):src.index("const CAPACITY_INTRO")]
     capacity = src[src.index("const CAPACITY_INTRO"):src.index("const WF_TABS")]
-    assert "Who passes work to whom" in handoffs and all(k in handoffs for k in ("one of several", "together with another",
-                                                                               "back to an earlier agent", "Not drawn"))
-    assert "How many LLM calls to plan for" in capacity and "The peak" in capacity
+    assert "Which agent hands work to which, and where you can save." in handoffs
+    assert "How many LLM calls should you allow for one run?" in capacity
+    assert "multiply this number by how many runs you expect per minute" in capacity
     sheet = src[src.index("const WF_SHEET"):src.index("// the Workflows tab's nested tabs")]
-    assert "HANDOFFS_INTRO" in sheet and "CAPACITY_INTRO" in sheet and "SHARE_WHY" not in sheet
+    assert "HANDOFFS_INTRO" in sheet and "CAPACITY_INTRO" in sheet and "SHARE_WHY" in sheet
 
 
 def test_show_on_the_map_moves_to_the_map_tab(one):
@@ -323,3 +326,19 @@ def test_show_the_calls_lists_them_for_every_decision_and_stays_on_the_map(one):
         out = _render(one, [{"tab": "workflows"}, {"nest": "map"}, {"act": "calls", "on": d["id"]}], {"showEvent": "/r.json"})
         assert out["seen"] == [["events", "map"]], d["id"]
         assert "profiler-client show-event" in out["events"]["text"] and not out["events"]["hidden"]
+
+
+def test_a_handoffs_what_to_do_opens_its_finding_in_all_findings(one):
+    findings = one["reports"]["loan-application"]["summary"]["findings"]
+    out = _render(one, [{"tab": "workflows"}])
+    linked = sorted({int(i) for i in re.findall(r'data-finding="(\d+)"', out["handoffs"]["text"])})
+    assert [(findings[i]["type"], findings[i]["nodes"]) for i in linked] == [
+        ("CONDITIONAL_LLM_BYPASS", ["llm_call ← get_application"]), ("CONDITIONAL_LLM_BYPASS", ["route_after_pricing"]),
+        ("PARTIAL_LLM_BYPASS", ["route_after_kyc"])]
+    assert f'<tr data-row="{linked[-1]}"' not in out["all"]["text"]  # past the first ten: the click lists it
+    for i in linked:
+        out = _render(one, [{"tab": "workflows"}, {"nest": "handoffs"}, {"finding": i}])
+        assert out["seen"] == [[f"row {i}", "all"]]
+    folded = next(i for i, f in enumerate(findings) if not f["counted"] and f["covered_by"] is not None)
+    out = _render(one, [{"tab": "workflows"}, {"nest": "handoffs"}, {"finding": folded}])
+    assert out["seen"] == [[f"row {folded}", "all"]]  # a row under "+N smaller findings" is unfolded
