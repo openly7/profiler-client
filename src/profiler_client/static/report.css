@@ -391,7 +391,32 @@
 .sheet .sv-card { border: 1px solid var(--rule); border-radius: 10px; padding: 18px; }
 .sheet .sv-big { font-size: 40px; font-weight: 800; letter-spacing: -.02em; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .sheet .sv-big small { font-size: 17px; font-weight: 600; color: var(--ink-2); letter-spacing: 0; }
-.sheet .sv-lead { font-size: 17px; margin: 6px 0 16px; max-width: 60ch; }
+.sheet .sv-top { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 14px 32px; }
+.sheet .sv-facts { display: flex; gap: 28px; margin: 0; }
+.sheet .sv-facts[hidden] { display: none; }
+.sheet .sv-facts dt { font-size: 14px; font-weight: 600; }
+.sheet .sv-facts dd { margin: 0; }
+.sheet .sv-facts dd b { display: block; font-size: 28px; font-weight: 800; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.sheet .sv-facts dd span { font-size: 13px; color: var(--ink-2); }
+/* the notes under the figures: one line each, opened by the reader, with the bar's colours */
+.sheet .sv-key { border-top: 1px solid var(--rule); }
+.sheet .sv-key[hidden], .sheet .sv-most[hidden] { display: none; }
+.sheet .sv-card > p + .sv-key { margin-top: 12px; }
+.sheet .sv-key summary { cursor: pointer; padding: 10px 0; font-size: 14px; font-weight: 600; }
+.sheet .sv-key summary i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin: 0 6px 0 8px; }
+.sheet .sv-key summary span { margin-left: 10px; font-weight: 400; color: var(--ink-2); }
+.sheet .sv-key .whole { background: linear-gradient(90deg, var(--shared) 33%, var(--estimate) 33% 66%, var(--rule) 66%); }  /* all of the bar */
+.sheet .sv-key .part { background: linear-gradient(90deg, var(--shared) 50%, var(--estimate) 50%); }  /* its saving */
+.sheet .sv-key .term { background: var(--carbon); }
+.sheet .sv-key .why { margin: 0 0 12px; }
+.sheet .says .sv-most { margin-top: 18px; font-size: 16px; }
+/* "What your report says": a short line that carries the figure, and under it what the figure rests on */
+.sheet .says .pitch { list-style: none; padding: 0; max-width: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 18px 32px; margin-top: 12px; }
+.sheet .says .pitch:has(li:nth-child(4)) { grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); }  /* four lines: two and two */
+.sheet .says .pitch li { margin: 0; }
+.sheet .says .pitch li > b { display: block; font-size: 21px; font-weight: 800; line-height: 1.25; letter-spacing: -.01em; text-wrap: balance; }
+.sheet .says .pitch li > span { display: block; margin-top: 4px; font-size: 15px; color: var(--ink-2); }
+.sheet .sv-lead { font-size: 17px; margin: 6px 0 16px; max-width: 80ch; }
 .sheet .sv-stack { display: flex; height: 20px; border-radius: 6px; overflow: hidden; background: var(--rule); }
 .sheet .sv-stack i { display: block; height: 100%; }
 .sheet .sv-stack .ready, .sheet .sv-legend .ready { background: var(--shared); }
