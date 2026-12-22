@@ -299,11 +299,21 @@ def test_a_workflow_opened_from_the_overview_hands_its_declarations_to_the_host(
     assert out["declared"] == [[["fetch_rates"], "wf"]]  # the steps, and which workflow they belong to
 
 
+def _screen_and_print(table: str) -> tuple[str, list[str]]:
+    """All findings as the screen shows it, and the rows it adds for print only."""
+    extra = r'<tr class="[^"]*print-row">.*?</tr>'
+    return re.sub(extra, "", table), re.findall(extra, table)
+
+
 def test_all_findings_shows_ten_then_a_show_all_button_and_is_absent_from_older_results():
     report = _report()
     report["summary"].update(risk_labels=LABELS, findings=[_finding(f"step_{i}", 1.0 + i) for i in range(12)])
-    table = _render(report)["all"]
+    table, extra = _screen_and_print(_render(report)["all"])
     assert table.count("<tr") == 11 and "Show all 12 findings" in table
+    assert len(extra) == 2 and "step_10" in extra[0] and "step_11" in extra[1]  # paper has the two it leaves out
+    assert not any("data-row" in r for r in extra)  # a link to a finding never goes to a row the screen hides
+    table, extra = _screen_and_print(_render(report, click={"all": "all"})["all"])
+    assert table.count("<tr") == 13 and not extra  # all on screen: none is drawn twice
     del report["summary"]["findings"]
     assert _render(report).get("all", "") == ""
 
@@ -321,13 +331,28 @@ def _covered() -> dict:
 
 
 def test_findings_a_counted_one_covers_fold_under_it_behind_one_line():
-    table = _render(_covered(), "declare")["all"]
+    table, extra = _screen_and_print(_render(_covered(), "declare")["all"])
+    assert ["cache_a" in extra[0], "cache_b" in extra[1], len(extra)] == [True, True, 2]  # on paper, unfolded
     rows = re.findall(r"<tr[^>]*>.*?</tr>", table)
     assert len(rows) == 4  # the parent, its fold line, and the two held rows nothing covers
     assert "route_bypass" in rows[0] and 'class="fold"' in rows[1] and "fetch_rates" in rows[2] and "no_gain" in rows[3]
     assert '+2 smaller findings on the same calls' in rows[1] and 'aria-expanded="false"' in rows[1]
     assert "cache_a" not in table and "cache_b" not in table
     assert 'data-declare="3"' in rows[2]  # an uncovered held row keeps its question
+
+
+def test_the_rows_for_print_are_hidden_on_screen_and_the_fold_line_on_paper():
+    css = (JS.parent / "report.css").read_text(encoding="utf-8")
+    assert "@media screen { .sheet .allfind tr.print-row { display: none; } }" in css
+    assert "@media print { .sheet .allfind tr.fold { display: none; } }" in css
+
+
+def test_a_folded_finding_past_the_first_ten_prints_after_its_parent():
+    report = _report()
+    report["summary"].update(risk_labels=LABELS, findings=[
+        *(_finding(f"step_{i}", 1.0 + i) for i in range(12)), _finding("under_last", 0.1, counted=False, held_out="overlap", covered_by=11)])
+    extra = _screen_and_print(_render(report)["all"])[1]
+    assert [next(n for n in ("step_10", "step_11", "under_last") if n in r) for r in extra] == ["step_10", "step_11", "under_last"]
 
 
 def test_the_fold_line_opens_the_covered_findings_under_their_parent():

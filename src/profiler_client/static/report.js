@@ -952,7 +952,8 @@ const riskLine = (n, labels) => {
 
 // "All findings": every finding, the ones the headline counts first; a held-out one says why it isn't counted.
 // A held finding a counted one covers (covered_by: same calls, saves at least as much) folds under that one,
-// behind a line that opens it; `open` holds the counted rows whose folded findings are shown
+// behind a line that opens it; `open` holds the counted rows whose folded findings are shown. Paper has nothing to
+// click, so the rows the screen leaves out are drawn too, for print only (no data-row: a link never goes to one)
 const ALL_SHOWN = 10;
 const HELD = {
   overlap: 'Not in the headline: a larger finding already counts these calls.',
@@ -979,24 +980,23 @@ function renderAll(q, data, showAll, declare, open = new Set()) {
   const under = new Map();
   rows.forEach(r => { const p = parentOf(r); if (p !== null) under.set(p, [...(under.get(p) || []), r]); });
   const top = [...rows.filter(r => r.counted), ...rows.filter(r => !r.counted && parentOf(r) === null)];
-  const shown = showAll ? top : top.slice(0, ALL_SHOWN);
   // held out until its step is declared read-only: the question, and the host's button or how to answer it
   const why = r => r.counted ? '' : parentOf(r) !== null ? esc(HELD.overlap) : r.held_out !== 'declaration' ? esc(heldWhy(r))
     : `<b>Does this step only read?</b> ${declare ? `<button type="button" class="btn-map" data-declare="${rows.indexOf(r)}">Declare it read-only</button>`
       : 'Not in the headline until you say so: declare it read-only (Tell us about the agent), then analyze again.'}`;
-  const tr = (r, sub) =>
-    `<tr data-row="${rows.indexOf(r)}"${r.counted ? '' : ` class="held${sub ? ' sub' : ''}"`}><td><b>${esc(title(r))}</b><span class="note">${(r.nodes || [r.title]).map(stepName).join(' → ')}</span>` +
+  const tr = (r, sub, onScreen) =>
+    `<tr${onScreen ? ` data-row="${rows.indexOf(r)}"` : ''}${r.counted && onScreen ? '' : ` class="${[!r.counted && 'held', sub && 'sub', !onScreen && 'print-row'].filter(Boolean).join(' ')}"`}><td><b>${esc(title(r))}</b><span class="note">${(r.nodes || [r.title]).map(stepName).join(' → ')}</span>` +
     `${checkDetail(checkOf.get(rows.indexOf(r)))}${why(r) ? `<span class="note readq">${why(r)}</span>` : ''}</td><td data-label="Evidence">${esc(evidenceOf(r))}</td>` +
     `<td data-label="Risk">${esc(labels[r.risk] || r.risk)}</td><td class="num" data-label="In this dataset">${r.saving ? money(r.saving) : '—'}</td></tr>`;
-  const fold = r => {
+  const fold = (r, onScreen) => {
     const i = rows.indexOf(r), kids = under.get(i);
     if (!kids) return '';
     const isOpen = open.has(i);
-    return `<tr class="fold"><td colspan="4"><button type="button" class="link" data-covered="${i}" aria-expanded="${isOpen}">` +
-      `${isOpen ? `Hide the ${count(kids.length)} smaller ${kids.length === 1 ? 'finding' : 'findings'}` : `+${count(kids.length)} smaller ${kids.length === 1 ? 'finding' : 'findings'} on the same calls`}</button></td></tr>` +
-      (isOpen ? kids.map(k => tr(k, true)).join('') : '');
+    return (onScreen ? `<tr class="fold"><td colspan="4"><button type="button" class="link" data-covered="${i}" aria-expanded="${isOpen}">` +
+      `${isOpen ? `Hide the ${count(kids.length)} smaller ${kids.length === 1 ? 'finding' : 'findings'}` : `+${count(kids.length)} smaller ${kids.length === 1 ? 'finding' : 'findings'} on the same calls`}</button></td></tr>` : '') +
+      kids.map(k => tr(k, true, onScreen && isOpen)).join('');
   };
-  q('all').querySelector('tbody').innerHTML = shown.map(r => tr(r) + fold(r)).join('') +
+  q('all').querySelector('tbody').innerHTML = top.map((r, i) => [r, showAll || i < ALL_SHOWN]).map(([r, onScreen]) => tr(r, false, onScreen) + fold(r, onScreen)).join('') +
     (top.length > ALL_SHOWN
       ? `<tr class="more"><td colspan="4"><button type="button" class="btn-map" data-all="${showAll ? 'fewer' : 'all'}">${showAll ? `Show the first ${ALL_SHOWN}` : `Show all ${count(top.length)} findings`}</button></td></tr>` : '');
 }
