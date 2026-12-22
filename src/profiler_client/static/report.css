@@ -443,7 +443,6 @@
 .sheet .pill.ready { background: var(--o7-shared-bg); color: var(--shared); }
 .sheet .pill.review { background: var(--estimate-bg); color: var(--estimate); }
 .sheet .pill.invest { background: var(--bad-bg); color: var(--bad); }
-.sheet .sv-also { margin-top: 10px; border: 1px dashed var(--rule); border-radius: 10px; padding: 12px 16px; font-size: 14px; }
 .sheet .sv-more { margin-top: 22px; }
 .sheet .sv-more summary { cursor: pointer; font-weight: 700; }
 

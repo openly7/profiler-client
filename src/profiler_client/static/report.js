@@ -977,6 +977,35 @@ function renderRisks(q, totals, labels = {}, { found = [], runs = 0, recorded } 
   }).join('');
 }
 
+// the dataset's three tiles, for the person who plans the work: what each group is, what it's worth and the next step.
+// Findings are the ones the headline counts; each workflow's All findings lists the rest
+const PLAN_TILES = [
+  ['low', 'Ready to start', 'Low risk in the runs analyzed.', 'An engineer replays these against past calls, then you switch.'],
+  ['medium', 'Review first', 'A saving to approve: someone who knows the agent should agree first.', 'Its owner checks the reasons on each finding against the code.'],
+  ['high', 'Investigate first', 'Some results change for the same input, so no saving is counted yet.', 'The owner of these steps finds out why results change:'],
+];
+const PLAN_STEPS = 3;
+function renderPlan(q, totals, { found = [], runs = 0, recorded } = {}) {
+  q('risks').hidden = !totals;
+  if (!totals) return;
+  const steps = new Map();
+  for (const { wf, f } of found.filter(x => x.f.risk === 'high')) {
+    const step = (f.nodes || [])[0] ?? f.title, key = `${wf}\u0000${step}`, s = steps.get(key) || { wf, step, n: 0, own: false };
+    steps.set(key, { ...s, n: s.n + 1, own: s.own || f.type === 'REVIEW_HIDDEN_STATE' });
+  }
+  // the step whose own result changes first, then the one with the most findings
+  const names = [...steps.values()].sort((a, b) => b.own - a.own || b.n - a.n).map(s => `${stepName(s.step)} in ${stepName(s.wf)}`);
+  const more = names.length - PLAN_STEPS;
+  q('risks').innerHTML = PLAN_TILES.map(([risk, name, what, next]) => {
+    const t = totals[risk] || { count: 0, saving: 0 }, head = `<li class="tile" data-risk="${risk}"><h3>${name}</h3>`;
+    if (!t.count) return `${head}<p class="empty">${esc(risk === 'low' ? 'Nothing yet. More runs can move a finding here.' : EMPTY_TILE[risk](runs, recorded))}</p></li>`;
+    const figure = risk === 'high' ? '' : `<p class="fig">${t.saving ? `${money(t.saving)}${kind('candidate')} <span class="k">${plural(t.counted ?? t.count, 'finding')}</span>` : 'No saving counted'}</p>`;
+    const list = risk === 'high' && names.length ? `<ul class="inv">${names.slice(0, PLAN_STEPS).map(n => `<li>${n}</li>`).join('')}</ul>` +
+      (more > 0 ? `<p class="k">And ${plural(more, 'more step')}, in each workflow’s All findings.</p>` : '') : '';
+    return `${head}${figure}<p>${what}</p><p><b>Next step:</b> ${next}</p>${list}</li>`;
+  }).join('');
+}
+
 // the risk label, then the reasons the evidence line doesn't already give (those quote the call count)
 const riskLine = (n, labels) => {
   const why = (n.risk_reasons || []).filter(r => !new RegExp(`\\b${n.observations}\\b`).test(r));
@@ -2257,7 +2286,7 @@ function renderLive(q, data, { visible = () => true } = {}) {
 }
 
 // The savings overview: what the dataset could save, what to do first, and where. Every figure is a finding the
-// server's analysis counts in its headline (each call counted once); "Also found" findings are shown but never added.
+// server's analysis counts in its headline (each call counted once).
 const OVERVIEW = HEAD + FLOW_TABS + `
   <div id="view-savings" role="tabpanel" aria-labelledby="tab-savings" data-r="viewSavings">
   <div class="sv-hero">
@@ -2284,13 +2313,10 @@ const OVERVIEW = HEAD + FLOW_TABS + `
   <section data-r="svActionsSec">
     <h3>Do these first</h3>
     <ol class="sv-actions" data-r="svActions"></ol>
-    <p class="why" data-r="svActionsNote"></p>
-    <div data-r="svAlso"></div>
   </section>
   <details class="sv-more" open>
-    <summary>Details for engineers</summary>
+    <summary>Plan the work</summary>
     <ul class="risks" data-r="risks" hidden aria-label="Findings by risk"></ul>
-    <p class="totals" data-r="totals"></p>
   </details>
   </div>
   <div id="view-flow" role="tabpanel" aria-labelledby="tab-flow" data-r="viewFlow" hidden>` + FLOW_VIEW + `
@@ -2340,14 +2366,14 @@ function actionWhy(a) {
   return [all, ...reasons.filter(r => !/\d/.test(r)).slice(0, 1)].join('; ');
 }
 const andList = xs => xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`;
-const TOP_ACTIONS = 3, ALSO_SHOWN = 2;
+const TOP_ACTIONS = 3;
 
 // The overview's figures from the result: totals and risk tiers from `overview`, actions from each workflow's
 // counted findings. One step's LLM calls, split by what came before them (llm_call ← X), are one action.
 function savingsModel(data) {
   const o = data.overview || {}, t = o.totals || {}, rt = o.risk_totals;
   const runs = (o.workflows || []).reduce((n, r) => n + (r.runs || 0), 0);
-  const groups = new Map(), also = [], waiting = new Map();
+  const groups = new Map(), waiting = new Map();
   for (const [wf, rep] of Object.entries(data.reports || {})) {
     const fs = rep?.summary?.findings || [];
     const countedSteps = new Set(fs.filter(f => f.counted).flatMap(f => f.nodes || []));
@@ -2363,8 +2389,7 @@ function savingsModel(data) {
         waiting.get(key).saving += f.saving;
         continue;
       }
-      // not counted because other findings already count its calls: shown, never added
-      if (!f.counted) { if (f.covered_by != null || f.held_out === 'overlap') also.push({ wf, f }); continue; }
+      if (!f.counted) continue;  // other findings already count its calls: each workflow's All findings lists it
       const at = LLM_AT.exec(f.title || '');
       const key = [wf, f.type, f.risk, at ? '@llm' : f.title].join('\u0000');
       if (!groups.has(key)) groups.set(key, { wf, type: f.type, risk: f.risk, action: f.action, title: at ? null : f.title,
@@ -2380,9 +2405,8 @@ function savingsModel(data) {
   // ready (low risk) first, then review first, each by saving: "do these first" starts with what's safe to do
   const rank = r => ({ low: 0, medium: 1, high: 2 }[r] ?? 1);
   const actions = [...groups.values()].sort((a, b) => rank(a.risk) - rank(b.risk) || b.saving - a.saving || a.wf.localeCompare(b.wf));
-  also.sort((a, b) => b.f.saving - a.f.saving);
   return { spend: t.spend || 0, saved: t.replaceable || 0, runs, workflows: (o.workflows || []).length,
-           savingRuns: (o.workflows || []).filter(w => w.replaceable > 0).reduce((n, w) => n + (w.runs || 0), 0), actions, also,
+           savingRuns: (o.workflows || []).filter(w => w.replaceable > 0).reduce((n, w) => n + (w.runs || 0), 0), actions,
            waiting: [...waiting.values()].sort((a, b) => b.saving - a.saving),
            checked: Object.values(data.reports || {}).some(r => checkEntries(r)),
            tiers: rt ? { ready: rt.low?.saving || 0, review: rt.medium?.saving || 0,
@@ -2459,11 +2483,6 @@ function renderActions(q, m, n) {
   }).join('');
   const sum = top.reduce((s, a) => s + a.saving, 0);
   const allReady = m.tiers && top.length && top.every(a => a.risk === 'low') && Math.abs(sum - m.tiers.ready) < 1e-6;
-  q('svActionsNote').textContent = top.length ? `Savings never overlap: each call is counted once, under one action. ` +
-    `${top.length === 1 ? 'This action is' : `These ${top.length} actions are`} ${money(sum)} of the ${money(m.saved)}${allReady ? ', all of the ready saving' : ''}.` : '';
-  q('svAlso').innerHTML = m.also.slice(0, ALSO_SHOWN).map(({ wf, f }) =>
-    `<p class="sv-also"><b>Also found, adds nothing to the total:</b> ${esc(TITLE[f.type] || plainName(f.action || ''))} in ${stepName(wf)} (<code>${stepName(f.title)}</code>). ` +
-    `${money(f.saving)} on its own, but its calls are already counted above.</p>`).join('');
   return { monthly, allReady };
 }
 
@@ -2645,9 +2664,7 @@ function renderOverview(root, data, { name = '', meta = [], showEvent = null, de
     }
     const runs = (o.workflows || []).reduce((n, r) => n + (r.runs || 0), 0);
     const found = Object.entries(data.reports || {}).flatMap(([wf, r]) => (r?.summary?.findings || []).map(f => ({ wf, f })));
-    renderRisks(q, o.risk_totals, o.risk_labels,
-      { found, runs, recorded: { unrecorded: reports.filter(inputsUnrecorded).length, workflows: reports.length } });
-    q('totals').innerHTML = `${money(o.totals?.spend)}${o.totals?.spend ? kind(spendKind(reports)) : ''} <span class="k">across</span> ${plural(runs, 'run')} <span class="k">in</span> ${plural((o.workflows || []).length, 'workflow')}.`;
+    renderPlan(q, o.risk_totals, { found, runs, recorded: { unrecorded: reports.filter(inputsUnrecorded).length, workflows: reports.length } });
     renderSays(q, data);
     q('wfPick').innerHTML = names.map(n => `<option value="${esc(n)}">${esc(plainName(n))}</option>`).join('');
     q('wfPickWrap').hidden = names.length < 2;
