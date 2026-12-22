@@ -507,8 +507,10 @@ def test_without_the_key_every_page_is_as_today_but_the_skip_the_llm_sentence(na
                     text, n = CAP_STEADY.subn(lambda m: CAP_TABLE_WAS.format(m[1]).lstrip("\n "), got["text"])
                     assert n == 1, page
                     got = {**got, "text": text}
-            if slot == "all":  # each finding's row now carries its number, for a handoff's link to it
-                got = {**got, "text": re.sub(r'<tr data-row="\d+"', "<tr", got["text"])}
+            if slot == "all":  # each finding's row now carries its number, for a handoff's link to it; the rows the
+                # screen leaves out are drawn too, for print only: on screen the table is as it was
+                on_screen = re.sub(r'<tr class="[^"]*print-row">.*?</tr>', "", got["text"], flags=re.DOTALL)
+                got = {**got, "text": re.sub(r'<tr data-row="\d+"', "<tr", on_screen)}
             if slot == "legend":  # new on every page since: what a run, a call and a cost are, exactly this
                 assert got == {"text": LEGEND, "hidden": False}, page
                 continue
