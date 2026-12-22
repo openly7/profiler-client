@@ -22,14 +22,24 @@ DATA = Path(__file__).parent / "data"
 
 # a page with no browser: every [data-r] slot, wherever it is drawn, keeps what the report writes into it.
 # ACTIONS run in order: a top tab clicked or a key pressed on it, a nested tab clicked, a "Show on the map"
-# button, a volume typed, show(workflow)
+# button, a volume typed, show(workflow), "See the evidence" or "Show the calls" on a decision, a marked map step.
+# The table rows and map steps a slot draws can be found by their data-node; `seen` lists each row or slot scrolled to
+# and whether its nested tab was open at that moment (a browser can't scroll to a hidden one)
 HARNESS = """
 const el = () => { const kids = new Map(); return { innerHTML: '', textContent: '', hidden: false, dataset: {}, style: {},
-  value: '', tabIndex: 0, classList: { toggle() {}, add() {}, remove() {} }, on: {}, attrs: {},
-  addEventListener(t, f) { this.on[t] = f; }, setAttribute(k, v) { this.attrs[k] = String(v); }, kids,
+  value: '', tabIndex: 0, classList: { toggle() {}, add() {}, remove() {}, contains: () => false }, on: {}, attrs: {},
+  addEventListener(t, f) { const had = this.on[t]; this.on[t] = had ? e => { had(e); f(e); } : f; },
+  setAttribute(k, v) { this.attrs[k] = String(v); }, kids,
   querySelector(sel) { if (/data-r=/.test(sel)) return root.querySelector(sel);
     if (!kids.has(sel)) kids.set(sel, el()); return kids.get(sel); },
-  querySelectorAll: () => [], focus() {}, scrollIntoView() {}, childNodes: [], append() {} }; };
+  querySelectorAll(sel) { const kind = (sel.match(/^(g|tr)\\[data-node\\]$/) || [])[1]; if (!kind) return [];
+    const html = text(this); if (this.drawn !== html) { this.drawn = html; this.nodes = nodesIn(html); }
+    return this.nodes.filter(n => n.kind === kind); },
+  focus() {}, scrollIntoView() { seen.push([this.dataset.node || [...slots].find(([, e]) => e === this)?.[0], openTab()]); },
+  childNodes: [], append() {}, insertAdjacentHTML() {} }; };
+const seen = [], openTab = () => ['first', 'map', 'handoffs', 'all', 'money', 'capacity'].find(k => slots.has(`nest-${k}`) && !slots.get(`nest-${k}`).hidden);
+const nodesIn = html => [...html.matchAll(/<(g|tr)\\b([^>]*\\bdata-node="[^>]*)>/g)].map(([, kind, attrs]) => { const n = el(); n.kind = kind;
+  for (const [, k, v] of attrs.matchAll(/data-(\\w+)="([^"]*)"/g)) n.dataset[k] = v; return n; });
 const text = e => [e.innerHTML || e.textContent, ...[...e.kids.values()].map(text)].join('');
 const slots = new Map(), root = el(), tools = el();
 root.querySelector = sel => { const k = (sel.match(/data-r="?([^"\\]]+)/) || [])[1];
@@ -51,12 +61,15 @@ let input = ''; process.stdin.on('data', d => { input += d; }).on('end', () => {
     if (a.nest) slots.get('wfTabs').on.click({ target: { closest: () => ({ dataset: { nest: a.nest } }) } });
     if (a.first != null) slots.get('first').on.click({ target: { closest: () => ({ dataset: { first: String(a.first) } }) } });
     if (a.runs != null) { const s = slots.get('svRuns'); s.value = String(a.runs); s.on.input(); }
+    if (a.act) { slots.get('amPanel').dataset.an = a.on;
+      slots.get('map').on.click({ target: { closest: sel => sel === 'button[data-act]' ? { dataset: { act: a.act } } : null } }); }
+    if (a.step) slots.get('map').querySelectorAll('g[data-node]').find(g => g.dataset.node === a.step).on.click({});
     if (a.show) page.show(a.show);
     if (a.go) page.go(...a.go);
   }
   const out = Object.fromEntries([...slots].map(([k, e]) => [k, { text: text(e), hidden: e.hidden }]));
   if (slots.has('tabs')) out.tabs = Object.fromEntries(['savings', 'flow', 'live', 'workflows', 'calc'].map(v => [v, tab(v).attrs['aria-selected']]));
-  out.navs = navs; out.hostNav = rootClass['host-nav'];
+  out.seen = seen; out.navs = navs; out.hostNav = rootClass['host-nav'];
   if (slots.has('wfTabs')) out.nested = Object.fromEntries(['first', 'map', 'handoffs', 'all', 'money', 'capacity']
     .map(v => [v, { selected: nest(v).attrs['aria-selected'], hidden: nest(v).hidden }]));
   process.stdout.write(JSON.stringify(out), () => process.exit(0));  // a live demo timer may still be queued
@@ -273,3 +286,40 @@ def test_a_report_without_an_overview_has_no_parts_and_no_host_menu(one):
 def test_without_a_host_menu_the_tabs_stay(one):
     out = _render(one)
     assert out["navs"] == [] and out["hostNav"] is False and "viewTitle" not in out
+
+
+def test_see_the_evidence_opens_the_table_before_it_goes_to_the_row(one):
+    out = _render(one, [{"tab": "workflows"}, {"nest": "map"}, {"act": "evidence", "on": "route_after_kyc"}], {"nav": True})
+    assert out["seen"] == [["route_after_kyc", "money"]]
+    assert out["nested"]["money"]["selected"] == "true"
+    parts = next(p for p in out["navs"][-1] if p["id"] == "workflows")["parts"]
+    assert [p["id"] for p in parts if p["selected"]] == ["money"]  # a host's own menu follows
+
+
+def test_see_the_evidence_lists_a_step_the_table_folds_away(one):
+    data = copy.deepcopy(one)
+    report = data["reports"]["loan-application"]
+    for agent in report["mine"]["by_agent"].values():
+        for step in agent["actions"]:
+            if step["node"] == "route_after_kyc":
+                step["total_cost"] = step["decision_cost"] = 0
+    report["summary"]["opportunities"] = [o for o in report["summary"]["opportunities"] if "route_after_kyc" not in o["nodes"]]
+    folded = _render(data, [{"tab": "workflows"}])
+    assert 'data-node="route_after_kyc"' not in folded["steps"]["text"]
+    out = _render(data, [{"tab": "workflows"}, {"nest": "map"}, {"act": "evidence", "on": "route_after_kyc"}])
+    assert out["seen"] == [["route_after_kyc", "money"]]
+
+
+def test_a_marked_map_step_opens_the_table_too(one):
+    data = copy.deepcopy(one)
+    del data["reports"]["loan-application"]["graph"]["agent_graph"]["layout"]  # the step map, as with one agent
+    out = _render(data, [{"tab": "workflows"}, {"nest": "map"}, {"step": "route_after_kyc"}])
+    assert out["seen"] == [["route_after_kyc", "money"]]
+
+
+def test_show_the_calls_lists_them_for_every_decision_and_stays_on_the_map(one):
+    decisions = one["reports"]["loan-application"]["graph"]["agent_graph"]["decisions"]
+    for d in decisions:
+        out = _render(one, [{"tab": "workflows"}, {"nest": "map"}, {"act": "calls", "on": d["id"]}], {"showEvent": "/r.json"})
+        assert out["seen"] == [["events", "map"]], d["id"]
+        assert "profiler-client show-event" in out["events"]["text"] and not out["events"]["hidden"]
