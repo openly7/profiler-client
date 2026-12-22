@@ -38,7 +38,10 @@ globalThis.window = {};
 globalThis.CSS = { escape: x => x };
 require(process.argv[1]);
 let input = ''; process.stdin.on('data', d => { input += d; }).on('end', () => {
-  const page = window.ProfilerReport.render(root, JSON.parse(input), JSON.parse(process.env.OPTS || '{}'));
+  const opts = JSON.parse(process.env.OPTS || '{}'), navs = [], rootClass = {};
+  root.classList.toggle = (c, on) => { rootClass[c] = on; };
+  if (opts.nav) opts.onNav = parts => navs.push(parts);
+  const page = window.ProfilerReport.render(root, JSON.parse(input), opts);
   const tab = v => slots.get('tabs').querySelector(`[data-view="${v}"]`);
   const nest = v => slots.get('wfTabs').querySelector(`[data-nest="${v}"]`);
   for (const a of JSON.parse(process.env.ACTIONS || '[]')) {
@@ -49,9 +52,11 @@ let input = ''; process.stdin.on('data', d => { input += d; }).on('end', () => {
     if (a.first != null) slots.get('first').on.click({ target: { closest: () => ({ dataset: { first: String(a.first) } }) } });
     if (a.runs != null) { const s = slots.get('svRuns'); s.value = String(a.runs); s.on.input(); }
     if (a.show) page.show(a.show);
+    if (a.go) page.go(...a.go);
   }
   const out = Object.fromEntries([...slots].map(([k, e]) => [k, { text: text(e), hidden: e.hidden }]));
   if (slots.has('tabs')) out.tabs = Object.fromEntries(['savings', 'flow', 'live', 'workflows', 'calc'].map(v => [v, tab(v).attrs['aria-selected']]));
+  out.navs = navs; out.hostNav = rootClass['host-nav'];
   if (slots.has('wfTabs')) out.nested = Object.fromEntries(['first', 'map', 'handoffs', 'all', 'money', 'capacity']
     .map(v => [v, { selected: nest(v).attrs['aria-selected'], hidden: nest(v).hidden }]));
   process.stdout.write(JSON.stringify(out), () => process.exit(0));  // a live demo timer may still be queued
@@ -215,3 +220,56 @@ def test_a_report_without_an_overview_is_drawn_as_before(one):
     report = one["reports"][next(iter(one["reports"]))]
     out = _render(report)
     assert "wfTabs" not in out and "viewWorkflows" not in out and out["says"]["text"] and out["steps"]["text"]
+
+
+def _open(parts: list[dict]) -> list[str]:
+    """What the host's menu marks as open: the view, and the open part of the Workflows view."""
+    return [p["id"] for p in parts if p["selected"]] + [x["id"] for p in parts for x in p.get("parts", []) if x["selected"]]
+
+
+def test_a_host_with_its_own_menu_gets_the_parts_and_the_report_names_the_open_one(one):
+    out = _render(one, opts={"nav": True})
+    first = out["navs"][-1]
+    assert out["hostNav"] is True
+    assert [p["label"] for p in first] == ["Savings report", "Agent flow", "Live demo", "Workflows", "Monthly calculator"]
+    assert [x["label"] for x in first[3]["parts"]] == ["Do these first", "How your workflow runs", "Handoffs", "All findings",
+                                                       "Where the money went"]  # no profile, so no Capacity
+    assert _open(first) == ["savings"]
+    assert out["viewTitle"] == {"text": "Savings report", "hidden": False}
+
+
+@pytest.mark.parametrize(("go", "opened"), [(["calc"], ["calc"]), (["workflows"], ["workflows", "first"]),
+                                            (["workflows", "money"], ["workflows", "money"]),
+                                            (["workflows", "capacity"], ["workflows", "first"]),  # not there without a profile
+                                            (["nope"], ["savings"])])
+def test_the_hosts_menu_opens_a_part_and_is_told_what_is_open(one, go, opened):
+    out = _render(one, [{"go": go}], {"nav": True})
+    assert _open(out["navs"][-1]) == opened
+    assert _shown(out) == [opened[0]]
+    if len(opened) == 2:
+        assert not out[f"nest-{opened[1]}"]["hidden"]
+
+
+def test_the_hosts_menu_lists_capacity_with_a_profile_before_the_workflow_is_drawn(one):
+    data = copy.deepcopy(one)
+    _capacity(next(iter(data["reports"].values())))
+    out = _render(data, [{"go": ["workflows", "capacity"]}], {"nav": True})
+    assert "capacity" in [x["id"] for x in out["navs"][0][3]["parts"]]
+    assert _open(out["navs"][-1]) == ["workflows", "capacity"]
+
+
+def test_a_move_made_inside_the_report_reaches_the_hosts_menu(one, many):
+    out = _render(one, [{"go": ["workflows"]}, {"first": 0}], {"nav": True})
+    assert _open(out["navs"][-1]) == ["workflows", "map"]
+    wf = list(many["reports"])[1]
+    assert _open(_render(many, [{"show": wf}], {"nav": True})["navs"][-1]) == ["workflows", "first"]
+
+
+def test_a_report_without_an_overview_has_no_parts_and_no_host_menu(one):
+    out = _render(next(iter(one["reports"].values())), opts={"nav": True})
+    assert out["navs"] == [[]] and out["hostNav"] is False
+
+
+def test_without_a_host_menu_the_tabs_stay(one):
+    out = _render(one)
+    assert out["navs"] == [] and out["hostNav"] is False and "viewTitle" not in out

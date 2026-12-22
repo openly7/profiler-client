@@ -371,6 +371,12 @@
     .sheet .tbl td.barcell, .sheet .tbl th.barh, .sheet .keys { display: none; }  /* the bars, and their key: no room, and the share is printed under the cost */
   }
 }
+/* a host with its own menu (onNav) lists the tabs there: the report shows the open part's name instead */
+.sheet.host-nav .sv-tabs, .sheet.host-nav .wf-tabs { display: none; }
+.sheet.host-nav .wf-body { display: block; }
+.sheet .view-title { font-size: 22px; margin: 22px 0 0; }
+.sheet .view-title[hidden] { display: none; }
+@media print { .sheet .view-title { display: none; } }
 .sheet .nest section:not([hidden]) ~ .nothing { display: none; }
 .sheet .nest .intro { max-width: 75ch; margin: 8px 0 14px; padding: 14px 18px; background: var(--paper); border-radius: 8px; }
 .sheet .nest .intro p { margin: 0; }
