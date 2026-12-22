@@ -345,8 +345,6 @@
 /* the money key and "How to read the numbers": short lists */
 .sheet .mkey ul, .sheet .why.legend ul { margin: 4px 0 0; padding-left: 20px; }
 .sheet .mkey li + li, .sheet .why.legend li + li { margin-top: 3px; }
-.sheet .says h4 { margin: 12px 0 0; }
-.sheet .says h4 + ul { margin-top: 4px; }
 /* the Monthly calculator tab */
 .sheet #view-calc .sv-proj { max-width: 420px; margin-top: 18px; }
 /* the Workflows tab: a picker, then the workflow's report in nested tabs */
@@ -443,6 +441,7 @@
 .sheet .pill.ready { background: var(--o7-shared-bg); color: var(--shared); }
 .sheet .pill.review { background: var(--estimate-bg); color: var(--estimate); }
 .sheet .pill.invest { background: var(--bad-bg); color: var(--bad); }
+@media print { .sheet .pitch .link { display: none; } }  /* nothing to click on paper */
 .sheet .sv-more { margin-top: 22px; }
 .sheet .sv-more summary { cursor: pointer; font-weight: 700; }
 

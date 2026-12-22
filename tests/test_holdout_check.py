@@ -476,8 +476,14 @@ GROUPED_WHY = {
 
 
 # the tabbed layout's own slots, which no page had before, and the two it removed
-NEW_LAYOUT = {"svSays", "svSaysSec", "wfPick", "wfPickWrap", "wfOne", "wfNote", "wfReport", "wfTabs", "viewWorkflows", "viewCalc", "capCover"}
+NEW_LAYOUT = {"svSays", "svSaysSec", "wfPick", "wfPickWrap", "wfOne", "wfNote", "wfReport", "wfTabs", "viewWorkflows", "viewCalc", "capCover",
+              "svFacts", "svPitch", "svMissing", "svKeyFold"}
 REMOVED = {"workflows", "back"}
+# the savings tab's rewording: slots it dropped, and slots that say it in other words but with the same money figures
+SAVINGS_REMOVED = {"svActionsNote", "svAlso", "totals"}
+SAVINGS_REWORDED = {"svLegend", "risks"}
+LEAD = "went to calls a rule, a script or a cache could replace"
+FIGURES = re.compile(r"\$[\d,]+(?:\.\d+)?")
 # the size at each assumed value of a call: a table, now one sentence where the size never moves
 CAP_STEADY = re.compile(r"<p><b>(\d+ calls?) holds whether a call is worth 1\.5× or 5× what it costs you\.</b> Only if a call is worth no "
                         r"more than its cost is there no reason to pay for capacity\.</p>\n    ")
@@ -497,7 +503,7 @@ def test_without_the_key_every_page_is_as_today_but_the_skip_the_llm_sentence(na
     for page, slots in now.items():
         # the tabbed layout (issue #39): a workflow is drawn in the overview's Workflows tab, so its page also holds
         # the overview's slots (checked under page "") and the tab's own; the workflow table and the back button are gone
-        assert today[page].keys() - REMOVED <= slots.keys()
+        assert today[page].keys() - REMOVED - (set() if page else SAVINGS_REMOVED) <= slots.keys()
         for slot, got in slots.items():
             if slot in NEW_LAYOUT or slot.startswith("nest-") or (page and slot in now[""] and slot not in today[page]):
                 continue
@@ -512,7 +518,18 @@ def test_without_the_key_every_page_is_as_today_but_the_skip_the_llm_sentence(na
                 on_screen = re.sub(r'<tr class="[^"]*print-row">.*?</tr>', "", got["text"], flags=re.DOTALL)
                 got = {**got, "text": re.sub(r'<tr data-row="\d+"', "<tr", on_screen)}
             if slot == "legend":  # new on every page since: what a run, a call and a cost are, exactly this
-                assert got == {"text": LEGEND, "hidden": False}, page
+                # (on the savings tab its heading is the line that opens it)
+                assert got == {"text": LEGEND if page else LEGEND[LEGEND.index("<ul>"):], "hidden": False}, page
+                continue
+            if not page and slot in SAVINGS_REWORDED:
+                was = today[page][slot]
+                assert got["hidden"] == was["hidden"]
+                assert FIGURES.findall(got["text"]) == [f for f in FIGURES.findall(was["text"]) if f != "$0"], slot
+                continue
+            if not page and slot == "svLead":  # the share moved beside the headline
+                was = today[page][slot]
+                assert LEAD in got["text"] and LEAD in was["text"] and got["hidden"] == was["hidden"]
+                assert re.search(r"<b>(\S+%)</b>", was["text"])[1] in slots["svFacts"]["text"]
                 continue
             if slot == "moneyKey":  # now a list: each kind, then the Skip the LLM sentence, as their own items
                 assert got["text"].count(f"<li>{SKIP_NOTE}</li>") == 1

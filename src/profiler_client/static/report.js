@@ -564,20 +564,7 @@ const chosen = s => s.decision_cost > 0 ? `<span class="note chosen">Choosing it
 
 // each step's answer: did the same input always get the same result?
 const ANSWER = { DETERMINISTIC: 'Deterministic', NON_DETERMINISTIC: 'Non-deterministic', INSUFFICIENT_EVIDENCE: 'Not enough evidence' };
-// "What your report says": one <li> a line. The line that points at the steps table's Try rows starts with TRY_LINE, so
-// a page without that table (the dataset's savings tab) can leave it out
-const TRY_LINE = '\u0000try\u0000';
-const saysHtml = (lines, withTry = true) => lines.filter(l => l && (withTry || !l.startsWith(TRY_LINE)))
-  .map(l => `<li>${l.startsWith(TRY_LINE) ? l.slice(TRY_LINE.length) : l}</li>`).join('');
-// a workflow's lines without drawing its report: renderSteps writes into slots no page shows
-function saysOf(data) {
-  const slots = new Map(), slot = () => ({ innerHTML: '', textContent: '', hidden: false, querySelector: () => slot() });
-  let says = [];
-  renderSteps(k => { if (!slots.has(k)) slots.set(k, slot()); return slots.get(k); }, data, false, l => { says = l; }, 'overview');
-  return saysHtml(says, false);
-}
-
-function renderSteps(q, data, showAllSteps, onSays = null, at = 'page') {
+function renderSteps(q, data, showAllSteps, at = 'page') {
   const t = data.summary?.totals || {}, opps = data.summary?.opportunities || [], replaceable = data.summary?.replaceable;
   const steps = Object.entries(data.mine?.by_agent || {}).flatMap(([agent, a]) => (a.actions || []).map(x => ({ ...x, agent, finds: [] })));
   for (const o of opps) {
@@ -644,14 +631,13 @@ function renderSteps(q, data, showAllSteps, onSays = null, at = 'page') {
       ? `<b>${money(repeated)}</b> (${share(repeated, cost)}) went on repeated calls: the same input and the same result as an earlier call. Reusing those results instead of calling again would avoid that spend.`
       : 'The report found no repeated calls.',
     data.mode === 'diagnose' ? ''
-      : TRY_LINE + (toTry ? `There ${toTry === 1 ? 'is 1 change' : `are ${count(toTry)} changes`} to try, on the rows marked <strong>Try:</strong> in the table below.`
-      : 'There are no changes to try yet.'),
+      : toTry ? `There ${toTry === 1 ? 'is 1 change' : `are ${count(toTry)} changes`} to try, on the rows marked <strong>Try:</strong> in the table below.`
+      : 'There are no changes to try yet.',
     needRuns ? `For ${plural(needRuns, 'step')}, the report can’t tell yet whether calls repeat: it needs more runs of this workflow.` : '',
     unrecorded ? `For ${plural(unrecorded, 'step')}, the trace doesn’t record all of what the step saw, so the report can’t compare its calls.` : '',
     gaps ? `Your data is missing ${plural(gaps, 'kind')} of information, so the report may have missed some findings: ${SEE_GAPS[at]}.` : '',
   ];
-  q('says').innerHTML = saysHtml(says);
-  if (onSays) onSays(says);
+  q('says').innerHTML = says.filter(Boolean).map(l => `<li>${l}</li>`).join('');
 
   const row = s => {
     const acts = tries(s);
@@ -2449,7 +2435,7 @@ function renderSavingsHead(q, m, spent) {
     q('svStack').innerHTML = `<i class="ready" style="width:${pct(ready)}"></i><i class="review" style="width:${pct(review)}"></i>`;
     q('svStack').setAttribute('aria-label', `Spend: ${money(ready)} ready to save, ${money(review)} to review first, ${money(m.spend - m.saved)} needed`);
     // each amount with its share of the spend and the findings behind it; a tier with nothing in it isn't listed
-    const tier = (cls, v, n, words) => v ? `<span><i class="${cls}"></i><b>${money(v)}</b>${kind('candidate')} ${words} · ${share(v, m.spend)} · ${plural(n, 'finding')}</span>` : '';
+    const tier = (cls, v, n, words) => v ? `<span><i class="${cls}"></i><b>${money(v)}</b>${kind('candidate')} ${words} · ${share(v, m.spend)}${n ? ` · ${plural(n, 'finding')}` : ''}</span>` : '';
     q('svLegend').innerHTML = tier('ready', ready, m.tiers.readyFindings, 'ready to save, low risk') +
       tier('review', review, m.tiers.reviewFindings, 'review first') + needed;
     q('svInvestigate').hidden = !m.tiers.investigate;
@@ -2620,13 +2606,12 @@ function renderOverview(root, data, { name = '', meta = [], showEvent = null, de
   let folds = [];
   const clearPaper = () => { folds.forEach(d => { d.open = false; }); folds = []; q('wfBefore').innerHTML = q('wfAfter').innerHTML = ''; };
   const drawPaper = () => {
-    const shut = [...root.querySelectorAll('.sv-key:not([open])')];
     if (!names.length) return;
     if (current == null) drawWorkflow(names[0]);
     const display = DISPLAY, at = names.indexOf(current);  // each report drawn sets DISPLAY: put the open one's back
     q('wfName').innerHTML = paperName(current);
     clearPaper();
-    folds = shut;  // on paper nothing can be opened: print the folded notes open, and fold them again after
+    folds = [...root.querySelectorAll('.sv-key:not([open])')];  // on paper nothing can be opened: print the folded notes open, and fold them again after
     folds.forEach(d => { d.open = true; });
     for (const [slot, list] of [['wfBefore', names.slice(0, at)], ['wfAfter', names.slice(at + 1)]]) {
       const key = wf => `paper-${names.indexOf(wf)}`;

@@ -100,8 +100,9 @@ def test_the_legend_is_on_a_workflow_page_once():
 def test_the_legend_is_on_a_dataset_overview_once():
     report, _names = _fixture()
     slots = _render_overview(view(report))["slots"]
-    assert slots["legend"]["text"] == LEGEND and not slots["legend"]["hidden"]
-    assert sum(s["text"].count(LEGEND) for s in slots.values()) == 1
+    items = LEGEND[LEGEND.index("<ul>"):]  # its heading is the line that opens it
+    assert slots["legend"]["text"] == items and not slots["legend"]["hidden"]
+    assert sum(s["text"].count(items) for s in slots.values()) == 1
 
 
 def test_the_local_page_keeps_a_steps_tokens_and_models_and_nothing_else_of_them():

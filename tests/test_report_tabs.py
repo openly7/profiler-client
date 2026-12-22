@@ -1,7 +1,6 @@
 """The dataset report's tabs (issue #39): Savings report, Agent flow, Live demo, Workflows and Monthly calculator.
 
-The savings tab says what each workflow's report says (without the line about the steps table's Try rows) and has no
-workflow table; the Workflows tab draws one workflow's report in nested tabs, Capacity only when there is a profile;
+The savings tab says in two lines what the dataset could save and where to start, and has no workflow table; the Workflows tab draws one workflow's report in nested tabs, Capacity only when there is a profile;
 the runs-per-month calculator is a tab of its own and still drives the actions' monthly figures.
 Run in Node with a stand-in page, as the other report tests are.
 """
@@ -137,22 +136,20 @@ def test_the_five_tabs_are_in_order_and_the_keys_move_across_all_of_them(many):
     assert _shown(out) == ["workflows"] and out["tabs"]["workflows"] == "true" and out["tabs"]["savings"] == "false"
 
 
-def test_the_savings_tab_says_what_each_workflows_report_says_without_the_try_line(many):
+def test_the_savings_tab_leaves_each_workflows_own_lines_to_its_report(many):
     out = _render(many)
-    says = out["svSays"]["text"]
-    assert not out["svSaysSec"]["hidden"]
-    assert "to try" not in says and "<strong>Try:</strong>" not in says
-    assert says.count("<h4>") == len(many["reports"])  # one list per workflow, under its name
-    for name, report in many["reports"].items():
-        alone = _render(report)["says"]["text"]  # the workflow's own report keeps every line
-        lines = [li.replace(SEE_GAPS, f"{SEE_GAPS} in Workflows, under “Where the money went”")  # another tab from here
-                 for li in re.findall(r"<li>.*?</li>", alone) if "to try" not in li]
-        assert all(li in says for li in lines), name
+    says = out["svPitch"]["text"]
+    assert not out["svSaysSec"]["hidden"] and "to try" not in says and "One run costs about" not in says
+    assert out["svMissing"]["hidden"] and out["svMissing"]["text"] == ""  # nothing missing in this dataset
+    for report in many["reports"].values():
+        assert "One run costs about" in _render(report)["says"]["text"]
 
 
-def test_one_workflow_has_no_heading_over_its_lines(one):
-    out = _render(one)
-    assert "<h4>" not in out["svSays"]["text"] and "One run costs about" in out["svSays"]["text"]
+def test_the_notes_are_folded_on_screen_and_open_on_paper():
+    src = JS.read_text(encoding="utf-8")
+    assert src.count('<details class="sv-key"') == 2 and '<details class="sv-key" open' not in src
+    paper = src[src.index("const drawPaper"):src.index("const redraw", src.index("const drawPaper"))]
+    assert "d.open = true" in paper
 
 
 def test_the_savings_tab_has_no_workflow_table_and_the_legend_has_no_claim(many):
@@ -410,7 +407,7 @@ def test_a_pointer_to_the_missing_data_says_which_tab_it_is_in(one):
     report["data_quality"] = {"gaps": [{"key": "cost", "status": "estimated", "label": "cost", "effect": "Estimated."}]}
     out, alone = _render(data, [{"tab": "workflows"}]), _render(report)
     where = " under “Where the money went”"
-    assert SEE_GAPS + " in Workflows," + where in out["svSays"]["text"]
+    assert "your data is missing 1 kind of information (" + SEE_GAPS + " in Workflows," + where in out["svMissing"]["text"]
     assert SEE_GAPS + " in Workflows," + where in out["svEstimate"]["text"]
     assert SEE_GAPS + where in out["first"]["text"]
     assert SEE_GAPS + "." in alone["first"]["text"] and SEE_GAPS + "." in alone["says"]["text"]  # on its own: the same page
