@@ -31,7 +31,7 @@ def test_a_report_opened_here_shows_the_capacity_view():
     body = _render(_page(_solved())["report"])["capBody"]
     assert "<b>4 calls</b> per run" in body and "p95 of 30 runs (median 3 calls, most 6 calls)" in body
     assert '<td>Cost of a call</td><td data-label="Source">From your traces</td>' in body
-    assert "At most 2× the peak" in body and "1.5× to 2× its cost" in body
+    assert "At most 2× the peak" in body and "4 calls holds whether a call is worth 1.5× or 2× what it costs you." in body
 
 
 def test_the_local_capacity_view_is_the_web_reports_capacity_view():

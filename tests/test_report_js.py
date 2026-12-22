@@ -132,6 +132,41 @@ def test_handoffs_are_listed_in_run_order():
     assert "back to an earlier agent, 1 pass each" in _render(_report())["handoffs"]
 
 
+def _todo(report: dict) -> dict:
+    """The Handoffs table's "What to do", by (from, to): its text, and the finding it opens."""
+    rows = re.findall(r'data-label="From">([^<]+)</td><td data-label="To">([^<]+)<.*?data-label="What to do">(?:<button[^>]*data-finding="(\d+)">)?([^<]+)<',
+                      _render(report)["handoffs"])
+    return {(a, b): (text, int(f) if f else None) for a, b, f, text in rows}
+
+
+def _found(type_: str, node: str, **more) -> dict:
+    return {**_step(type_, [node], 1.0), "counted": True, "held_out": None, "covered_by": None, **more}
+
+
+def test_each_handoff_says_what_to_do_and_a_rule_only_when_a_finding_backs_it():
+    report = _report()
+    todo = _todo(report)
+    assert todo[("docs", "kyc")] == ("Loop in 33% of runs: check why it goes back", None)
+    assert todo[("route_kyc", "credit")] == ("Nothing to do: the choice varies", None)  # it also goes to docs
+    assert todo[("route_checks", "letter")] == ("Same choice in every run, but no finding backs a rule yet", None)
+    report["summary"]["findings"] = [_found("CACHE_RESULT", "route_checks"), _found("CONDITIONAL_LLM_BYPASS", "route_checks"),
+                                     _found("CONDITIONAL_LLM_BYPASS", "route_kyc")]
+    todo = _todo(report)
+    assert todo[("route_checks", "letter")] == ("Always the same choice: try a rule", 1)
+    assert todo[("route_kyc", "credit")] == todo[("route_kyc", "docs")] == ("Same choice for some inputs: try a rule for those", 2)
+
+
+def test_a_handoffs_held_finding_is_never_offered_as_a_rule_to_try():
+    for held, type_, text in (("needs_review", "PARTIAL_LLM_BYPASS", "Mostly the same choice: review before trying a rule"),
+                              ("unrecorded", "CONDITIONAL_LLM_BYPASS", "A rule may fit: review the finding first"),
+                              ("overlap", "CONDITIONAL_LLM_BYPASS", "Covered by a larger finding: see which")):
+        report = _report()
+        report["summary"]["findings"] = [_found(type_, "route_checks", counted=False, held_out=held)]
+        assert _todo(report)[("route_checks", "letter")] == (text, 0)
+    report["summary"]["findings"].append(_found("CONDITIONAL_LLM_BYPASS", "route_checks"))
+    assert _todo(report)[("route_checks", "letter")] == ("Always the same choice: try a rule", 1)  # a counted one comes first
+
+
 def test_a_long_step_name_wraps_on_the_map_and_is_never_cut():
     events = []
     for run in ("r1", "r2"):
@@ -336,10 +371,37 @@ def test_the_capacity_inputs_say_in_plain_words_which_come_from_the_traces():
     assert "unit_cost" not in body and "--" not in body  # the server's notes for developers stay out
 
 
-def test_capacity_sizes_that_repeat_are_merged_into_one_row():
+def test_a_capacity_size_that_never_moves_is_one_sentence_not_a_table():
     body = _render(_capacity(_report()))["capBody"]
+    assert "<b>4 calls holds whether a call is worth 1.5× or 2× what it costs you.</b> Only if a call is worth no more than its cost" in body
+    assert "If a used call is worth" not in body and "its cost</td>" not in body
+    report = _capacity(_report())
+    del report["profile"]["sensitivity"][0]  # nothing tested at a call's own cost: nothing said about it
+    body = _render(report)["capBody"]
+    assert "4 calls holds" in body and "Only if a call" not in body
+
+
+def test_capacity_sizes_that_repeat_are_merged_into_one_row():
+    report = _capacity(_report())
+    report["profile"]["sensitivity"].append({"ratio": 3.0, "x": {"x": 5.0}})  # the size moves: the table shows it
+    body = _render(report)["capBody"]
+    assert "holds whether" not in body and "3× its cost</td><td class=\"num\" data-label=\"Size for\">5 calls" in body
     assert "1× its cost</td><td class=\"num\" data-label=\"Size for\">None, not worth providing" in body  # the solve's -0
-    assert "1.5× to 2× its cost</td><td class=\"num\" data-label=\"Size for\">4 calls" in body and body.count("its cost</td>") == 2
+    assert "1.5× to 2× its cost</td><td class=\"num\" data-label=\"Size for\">4 calls" in body and body.count("its cost</td>") == 3
+    report["profile"]["sensitivity"] = report["profile"]["sensitivity"][:2]  # one value above the cost proves nothing
+    assert "holds whether" not in _render(report)["capBody"]
+
+
+def test_the_capacity_tab_claims_a_share_of_runs_only_when_the_size_is_that_peak():
+    def cover(**used):
+        report = _capacity(_report())
+        report["formula"]["used"].update(used)
+        return _render(report)["capCover"]
+    assert cover() == "Enough for about 95% of your runs, not just the typical one."
+    assert cover(demand_model="p50") == "Enough for about 50% of your runs."
+    assert cover(demand_model="max") == "Enough for every run in this dataset."
+    for used in ({"unit_value": 0.01}, {"capacity_headroom": 0.5}, {"demand_model": None}):  # the size can be under the peak
+        assert cover(**used) == "The number to plan for is below."
 
 
 def test_the_capacity_view_splits_a_multi_agent_workflow_by_agent():
