@@ -42,9 +42,17 @@ const nodesIn = html => [...html.matchAll(/<(g|tr)\\b([^>]*\\bdata-node="[^>]*)>
   for (const [, k, v] of attrs.matchAll(/data-(\\w+)="([^"]*)"/g)) n.dataset[k] = v; return n; });
 const text = e => [e.innerHTML || e.textContent, ...[...e.kids.values()].map(text)].join('');
 const slots = new Map(), root = el(), tools = el();
+// a workflow's copy for paper keeps slots of its own, apart from the open report's
+const paper = k => { const e = el(), own = new Map(); e.own = own;
+  const slot = r => { if (!own.has(r)) { const x = el(); x.querySelector = pick(x.kids); own.set(r, x); } return own.get(r); };
+  const pick = kids => sel => { const r = (sel.match(/data-r="?([^"\\]]+)/) || [])[1]; if (r) return slot(r);
+    if (sel === '.tools') return tools; if (!kids.has(sel)) kids.set(sel, el()); return kids.get(sel); };
+  e.querySelector = pick(e.kids); return e; };
 root.querySelector = sel => { const k = (sel.match(/data-r="?([^"\\]]+)/) || [])[1];
-  if (!k) return sel === '.tools' ? tools : null; if (!slots.has(k)) slots.set(k, el()); return slots.get(k); };
-globalThis.window = {};
+  if (!k) return sel === '.tools' ? tools : null; if (!slots.has(k)) slots.set(k, k.startsWith('paper-') ? paper(k) : el()); return slots.get(k); };
+const heard = [];  // the page's own listeners: a print runs them
+globalThis.window = { addEventListener: (type, f) => heard.push([type, f]),
+  removeEventListener: (type, f) => { const i = heard.findIndex(h => h[0] === type && h[1] === f); if (i >= 0) heard.splice(i, 1); } };
 globalThis.CSS = { escape: x => x };
 require(process.argv[1]);
 let input = ''; process.stdin.on('data', d => { input += d; }).on('end', () => {
@@ -66,15 +74,23 @@ let input = ''; process.stdin.on('data', d => { input += d; }).on('end', () => {
     if (a.step) slots.get('map').querySelectorAll('g[data-node]').find(g => g.dataset.node === a.step).on.click({});
     if (a.show) page.show(a.show);
     if (a.go) page.go(...a.go);
+    if (a.print) for (const [type, f] of [...heard]) if (type === a.print) f();
+    if (a.again) window.ProfilerReport.render(root, a.again, opts);
   }
   const out = Object.fromEntries([...slots].map(([k, e]) => [k, { text: text(e), hidden: e.hidden }]));
   if (slots.has('tabs')) out.tabs = Object.fromEntries(['savings', 'flow', 'live', 'workflows', 'calc'].map(v => [v, tab(v).attrs['aria-selected']]));
+  out.papers = Object.fromEntries([...slots].filter(([k]) => k.startsWith('paper-')).map(([k, e]) => [k, { html: e.innerHTML,
+    ...Object.fromEntries([...e.own].map(([r, x]) => [r, text(x)])) }]));
+  out.sheet = slots.get('wfReport')?.innerHTML; out.heard = heard.map(h => h[0]);
   out.seen = seen; out.navs = navs; out.hostNav = rootClass['host-nav'];
   if (slots.has('wfTabs')) out.nested = Object.fromEntries(['first', 'map', 'handoffs', 'all', 'money', 'capacity']
     .map(v => [v, { selected: nest(v).attrs['aria-selected'], hidden: nest(v).hidden }]));
   process.stdout.write(JSON.stringify(out), () => process.exit(0));  // a live demo timer may still be queued
 });
 """
+
+
+SEE_GAPS = "see “What the report couldn’t see”"
 
 
 def _render(data: dict, actions: list | None = None, opts: dict | None = None) -> dict:
@@ -126,7 +142,8 @@ def test_the_savings_tab_says_what_each_workflows_report_says_without_the_try_li
     assert says.count("<h4>") == len(many["reports"])  # one list per workflow, under its name
     for name, report in many["reports"].items():
         alone = _render(report)["says"]["text"]  # the workflow's own report keeps every line
-        lines = [li for li in re.findall(r"<li>.*?</li>", alone) if "to try" not in li]
+        lines = [li.replace(SEE_GAPS, f"{SEE_GAPS} in Workflows, under “Where the money went”")  # another tab from here
+                 for li in re.findall(r"<li>.*?</li>", alone) if "to try" not in li]
         assert all(li in says for li in lines), name
 
 
@@ -323,3 +340,76 @@ def test_show_the_calls_lists_them_for_every_decision_and_stays_on_the_map(one):
         out = _render(one, [{"tab": "workflows"}, {"nest": "map"}, {"act": "calls", "on": d["id"]}], {"showEvent": "/r.json"})
         assert out["seen"] == [["events", "map"]], d["id"]
         assert "profiler-client show-event" in out["events"]["text"] and not out["events"]["hidden"]
+
+
+def test_print_draws_every_workflow_under_its_name_when_none_was_opened(many):
+    names = [r["name"] for r in many["overview"]["workflows"]]
+    out = _render(many, [{"print": "beforeprint"}])
+    assert _shown(out) == ["savings"]  # the reader stays where they were
+    assert out["steps"]["text"] and out["first"]["text"]  # the first workflow, in the tab's own place
+    assert out["wfName"]["text"].startswith('<h2 class="wf-name">Workflow: ') and out["wfBefore"]["text"] == ""
+    assert re.findall(r'data-r="(paper-\d)"', out["wfAfter"]["text"]) == [f"paper-{i}" for i in range(1, len(names))]
+    assert out["wfAfter"]["text"].count("Workflow: ") == len(names) - 1
+    for i, name in enumerate(names[1:], 1):  # each copy holds that workflow's own report
+        alone, copied = _render(many["reports"][name]), out["papers"][f"paper-{i}"]
+        for part in ("steps", "all", "map"):
+            assert copied[part] and copied[part] == alone[part]["text"], (name, part)
+
+
+def test_print_keeps_the_picked_workflow_in_its_place_and_cleans_up_after(many):
+    names = [r["name"] for r in many["overview"]["workflows"]]
+    out = _render(many, [{"show": names[2]}, {"nest": "money"}, {"print": "beforeprint"}])
+    order = [re.findall(r'data-r="(paper-\d)"', out[k]["text"]) for k in ("wfBefore", "wfAfter")]
+    assert order == [["paper-0", "paper-1"], ["paper-3", "paper-4", "paper-5"]]
+    assert names[2][2:9] in out["wfName"]["text"]
+    assert not out["nest-money"]["hidden"]  # printing moves nothing on screen
+    after = _render(many, [{"show": names[2]}, {"print": "beforeprint"}, {"print": "afterprint"}])
+    assert after["wfBefore"]["text"] == after["wfAfter"]["text"] == ""
+
+
+def test_one_workflow_prints_with_its_name_too(one):
+    out = _render(one, [{"print": "beforeprint"}])
+    assert "Workflow: " in out["wfName"]["text"] and "loan-application" in out["wfName"]["text"]
+    assert out["steps"]["text"] and out["wfAfter"]["text"] == ""
+
+
+def test_a_report_drawn_over_another_leaves_none_of_its_print_behind(many, one):
+    assert _render(many)["heard"] == ["beforeprint", "afterprint"]
+    out = _render(many, [{"again": one}, {"print": "beforeprint"}])
+    assert out["heard"] == ["beforeprint", "afterprint"] and "loan-application" in out["wfName"]["text"] and not out["papers"]
+    assert _render(many, [{"again": next(iter(one["reports"].values()))}])["heard"] == []
+
+
+def test_the_nested_tabs_and_their_panels_name_each_other(many):
+    out = _render(many, [{"print": "beforeprint"}])
+    ids = []
+    for html in (out["sheet"], *(p["html"] for p in out["papers"].values())):
+        tabs = dict(re.findall(r'role="tab" id="([^"]+)" data-nest="\w+" aria-controls="([^"]+)"', html))
+        panels = dict(re.findall(r'role="tabpanel" id="([^"]+)" aria-labelledby="([^"]+)"', html))
+        assert len(tabs) == len(panels) == 6 and tabs == {tab: panel for panel, tab in panels.items()}
+        ids += [*tabs, *panels]
+    assert len(ids) == len(set(ids)) == 12 * len(many["reports"])  # the paper copies have ids of their own
+
+
+def test_a_pointer_to_the_missing_data_says_which_tab_it_is_in(one):
+    data = copy.deepcopy(one)
+    report = next(iter(data["reports"].values()))
+    report["summary"]["next_steps"] = []
+    report["data_quality"] = {"gaps": [{"key": "cost", "status": "estimated", "label": "cost", "effect": "Estimated."}]}
+    out, alone = _render(data, [{"tab": "workflows"}]), _render(report)
+    where = " under “Where the money went”"
+    assert SEE_GAPS + " in Workflows," + where in out["svSays"]["text"]
+    assert SEE_GAPS + " in Workflows," + where in out["svEstimate"]["text"]
+    assert SEE_GAPS + where in out["first"]["text"]
+    assert SEE_GAPS + "." in alone["first"]["text"] and SEE_GAPS + "." in alone["says"]["text"]  # on its own: the same page
+
+
+def test_the_step_map_points_to_the_table_by_its_name(one):
+    data = copy.deepcopy(one)
+    graph = data["reports"]["loan-application"]["graph"]
+    del graph["agent_graph"]  # one step map; as one agent, its rarer links are left out
+    for node in graph["nodes"]:
+        node.pop("agent", None)
+    out = _render(data, [{"tab": "workflows"}])
+    assert "every step is in the table under “Where the money went”." in out["map"]["text"]
+    assert "table below" not in out["map"]["text"]
