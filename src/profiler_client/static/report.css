@@ -364,10 +364,12 @@
 }
 /* the panel beside the list is narrower than the page: the map stacks by the panel's width, not the window's */
 .sheet .wf-body > .nest { container: wfpanel / inline-size; }
-@container wfpanel (max-width: 900px) {
-  .sheet .agentmap { grid-template-columns: minmax(0, 1fr); grid-template-areas: "hot" "map" "legend" "panel"; }
-  .sheet .ampanel { max-height: none; }
-  .sheet .tbl td.barcell, .sheet .tbl th.barh, .sheet .keys { display: none; }  /* the bars, and their key: no room, and the share is printed under the cost */
+@media screen {
+  @container wfpanel (max-width: 900px) {
+    .sheet .agentmap { grid-template-columns: minmax(0, 1fr); grid-template-areas: "hot" "map" "legend" "panel"; }
+    .sheet .ampanel { max-height: none; }
+    .sheet .tbl td.barcell, .sheet .tbl th.barh, .sheet .keys { display: none; }  /* the bars, and their key: no room, and the share is printed under the cost */
+  }
 }
 .sheet .nest section:not([hidden]) ~ .nothing { display: none; }
 .sheet .nest .intro { max-width: 75ch; margin: 8px 0 14px; padding: 14px 18px; background: var(--paper); border-radius: 8px; }
