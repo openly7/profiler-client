@@ -8,6 +8,10 @@
  * workflows first; a row opens that workflow's report from `data.reports` and a back button returns.
  * The host's buttons in `.tools`, and anything it appended to `root`, move along. render returns { show(workflow), overview() } to switch by code.
  *
+ * A host with a menu of its own passes `onNav`: an overview then draws no tabs, only the open part's name, and calls
+ * onNav(parts) at every change with [{ id, label, selected, parts? }] in order (the Workflows part has `parts` of its
+ * own). render's go(id, part) opens one. A report with no overview has no parts: onNav gets [].
+ *
  * Themes: static/theme.css holds one set of variables per theme, picked by data-theme on <html>; static/theme.js sets it
  * and makes the toggle. This file stores nothing.
  */
@@ -762,6 +766,7 @@ const NOTHING = '<p class="why nothing">Nothing to show here for this workflow.<
 // one workflow's report in the Workflows tab: its header and top lines are kept (the render fills them) but never shown
 const WF_SHEET = `
   <div hidden>` + HEAD + S_TOP + FOOT + `</div>
+  <div class="wf-wrap"><div class="wf-body">
   <div class="wf-tabs" role="tablist" aria-label="Workflow report" data-r="wfTabs">${WF_TABS.map(([id, label], i) =>
     `<button type="button" role="tab" data-nest="${id}" aria-selected="${!i}"${i ? ' tabindex="-1"' : ''}>${label}</button>`).join('')}</div>
   <div role="tabpanel" class="nest" data-r="nest-first">
@@ -796,7 +801,8 @@ const WF_SHEET = `
       <h3>Capacity</h3>` + CAPACITY_INTRO + `
       <div data-r="capBody"></div>
     </section>
-  </div>`;
+  </div>
+  </div></div>`;
 
 // With `showEvent` (the report's path on this machine), a map step lists a few of its calls, each with the
 // profiler-client command that prints its original record. The page runs nothing itself.
@@ -1477,16 +1483,19 @@ function agentCountText(ag) {
 
 // the Workflows tab's nested tabs: returns show(id). A tab whose panel has nothing to show (Capacity without a
 // profile) is left out, on screen and on paper
-function wireNested(q) {
+function wireNested(q, onShow = () => {}) {
   const ids = WF_TABS.map(([id]) => id), tab = id => q('wfTabs').querySelector(`[data-nest="${id}"]`);
   const on = () => ids.filter(id => !tab(id).hidden);
   const show = id => {
     for (const k of ids) { const sel = k === id; tab(k).setAttribute('aria-selected', String(sel)); tab(k).tabIndex = sel ? 0 : -1; q(`nest-${k}`).hidden = !sel; }
+    onShow(id);
   };
   q('wfTabs').addEventListener('click', e => { const b = e.target.closest('[data-nest]'); if (b) show(b.dataset.nest); });
   q('wfTabs').addEventListener('keydown', e => {
     const list = on(), at = list.findIndex(k => tab(k) === e.target); if (at < 0) return;
-    const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: list.length - 1 }[e.key]; if (to == null) return;
+    // a row on a phone, a list down the side on a wider page: both arrow pairs move
+    const to = { ArrowRight: at + 1, ArrowDown: at + 1, ArrowLeft: at - 1, ArrowUp: at - 1, Home: 0, End: list.length - 1 }[e.key];
+    if (to == null) return;
     e.preventDefault(); const k = list[(to + list.length) % list.length]; tab(k).focus(); show(k);
   });
   show('first');
@@ -1494,10 +1503,10 @@ function wireNested(q) {
 }
 
 // With `tabbed`, the report is drawn for the dataset's Workflows tab: its parts in nested tabs (WF_SHEET)
-function renderReport(root, data, { name = '', meta = [], showEvent = null, declareReadOnly = null, restored = false, brand = false, tabbed = false } = {}) {
+function renderReport(root, data, { name = '', meta = [], showEvent = null, declareReadOnly = null, restored = false, brand = false, tabbed = false, onPart } = {}) {
   root.innerHTML = tabbed ? WF_SHEET : SHEET;
   const q = k => root.querySelector(`[data-r="${k}"]`);
-  const nest = tabbed ? wireNested(q) : null;
+  const nest = tabbed ? wireNested(q, onPart) : null;
   const sm = data.summary || {}, t = sm.totals || {}, g = data.grade;
   renderHead(q, g, name, meta, restored);
   showBrand(q, brand);
@@ -1586,6 +1595,7 @@ function renderReport(root, data, { name = '', meta = [], showEvent = null, decl
   q('gaps').innerHTML = gaps.map(gap => `<dt>${esc(gap.label.charAt(0).toUpperCase() + gap.label.slice(1))}</dt><dd>${esc(gap.effect || '')}</dd>`).join('');
   q('gapsSection').hidden = gaps.length === 0;
   q('notes').textContent = sm.notes || '';
+  return nest;
 }
 
 // ---- Agent flow (issue #59): one workflow's agents, its router's decisions and handoffs as the graph builder laid
@@ -1602,7 +1612,10 @@ const FLOW_TABS = `
     <button type="button" role="tab" id="tab-live" data-view="live" aria-selected="false" aria-controls="view-live" tabindex="-1">Live demo</button>
     <button type="button" role="tab" id="tab-workflows" data-view="workflows" aria-selected="false" aria-controls="view-workflows" tabindex="-1">Workflows</button>
     <button type="button" role="tab" id="tab-calc" data-view="calc" aria-selected="false" aria-controls="view-calc" tabindex="-1">Monthly calculator</button>
-  </div>`;
+  </div>
+  <h3 class="view-title" data-r="viewTitle" hidden></h3>`;
+// the same five, for a host that lists them in its own menu (onNav)
+const VIEWS = [['savings', 'Savings report'], ['flow', 'Agent flow'], ['live', 'Live demo'], ['workflows', 'Workflows'], ['calc', 'Monthly calculator']];
 const FLOW_VIEW = `
   <div class="fl-none" data-r="flowNone" hidden></div>
   <div data-r="flowBody">
@@ -2394,9 +2407,19 @@ function renderSays(q, data) {
   q('svSaysSec').hidden = !html;
 }
 
-function renderOverview(root, data, { name = '', meta = [], showEvent = null, declareReadOnly = null, workflow = null, restored = false, brand = false } = {}) {
+function renderOverview(root, data, { name = '', meta = [], showEvent = null, declareReadOnly = null, workflow = null, restored = false, brand = false, onNav = null } = {}) {
   const o = data.overview, names = workflowNames(data);
   let q = null, tab = null, current = null;
+  // the open view, the open part of the workflow's report and what opens another; told to a host with its own menu
+  let view = 'savings', part = null, nest = null;
+  const partsOf = wf => WF_TABS.filter(([id]) => id !== 'capacity' || data.reports[wf]?.profile?.x);
+  const tellNav = () => {
+    if (!onNav) return;
+    q('viewTitle').hidden = false;
+    q('viewTitle').textContent = VIEWS.find(([id]) => id === view)[1];
+    onNav(VIEWS.map(([id, label]) => ({ id, label, selected: id === view,
+      ...id === 'workflows' && names.length ? { parts: partsOf(current ?? names[0]).map(([k, l]) => ({ id: k, label: l, selected: id === view && k === part })) } : {} })));
+  };
   // beside the picker: the workflow's runs and, from its agent graph, how many agents it has (as its own report says it)
   const rows = new Map((o.workflows || []).map(r => [r.name, r]));
   const note = wf => {
@@ -2409,7 +2432,8 @@ function renderOverview(root, data, { name = '', meta = [], showEvent = null, de
     current = wf;
     q('wfPick').value = wf;
     q('wfNote').textContent = note(wf);
-    renderReport(q('wfReport'), data.reports[wf], { name: wf, meta: [plainName(name), ...meta].filter(Boolean), showEvent, declareReadOnly, restored, tabbed: true });
+    nest = renderReport(q('wfReport'), data.reports[wf], { name: wf, meta: [plainName(name), ...meta].filter(Boolean), showEvent, declareReadOnly, restored, tabbed: true,
+      onPart: id => { part = id; tellNav(); } });
   };
   // redraw `root`, keeping what the host added: its buttons in .tools and anything after the sheet
   let own = new Set();
@@ -2454,7 +2478,9 @@ function renderOverview(root, data, { name = '', meta = [], showEvent = null, de
     tab = wireTabs(q, v => {
       if (v !== 'flow') flow?.stop();
       if (v === 'live') live?.start(); else live?.stop();
+      view = v;
       if (v === 'workflows' && current == null && names.length) drawWorkflow(names[0]);
+      tellNav();
     });
   });
   const show = wf => {
@@ -2465,9 +2491,14 @@ function renderOverview(root, data, { name = '', meta = [], showEvent = null, de
     root.querySelector('#tab-workflows')?.focus?.({ preventScroll: true });
     root.scrollIntoView?.({ block: 'start' });
   };
+  const go = (id, to) => {
+    if (!VIEWS.some(([v]) => v === id)) return;
+    tab(id);
+    if (id === 'workflows' && nest && partsOf(current).some(([k]) => k === to)) nest(to);
+  };
   overview();
   if (workflow && data.reports[workflow]) show(workflow);
-  return { show, overview: () => tab('savings') };
+  return { show, overview: () => tab('savings'), go };
 }
 
 // A report with your names put back from a name map (`profiler-client names`), in this browser: the same
@@ -2494,9 +2525,12 @@ function restoreNames(data, map) {
 }
 
 function render(root, data, opts = {}) {
+  const own = !!(opts.onNav && data?.overview && data.reports);  // the host's menu stands in for the tabs
+  root.classList.toggle('host-nav', own);
   if (data && data.overview && data.reports) return renderOverview(root, data, opts);
   renderReport(root, data, opts);
-  return { show() {}, overview() {} };
+  opts.onNav?.([]);
+  return { show() {}, overview() {}, go() {} };
 }
 
 // the event static/theme.js sends when the theme changes (the live demo redraws its canvas in the new colours)
