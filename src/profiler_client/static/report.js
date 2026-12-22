@@ -762,6 +762,7 @@ const NOTHING = '<p class="why nothing">Nothing to show here for this workflow.<
 // one workflow's report in the Workflows tab: its header and top lines are kept (the render fills them) but never shown
 const WF_SHEET = `
   <div hidden>` + HEAD + S_TOP + FOOT + `</div>
+  <div class="wf-wrap"><div class="wf-body">
   <div class="wf-tabs" role="tablist" aria-label="Workflow report" data-r="wfTabs">${WF_TABS.map(([id, label], i) =>
     `<button type="button" role="tab" data-nest="${id}" aria-selected="${!i}"${i ? ' tabindex="-1"' : ''}>${label}</button>`).join('')}</div>
   <div role="tabpanel" class="nest" data-r="nest-first">
@@ -796,7 +797,8 @@ const WF_SHEET = `
       <h3>Capacity</h3>` + CAPACITY_INTRO + `
       <div data-r="capBody"></div>
     </section>
-  </div>`;
+  </div>
+  </div></div>`;
 
 // With `showEvent` (the report's path on this machine), a map step lists a few of its calls, each with the
 // profiler-client command that prints its original record. The page runs nothing itself.
@@ -1486,7 +1488,9 @@ function wireNested(q) {
   q('wfTabs').addEventListener('click', e => { const b = e.target.closest('[data-nest]'); if (b) show(b.dataset.nest); });
   q('wfTabs').addEventListener('keydown', e => {
     const list = on(), at = list.findIndex(k => tab(k) === e.target); if (at < 0) return;
-    const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: list.length - 1 }[e.key]; if (to == null) return;
+    // a row on a phone, a list down the side on a wider page: both arrow pairs move
+    const to = { ArrowRight: at + 1, ArrowDown: at + 1, ArrowLeft: at - 1, ArrowUp: at - 1, Home: 0, End: list.length - 1 }[e.key];
+    if (to == null) return;
     e.preventDefault(); const k = list[(to + list.length) % list.length]; tab(k).focus(); show(k);
   });
   show('first');

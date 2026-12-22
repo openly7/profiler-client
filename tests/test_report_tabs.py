@@ -44,6 +44,7 @@ let input = ''; process.stdin.on('data', d => { input += d; }).on('end', () => {
   for (const a of JSON.parse(process.env.ACTIONS || '[]')) {
     if (a.tab) slots.get('tabs').on.click({ target: { closest: () => ({ dataset: { view: a.tab } }) } });
     if (a.key) slots.get('tabs').on.keydown({ key: a.key, target: tab(a.from), preventDefault() {} });
+    if (a.nestKey) slots.get('wfTabs').on.keydown({ key: a.nestKey, target: nest(a.from), preventDefault() {} });
     if (a.nest) slots.get('wfTabs').on.click({ target: { closest: () => ({ dataset: { nest: a.nest } }) } });
     if (a.first != null) slots.get('first').on.click({ target: { closest: () => ({ dataset: { first: String(a.first) } }) } });
     if (a.runs != null) { const s = slots.get('svRuns'); s.value = String(a.runs); s.on.input(); }
@@ -152,6 +153,16 @@ def test_the_nested_tabs_switch_their_panels(one):
     src = JS.read_text(encoding="utf-8")
     order = re.findall(r"\['(\w+)', '[^']+'\]", src[src.index("const WF_TABS"):src.index("const NOTHING")])
     assert order == panels
+
+
+@pytest.mark.parametrize(("key", "start", "end"), [("ArrowDown", "first", "map"), ("ArrowRight", "first", "map"),
+                                                   ("ArrowUp", "handoffs", "map"), ("ArrowLeft", "handoffs", "map"),
+                                                   ("ArrowUp", "first", "money"), ("End", "first", "money")])
+def test_both_arrow_pairs_move_across_the_nested_tabs(one, key, start, end):
+    # the tabs are a list down the side on a wide page and a row on a phone; Capacity is left out without a profile
+    out = _render(one, [{"tab": "workflows"}, {"nest": start}, {"nestKey": key, "from": start}])
+    assert [k for k, v in out["nested"].items() if v["selected"] == "true"] == [end]
+    assert not out[f"nest-{end}"]["hidden"] and out[f"nest-{start}"]["hidden"]
 
 
 def test_capacity_is_a_tab_only_with_a_profile(one):
