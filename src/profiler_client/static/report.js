@@ -375,13 +375,13 @@ function renderMap(q, data, all = false) {
       `<text class="s" x="${b.x + 14}" y="${b.y + (s1 ? 59 : 50)}">${esc(s2)}${loop ? ` · ↻ ${esc(count(loop))}` : ''}</text>${badges.join('')}</g>`;
   });
   const left = graph.edges.length - links.length, unlinked = graph.nodes.filter(n => !joined.has(n.id)).length;
-  const more = left ? `<p class="more">${esc(`This map shows the ${count(links.length)} most-taken of ${plural(graph.edges.length, 'link')}. ${plural(left, 'link')}${unlinked ? ` and ${plural(unlinked, 'step')}` : ''} ${left + unlinked === 1 ? 'is' : 'are'} hidden to keep it readable; every step is in the table below.`)} ` +
+  const more = left ? `<p class="more">${esc(`This map shows the ${count(links.length)} most-taken of ${plural(graph.edges.length, 'link')}. ${plural(left, 'link')}${unlinked ? ` and ${plural(unlinked, 'step')}` : ''} ${left + unlinked === 1 ? 'is' : 'are'} hidden to keep it readable; every step is in the table under “Where the money went”.`)} ` +
       `<button type="button" class="link" data-map="all">Show all ${count(graph.edges.length)} links</button></p>`
     : all && graph.edges.length > MAP_LINKS ? `<p class="more">Showing all ${count(graph.edges.length)} links. <button type="button" class="link" data-map="less">Show only the most-taken</button></p>` : '';
   const present = Object.keys(MARK).filter(k => [...marks.values()].some(m => m.kinds.has(k)));
   const drawnKinds = Object.keys(LINK_KIND).filter(k => links.some(e => e.kind === k && e.from !== e.to && at.has(e.from) && at.has(e.to)));
   q('map').innerHTML = (present.length ? `<p class="legend marks">${present.map(k => `<span><i class="pill ${k}">${esc(MARK[k].badge)}</i>${esc(MARK[k].legend)}</span>`).join('')}` +
-    '<span>Select a marked step to see its rows in the table</span></p>' : '') + `<div class="mapscroll"><svg viewBox="0 0 ${width} ${height}" style="min-width:${Math.round(width * MAP_MIN_SCALE)}px" role="group" aria-label="${esc(`Workflow map: ${plural(shown.length, 'step')}${banded ? ` in ${plural(bands.length, 'agent')}` : ''} and ${plural(paths.length, 'link')} across ${plural(graph.run_count, 'run')}`)}">` +
+    '<span>Select a marked step to see its rows under “Where the money went”</span></p>' : '') + `<div class="mapscroll"><svg viewBox="0 0 ${width} ${height}" style="min-width:${Math.round(width * MAP_MIN_SCALE)}px" role="group" aria-label="${esc(`Workflow map: ${plural(shown.length, 'step')}${banded ? ` in ${plural(bands.length, 'agent')}` : ''} and ${plural(paths.length, 'link')} across ${plural(graph.run_count, 'run')}`)}">` +
     `<defs><marker id="mapArrow" ${ARROW}><path class="arrow" d="M0,0 L10,5 L0,10 z"/></marker>` +
     `<marker id="mapArrowHot" ${ARROW}><path class="arrow hot" d="M0,0 L10,5 L0,10 z"/></marker></defs>` +
     bandRects.join('') + paths.join('') + nodes.join('') + '</svg></div>' + more +
@@ -413,13 +413,17 @@ function renderMap(q, data, all = false) {
 const gapsOf = data => (data.data_quality?.gaps || []).filter(gap => gap.key !== 'user_input');  // the client drops it on purpose
 // cost filled in from tokens at the user's prices, not recorded: every dollar figure is an estimate
 const costEstimated = data => (data.data_quality?.gaps || []).some(gap => gap.key === 'cost' && gap.status === 'estimated');
-const ESTIMATED = 'Cost estimated from tokens at your prices; the trace recorded none (see What the report couldn’t see).';
+// where a text sends the reader for the missing data: the same page when a workflow's report is drawn on its own, another
+// nested tab in the Workflows tab, another tab from the dataset's savings tab
+const SEE_GAPS = { page: 'see “What the report couldn’t see”', tabbed: 'see “What the report couldn’t see” under “Where the money went”',
+  overview: 'see “What the report couldn’t see” in Workflows, under “Where the money went”' };
+const estimatedText = at => `Cost estimated from tokens at your prices; the trace recorded none (${SEE_GAPS[at]}).`;
 
 // say so under the headline, where the dollar figures are read (the sub line is built here, so it is safe HTML)
 function markEstimate(q, estimated) {
   if (!estimated) return;
   const sub = q('sub').innerHTML;
-  q('sub').innerHTML = `${sub ? `${sub} ` : ''}<span class="estimated">${esc(ESTIMATED)}</span>`;
+  q('sub').innerHTML = `${sub ? `${sub} ` : ''}<span class="estimated">${esc(estimatedText('page'))}</span>`;
 }
 
 // Each money figure in the header and the risk tiles says in words which kind it is: spend the traces recorded
@@ -536,11 +540,11 @@ const saysHtml = (lines, withTry = true) => lines.filter(l => l && (withTry || !
 function saysOf(data) {
   const slots = new Map(), slot = () => ({ innerHTML: '', textContent: '', hidden: false, querySelector: () => slot() });
   let says = [];
-  renderSteps(k => { if (!slots.has(k)) slots.set(k, slot()); return slots.get(k); }, data, false, l => { says = l; });
+  renderSteps(k => { if (!slots.has(k)) slots.set(k, slot()); return slots.get(k); }, data, false, l => { says = l; }, 'overview');
   return saysHtml(says, false);
 }
 
-function renderSteps(q, data, showAllSteps, onSays = null) {
+function renderSteps(q, data, showAllSteps, onSays = null, at = 'page') {
   const t = data.summary?.totals || {}, opps = data.summary?.opportunities || [], replaceable = data.summary?.replaceable;
   const steps = Object.entries(data.mine?.by_agent || {}).flatMap(([agent, a]) => (a.actions || []).map(x => ({ ...x, agent, finds: [] })));
   for (const o of opps) {
@@ -611,7 +615,7 @@ function renderSteps(q, data, showAllSteps, onSays = null) {
       : 'There are no changes to try yet.'),
     needRuns ? `For ${plural(needRuns, 'step')}, the report can’t tell yet whether calls repeat: it needs more runs of this workflow.` : '',
     unrecorded ? `For ${plural(unrecorded, 'step')}, the trace doesn’t record all of what the step saw, so the report can’t compare its calls.` : '',
-    gaps ? `Your data is missing ${plural(gaps, 'kind')} of information, so the report may have missed some findings: see “What the report couldn’t see”.` : '',
+    gaps ? `Your data is missing ${plural(gaps, 'kind')} of information, so the report may have missed some findings: ${SEE_GAPS[at]}.` : '',
   ];
   q('says').innerHTML = saysHtml(says);
   if (onSays) onSays(says);
@@ -754,42 +758,43 @@ const CAPACITY_INTRO = `<div class="intro">
 // the nested tabs of the Workflows tab, in order: id, label
 const WF_TABS = [['first', 'Do these first'], ['map', 'How your workflow runs'], ['handoffs', 'Handoffs'], ['all', 'All findings'],
   ['money', 'Where the money went'], ['capacity', 'Capacity']];
-const NOTHING = '<p class="why nothing">Nothing to show here for this workflow.</p>';
+const NOTHING = label => `<p class="why nothing"><b class="on-paper">${label}: </b>Nothing to show here for this workflow.</p>`;  // on paper no tab names it
+// `uid` starts the ids that tie each tab to its panel, so the copies drawn for paper have ids of their own.
 // one workflow's report in the Workflows tab: its header and top lines are kept (the render fills them) but never shown
-const WF_SHEET = `
+const WF_SHEET = uid => `
   <div hidden>` + HEAD + S_TOP + FOOT + `</div>
   <div class="wf-wrap"><div class="wf-body">
   <div class="wf-tabs" role="tablist" aria-label="Workflow report" data-r="wfTabs">${WF_TABS.map(([id, label], i) =>
-    `<button type="button" role="tab" data-nest="${id}" aria-selected="${!i}"${i ? ' tabindex="-1"' : ''}>${label}</button>`).join('')}</div>
-  <div role="tabpanel" class="nest" data-r="nest-first">
+    `<button type="button" role="tab" id="${uid}-tab-${id}" data-nest="${id}" aria-controls="${uid}-${id}" aria-selected="${!i}"${i ? ' tabindex="-1"' : ''}>${label}</button>`).join('')}</div>
+  <div role="tabpanel" id="${uid}-first" aria-labelledby="${uid}-tab-first" class="nest" data-r="nest-first">
     <section class="first" data-r="firstSection" hidden>` + S_FIRST + `
-    </section>` + NOTHING + `
+    </section>` + NOTHING('Do these first') + `
   </div>
-  <div role="tabpanel" class="nest" data-r="nest-map" hidden>
+  <div role="tabpanel" id="${uid}-map" aria-labelledby="${uid}-tab-map" class="nest" data-r="nest-map" hidden>
     <section class="map">
       <h3>How your workflow runs</h3>` + S_MAP + `
     </section>
     <section class="amprint" data-r="amPrint" hidden></section>
   </div>
-  <div role="tabpanel" class="nest" data-r="nest-handoffs" hidden>
+  <div role="tabpanel" id="${uid}-handoffs" aria-labelledby="${uid}-tab-handoffs" class="nest" data-r="nest-handoffs" hidden>
     <section class="handoffs" data-r="handoffSection" hidden>
       <h3>Handoffs</h3>` + HANDOFFS_INTRO + S_HANDOFFS + `
       <p class="why">${SHARE_WHY}</p>
-    </section>` + NOTHING + `
+    </section>` + NOTHING('Handoffs') + `
   </div>
-  <div role="tabpanel" class="nest" data-r="nest-all" hidden>
+  <div role="tabpanel" id="${uid}-all" aria-labelledby="${uid}-tab-all" class="nest" data-r="nest-all" hidden>
     <section class="allfind" data-r="allSection" hidden>` + S_ALL + `
     </section>
     <section class="between" data-r="betweenSection" hidden>` + S_BETWEEN + `
-    </section>` + NOTHING + `
+    </section>` + NOTHING('All findings') + `
   </div>
-  <div role="tabpanel" class="nest" data-r="nest-money" hidden>
+  <div role="tabpanel" id="${uid}-money" aria-labelledby="${uid}-tab-money" class="nest" data-r="nest-money" hidden>
     <section>` + S_MONEY + `
     </section>
     <section data-r="gapsSection">` + S_GAPS + `
     </section>
   </div>
-  <div role="tabpanel" class="nest" data-r="nest-capacity" hidden>
+  <div role="tabpanel" id="${uid}-capacity" aria-labelledby="${uid}-tab-capacity" class="nest" data-r="nest-capacity" hidden>
     <section class="capacity" data-r="capacity" hidden>
       <h3>Capacity</h3>` + CAPACITY_INTRO + `
       <div data-r="capBody"></div>
@@ -997,14 +1002,14 @@ function renderAll(q, data, showAll, declare, open = new Set()) {
 }
 
 // "Do these first": the server's next steps, at most three
-function renderFirst(q, data, onMap) {
+function renderFirst(q, data, onMap, at = 'page') {
   const steps = data.summary?.next_steps, labels = data.summary?.risk_labels || {};
   q('firstSection').hidden = !Array.isArray(steps);
   if (!Array.isArray(steps)) return;
   if (!steps.length) {
     const gaps = gapsOf(data);
     q('first').innerHTML = `<p class="nothing">The report found nothing to change yet${gaps.length
-      ? `. Your data is missing ${esc(gaps.map(g => g.label).join(', '))}, so it may have missed some: see “What the report couldn’t see”.` : '.'}</p>`;
+      ? `. Your data is missing ${esc(gaps.map(g => g.label).join(', '))}, so it may have missed some: ${SEE_GAPS[at]}.` : '.'}</p>`;
     return;
   }
   // one card per step: findings on the same calls (a cache and a rule) are options for one saving, not two savings
@@ -1550,9 +1555,9 @@ function wireNested(q, onShow = () => {}) {
   return show;
 }
 
-// With `tabbed`, the report is drawn for the dataset's Workflows tab: its parts in nested tabs (WF_SHEET)
-function renderReport(root, data, { name = '', meta = [], showEvent = null, declareReadOnly = null, restored = false, brand = false, tabbed = false, onPart } = {}) {
-  root.innerHTML = tabbed ? WF_SHEET : SHEET;
+// With `tabbed` (the start of its ids), the report is drawn for the dataset's Workflows tab: its parts in nested tabs (WF_SHEET)
+function renderReport(root, data, { name = '', meta = [], showEvent = null, declareReadOnly = null, restored = false, brand = false, tabbed = '', onPart } = {}) {
+  root.innerHTML = tabbed ? WF_SHEET(tabbed) : SHEET;
   const q = k => root.querySelector(`[data-r="${k}"]`);
   const nest = tabbed ? wireNested(q, onPart) : null;
   const sm = data.summary || {}, t = sm.totals || {}, g = data.grade;
@@ -1570,13 +1575,13 @@ function renderReport(root, data, { name = '', meta = [], showEvent = null, decl
       renderHandoffs(q, am);
       selectAgent = wireAgentMap(q, data, am, showEvent, nest);
       const onMap = new Set(data.graph.nodes.flatMap(n => [n.id, stepOf(n)]).filter(s => am.where(s)));
-      renderFirst(q, data, onMap);
+      renderFirst(q, data, onMap, tabbed ? 'tabbed' : 'page');
       return;
     }
     const marks = renderMap(q, data, all);
     if (showEvent) wireEvents(q, data, showEvent);
     wireMarks(q, data, marks, nest);
-    renderFirst(q, data, new Set([...q('map').querySelectorAll('g[data-node]')].map(g => g.dataset.node)));
+    renderFirst(q, data, new Set([...q('map').querySelectorAll('g[data-node]')].map(g => g.dataset.node)), tabbed ? 'tabbed' : 'page');
   };
   renderLead(q, data);
   q('legend').innerHTML = LEGEND;
@@ -2258,7 +2263,10 @@ const OVERVIEW = HEAD + FLOW_TABS + `
   </div>
   <div id="view-workflows" role="tabpanel" aria-labelledby="tab-workflows" data-r="viewWorkflows" hidden>
     <p class="wf-pick"><label data-r="wfPickWrap" hidden>Workflow <select data-r="wfPick"></select></label><span data-r="wfOne" hidden></span> <span class="wf-note" data-r="wfNote"></span></p>
+    <div class="on-paper" data-r="wfBefore"></div>
+    <div class="on-paper" data-r="wfName"></div>
     <div class="wf-report" data-r="wfReport"></div>
+    <div class="on-paper" data-r="wfAfter"></div>
   </div>
   <div id="view-calc" role="tabpanel" aria-labelledby="tab-calc" data-r="viewCalc" hidden>
     <div class="sv-card sv-proj" data-r="svProj">
@@ -2468,6 +2476,19 @@ function renderSays(q, data) {
   q('svSaysSec').hidden = !html;
 }
 
+// run `before` and `after` around a print of the page, until `root` is drawn again: a host draws one report after
+// another into the same element, and an earlier report must not print into a later one
+const PRINTS = new WeakMap();
+function offPrint(root) {
+  for (const [type, f] of PRINTS.get(root) || []) window.removeEventListener(type, f);
+  PRINTS.delete(root);
+}
+function onPrint(root, before, after) {
+  if (!window.addEventListener) return;
+  PRINTS.set(root, [['beforeprint', before], ['afterprint', after]]);
+  for (const [type, f] of PRINTS.get(root)) window.addEventListener(type, f);
+}
+
 function renderOverview(root, data, { name = '', meta = [], showEvent = null, declareReadOnly = null, workflow = null, restored = false, brand = false, onNav = null } = {}) {
   const o = data.overview, names = workflowNames(data);
   let q = null, tab = null, current = null;
@@ -2489,12 +2510,41 @@ function renderOverview(root, data, { name = '', meta = [], showEvent = null, de
     return [rows.get(wf)?.runs != null ? plural(rows.get(wf).runs, 'run') : '', agents].filter(Boolean).join(' · ');
   };
   // the Workflows tab: one workflow's report in nested tabs, picked from a list when there are several
+  const metaOf = () => [plainName(name), ...meta].filter(Boolean);
   const drawWorkflow = wf => {
     current = wf;
     q('wfPick').value = wf;
     q('wfNote').textContent = note(wf);
-    nest = renderReport(q('wfReport'), data.reports[wf], { name: wf, meta: [plainName(name), ...meta].filter(Boolean), showEvent, declareReadOnly, restored, tabbed: true,
+    nest = renderReport(q('wfReport'), data.reports[wf], { name: wf, meta: metaOf(), showEvent, declareReadOnly, restored, tabbed: 'wf',
       onPart: id => { part = id; tellNav(); } });
+  };
+  // on paper there is no picker and no tab to open: every workflow prints, each under its name, in the picker's order.
+  // The picked one prints as it is on screen (the first, when none was opened); the others are drawn around it for
+  // the print and removed after it
+  const paperName = wf => {
+    // DISPLAY names one report's agents ("Agent 3"): a workflow that shares an agent's pseudonym keeps its own here
+    const display = DISPLAY;
+    DISPLAY = new Map();
+    const html = `<h2 class="wf-name">Workflow: ${stepName(wf)}</h2><p class="when">${esc(note(wf))}</p>`;
+    DISPLAY = display;
+    return html;
+  };
+  const clearPaper = () => { q('wfBefore').innerHTML = q('wfAfter').innerHTML = ''; };
+  const drawPaper = () => {
+    if (!names.length) return;
+    if (current == null) drawWorkflow(names[0]);
+    const display = DISPLAY, at = names.indexOf(current);  // each report drawn sets DISPLAY: put the open one's back
+    q('wfName').innerHTML = paperName(current);
+    clearPaper();
+    for (const [slot, list] of [['wfBefore', names.slice(0, at)], ['wfAfter', names.slice(at + 1)]]) {
+      const key = wf => `paper-${names.indexOf(wf)}`;
+      q(slot).innerHTML = list.map(wf => `${paperName(wf)}<div class="wf-report" data-r="${key(wf)}"></div>`).join('');
+      for (const wf of list) renderReport(q(key(wf)), data.reports[wf], { name: wf, meta: metaOf(), showEvent, declareReadOnly, restored, tabbed: key(wf) });
+    }
+    DISPLAY = display;
+    if (names.length < 2) return;
+    // a workflow's report runs over several pages: each of its headings says whose it is
+    for (const wf of names) q(wf === current ? 'wfReport' : `paper-${names.indexOf(wf)}`).querySelectorAll('.nest h3').forEach(h => { h.dataset.wf = wf.replace(HASH, '$1'); });
   };
   // redraw `root`, keeping what the host added: its buttons in .tools and anything after the sheet
   let own = new Set();
@@ -2518,7 +2568,7 @@ function renderOverview(root, data, { name = '', meta = [], showEvent = null, de
       // the spend leaves out calls with no price for their model; say how many
       const unpriced = reports.reduce((n, r) => n + (gapsOf(r).find(g => g.key === 'cost')?.unpriced || 0), 0);
       q('svEstimate').hidden = false;
-      q('svEstimate').textContent = ESTIMATED + (unpriced ? ` ${plural(unpriced, 'call')} ${unpriced === 1 ? 'has' : 'have'} no price, so the spend leaves ${unpriced === 1 ? 'it' : 'them'} out.` : '');
+      q('svEstimate').textContent = estimatedText('overview') + (unpriced ? ` ${plural(unpriced, 'call')} ${unpriced === 1 ? 'has' : 'have'} no price, so the spend leaves ${unpriced === 1 ? 'it' : 'them'} out.` : '');
     }
     const runs = (o.workflows || []).reduce((n, r) => n + (r.runs || 0), 0);
     const found = Object.entries(data.reports || {}).flatMap(([wf, r]) => (r?.summary?.findings || []).map(f => ({ wf, f })));
@@ -2558,6 +2608,7 @@ function renderOverview(root, data, { name = '', meta = [], showEvent = null, de
     if (id === 'workflows' && nest && partsOf(current).some(([k]) => k === to)) nest(to);
   };
   overview();
+  onPrint(root, drawPaper, clearPaper);
   if (workflow && data.reports[workflow]) show(workflow);
   return { show, overview: () => tab('savings'), go };
 }
@@ -2587,6 +2638,7 @@ function restoreNames(data, map) {
 
 function render(root, data, opts = {}) {
   const own = !!(opts.onNav && data?.overview && data.reports);  // the host's menu stands in for the tabs
+  offPrint(root);
   root.classList.toggle('host-nav', own);
   if (data && data.overview && data.reports) return renderOverview(root, data, opts);
   renderReport(root, data, opts);

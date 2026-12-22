@@ -436,6 +436,15 @@
   .sheet [role="tabpanel"][hidden] { display: block !important; }
   .sheet [role="tabpanel"].none { display: none !important; }
 }
+/* drawn for paper only: each workflow under its name, on a new page, and its name beside each of its headings */
+.sheet .on-paper { display: none; }
+@media print {
+  .sheet div.on-paper { display: block; }
+  .sheet b.on-paper { display: inline; }
+  .sheet .wf-name { break-before: page; break-after: avoid; }
+  .sheet .nest h3 { break-after: avoid; }
+  .sheet .nest h3[data-wf]::after { content: " · " attr(data-wf); font-weight: 400; color: var(--ink-2); }
+}
 
 /* the agent flow */
 .sheet .fl-none { margin-top: 16px; }
