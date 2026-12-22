@@ -2279,7 +2279,6 @@ const OVERVIEW = HEAD + FLOW_TABS + `
   <section class="says" data-r="svSaysSec" hidden>
     <h3>What your report says</h3>
     <ul class="pitch" data-r="svPitch"></ul>
-    <p class="sv-most" data-r="svSays" hidden></p>
     <p class="why" data-r="svMissing" hidden></p>
   </section>
   <section data-r="svActionsSec">
@@ -2382,10 +2381,12 @@ function savingsModel(data) {
   const rank = r => ({ low: 0, medium: 1, high: 2 }[r] ?? 1);
   const actions = [...groups.values()].sort((a, b) => rank(a.risk) - rank(b.risk) || b.saving - a.saving || a.wf.localeCompare(b.wf));
   also.sort((a, b) => b.f.saving - a.f.saving);
-  return { spend: t.spend || 0, saved: t.replaceable || 0, runs, workflows: (o.workflows || []).length, actions, also,
+  return { spend: t.spend || 0, saved: t.replaceable || 0, runs, workflows: (o.workflows || []).length,
+           savingRuns: (o.workflows || []).filter(w => w.replaceable > 0).reduce((n, w) => n + (w.runs || 0), 0), actions, also,
            waiting: [...waiting.values()].sort((a, b) => b.saving - a.saving),
            checked: Object.values(data.reports || {}).some(r => checkEntries(r)),
-           tiers: rt ? { ready: rt.low?.saving || 0, review: rt.medium?.saving || 0, investigate: rt.high?.count || 0 } : null };
+           tiers: rt ? { ready: rt.low?.saving || 0, review: rt.medium?.saving || 0,
+                          readyFindings: rt.low?.counted || 0, reviewFindings: rt.medium?.counted || 0, investigate: rt.high?.count || 0 } : null };
 }
 
 // one rounding for every figure: whole dollars once the total reaches $100, else cents; a total shown with its
@@ -2400,9 +2401,11 @@ const perRunMoney = v => v >= 0.01 ? money(v) : `$${v.toFixed(4)}`;
 function renderSavingsHead(q, m, spent) {
   const what = 'a rule, a script or a cache could replace';
   q('svStack').hidden = q('svLegend').hidden = !m.spend || !m.saved;
-  // beside the headline: the saving as a share of the spend, and how many runs it was seen in
+  // beside the headline: the saving as a share of the spend, and how many of the runs are in a workflow with a saving
+  // (the result doesn't say which runs each finding touched, so the page doesn't claim it per run)
   const facts = [m.spend ? [share(m.saved, m.spend) || '0%', 'Savings ratio', 'of the spend could be saved'] : null,
-    m.runs ? [count(m.runs), m.runs === 1 ? 'Run analyzed' : 'Runs analyzed', `in ${plural(m.workflows, 'workflow')}`] : null].filter(Boolean);
+    m.runs ? [count(m.runs), m.runs === 1 ? 'Run analyzed' : 'Runs analyzed', m.saved
+      ? `${count(m.savingRuns)} of ${count(m.runs)} (${share(m.savingRuns, m.runs)}) are in ${m.workflows === 1 ? 'the workflow' : 'workflows'} with a saving` : `in ${plural(m.workflows, 'workflow')}`] : null].filter(Boolean);
   q('svFacts').hidden = !facts.length;
   q('svFacts').innerHTML = facts.map(([n, label, note]) => `<div><dt>${label}</dt><dd><b>${n}</b><span>${note}</span></dd></div>`).join('');
   if (!m.spend) {
@@ -2416,13 +2419,15 @@ function renderSavingsHead(q, m, spent) {
   if (!m.saved) { q('svLead').textContent = `The report found no calls in this dataset that ${what}.`; return; }
   q('svLead').textContent = `That’s what went to calls ${what}, each call counted once.`;
   const pct = v => (100 * v / m.spend).toFixed(2) + '%';
-  const needed = `<span><i class="needed"></i>${money(Math.max(0, m.spend - m.saved))} needed work</span>`;
+  const needed = `<span><i class="needed"></i>${money(Math.max(0, m.spend - m.saved))} needed work · ${share(Math.max(0, m.spend - m.saved), m.spend)}</span>`;
   if (m.tiers) {
     const { ready, review } = m.tiers;
     q('svStack').innerHTML = `<i class="ready" style="width:${pct(ready)}"></i><i class="review" style="width:${pct(review)}"></i>`;
     q('svStack').setAttribute('aria-label', `Spend: ${money(ready)} ready to save, ${money(review)} to review first, ${money(m.spend - m.saved)} needed`);
-    q('svLegend').innerHTML = `<span><i class="ready"></i><b>${money(ready)}</b>${kind('candidate')} ready to save · low risk</span>` +
-      `<span><i class="review"></i><b>${money(review)}</b>${kind('candidate')} review first</span>${needed}`;
+    // each amount with its share of the spend and the findings behind it; a tier with nothing in it isn't listed
+    const tier = (cls, v, n, words) => v ? `<span><i class="${cls}"></i><b>${money(v)}</b>${kind('candidate')} ${words} · ${share(v, m.spend)} · ${plural(n, 'finding')}</span>` : '';
+    q('svLegend').innerHTML = tier('ready', ready, m.tiers.readyFindings, 'ready to save, low risk') +
+      tier('review', review, m.tiers.reviewFindings, 'review first') + needed;
     q('svInvestigate').hidden = !m.tiers.investigate;
     q('svInvestigate').innerHTML = m.tiers.investigate ? `<span class="pill invest">Investigate</span> Plus ${plural(m.tiers.investigate, 'finding')} to investigate: results that change for the same input. They aren’t priced until the cause is known.` : '';
   } else {  // a result from before risk tiers: one bar for all of it
@@ -2509,44 +2514,31 @@ function renderSavings(q, data) {
 // the workflows in the order the dataset lists them (most spend a rule could replace first), each with a report
 const workflowNames = data => (data.overview?.workflows || []).map(r => r.name).filter(n => data.reports?.[n]);
 
-// "What your report says" for the whole dataset: a few short lines, each a figure and what it rests on. A line is
-// left out when the result can't back it; every saving is marked candidate and all spend measured or estimated
-function pitch(data, m, spent) {
+// "What your report says" for the whole dataset: two lines, what a run could cost and where to start. A line is left
+// out when the result can't back it; every saving is marked candidate and all spend measured or estimated
+function pitch(m, spent) {
   if (!m.spend) return [];
   if (!m.saved) return [['Nothing to cut here.', 'The report found no calls that a rule, a script or a cache could replace.']];
   const lines = [], now = perRunMoney(m.spend / (m.runs || 1)), then = perRunMoney((m.spend - m.saved) / (m.runs || 1));
-  if (m.runs && now !== then) lines.push([`Your ${now} run could cost ${then}.`,
+  if (m.runs && now !== then) lines.push([`You could cut each run from ${now} to ${then}.`,
     `The average over ${plural(m.runs, 'run')}: ${now}${kind(spent)} today, ${then}${kind('candidate')} without the calls you could replace.`]);
-  if (m.tiers) {
-    const { ready, review } = m.tiers;
-    if (ready) lines.push([`${money(ready)} is ready to go first.`,
-      `Low risk in the runs analyzed, and a candidate until you replay it.${review ? ` Another ${money(review)}${kind('candidate')} needs your review.` : ''}`]);
-    else if (review) lines.push([`${money(review)} is waiting for your review.`, 'A candidate until you check the changes against past calls.']);
-  }
-  const a = [...m.actions].sort((x, y) => y.saving - x.saving)[0];
-  if (a && m.actions.length > 1) lines.push([`One kind of change gets you ${share(a.saving, m.saved)} of the saving.`,
-    `${esc(TITLE[a.type] || plainName(a.action || ''))} in ${stepName(a.wf)}${a.places.length > 1 ? `, in ${count(a.places.length)} places` : ''}: ${money(a.saving)}${kind('candidate')}.`]);
-  const rows = (data.overview?.workflows || []).filter(w => w.replaceable > 0), top = [...rows].sort((x, y) => y.replaceable - x.replaceable)[0];
-  if (top && m.workflows > 1) lines.push([`One workflow holds ${share(top.replaceable, m.saved)} of the saving.`,
-    `${stepName(top.name)}: ${money(top.replaceable)}${kind('candidate')} of the ${money(top.spend)}${kind(spent)} it spent.`]);
+  const a = m.actions[0];  // the first of "Do these first"
+  if (a) lines.push([`Start here to get ${share(a.saving, m.saved)} of the saving.`,
+    `${esc(TITLE[a.type] || plainName(a.action || ''))}${a.places.length > 1 ? ` in ${count(a.places.length)} places` : ''} in ${stepName(a.wf)}: ` +
+    `${money(a.saving)}${kind('candidate')}. <button class="link" type="button" data-start>Show me how</button>`]);
   return lines;
 }
 
-// the step that cost the most, of all workflows: { wf, node, cost }
-function costliest(data) {
-  const steps = Object.entries(data.reports || {}).flatMap(([wf, r]) => Object.values(r?.mine?.by_agent || {})
-    .flatMap(a => (a.actions || []).map(x => ({ wf, node: x.node, cost: x.total_cost || 0 }))));
-  return steps.sort((x, y) => y.cost - x.cost)[0];
-}
-
-// the lines, then the biggest cost and, when the data lacks something, that there may be more to find
+// the lines and, when the data lacks something, that there may be more to find
 function renderSays(q, data) {
-  const reports = Object.values(data.reports || {}), spent = spendKind(reports), m = savingsModel(data);
-  const lines = pitch(data, m, spent), top = costliest(data), many = m.workflows > 1;
+  const reports = Object.values(data.reports || {}), lines = pitch(savingsModel(data), spendKind(reports));
   q('svPitch').innerHTML = lines.map(([line, why]) => `<li><b>${line}</b><span>${why}</span></li>`).join('');
-  q('svSays').hidden = !m.spend || !top?.cost;
-  q('svSays').innerHTML = q('svSays').hidden ? '' : `<b>Biggest cost:</b> ${stepName(top.node)}${many ? ` in ${stepName(top.wf)}` : ''}, ` +
-    `${money(top.cost)}${kind(spent)}. That’s ${share(top.cost, m.spend)} of the spend.`;
+  q('svPitch').addEventListener('click', e => {  // to the first action, with its steps open
+    if (!e.target.closest('[data-start]')) return;
+    const how = q('svActions').querySelector('details');
+    if (how) how.open = true;
+    q('svActionsSec').scrollIntoView({ block: 'start' });
+  });
   const gaps = new Set(reports.flatMap(r => gapsOf(r).map(g => g.key))).size;
   q('svMissing').hidden = !gaps;
   q('svMissing').textContent = gaps ? `There may be more to find: your data is missing ${plural(gaps, 'kind')} of information (${SEE_GAPS.overview}).` : '';
