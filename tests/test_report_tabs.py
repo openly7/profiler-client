@@ -376,6 +376,15 @@ def test_one_workflow_prints_with_its_name_too(one):
     assert out["steps"]["text"] and out["wfAfter"]["text"] == ""
 
 
+def test_a_workflow_named_like_an_agent_prints_under_its_own_name(one):
+    # the same name gives the same pseudonym, and the report calls a pseudonymous agent "Agent 1"
+    agent, wf = one["reports"]["loan-application"]["graph"]["agent_graph"]["agents"][0]["id"], "h:" + "ab12cd3" + "0" * 57
+    data = json.loads(json.dumps(one).replace(f'"{agent}"', f'"{wf}"').replace('"loan-application"', f'"{wf}"'))
+    out = _render(data, [{"print": "beforeprint"}])
+    assert "Agent 1" in out["map"]["text"]
+    assert "ab12cd3" in out["wfName"]["text"] and "Agent" not in out["wfName"]["text"]
+
+
 def test_a_report_drawn_over_another_leaves_none_of_its_print_behind(many, one):
     assert _render(many)["heard"] == ["beforeprint", "afterprint"]
     out = _render(many, [{"again": one}, {"print": "beforeprint"}])

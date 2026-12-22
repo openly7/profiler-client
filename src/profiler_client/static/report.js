@@ -2521,7 +2521,14 @@ function renderOverview(root, data, { name = '', meta = [], showEvent = null, de
   // on paper there is no picker and no tab to open: every workflow prints, each under its name, in the picker's order.
   // The picked one prints as it is on screen (the first, when none was opened); the others are drawn around it for
   // the print and removed after it
-  const paperName = wf => `<h2 class="wf-name">Workflow: ${stepName(wf)}</h2><p class="when">${esc(note(wf))}</p>`;
+  const paperName = wf => {
+    // DISPLAY names one report's agents ("Agent 3"): a workflow that shares an agent's pseudonym keeps its own here
+    const display = DISPLAY;
+    DISPLAY = new Map();
+    const html = `<h2 class="wf-name">Workflow: ${stepName(wf)}</h2><p class="when">${esc(note(wf))}</p>`;
+    DISPLAY = display;
+    return html;
+  };
   const clearPaper = () => { q('wfBefore').innerHTML = q('wfAfter').innerHTML = ''; };
   const drawPaper = () => {
     if (!names.length) return;
