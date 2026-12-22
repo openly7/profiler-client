@@ -311,6 +311,9 @@
 @media (max-width: 700px) { .sheet .allfind tr.held td, .sheet .allfind tr.held td:first-child { padding-left: 8px; padding-right: 8px; } }
 .sheet .allfind .readq { margin-top: 6px; color: var(--ink); }
 .sheet .allfind tr.fold .link { min-height: 44px; padding: 0 4px; }  /* "+N smaller findings on the same calls" */
+/* on paper every finding prints, those the screen leaves out too, so the line that opens them has no use */
+@media screen { .sheet .allfind tr.print-row { display: none; } }
+@media print { .sheet .allfind tr.fold { display: none; } }
 .sheet .handoffs .tbl .link { padding: 0; text-align: left; }  /* "What to do", a link to the finding behind it */
 @media print { .sheet .handoffs .tbl .link { color: inherit; text-decoration: none; } }
 /* the held-out check: a badge per finding, its counts when opened; the same colours as the risk pills */
