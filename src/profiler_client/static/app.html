@@ -1,93 +1,125 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>profiler-client app</title>
+<title>AI Agent Profiler on this computer</title>
+<!-- page head -->
 <style>
-  :root { --bg: #f4f5f8; --card: #fff; --ink: #1d2030; --muted: #5b6075; --line: #d9dbe5; --accent: #3a3e9e; --bad: #a12a2a; }
-  @media (prefers-color-scheme: dark) {
-    :root { --bg: #15161c; --card: #1f2029; --ink: #e8e9f0; --muted: #a3a7ba; --line: #353747; --accent: #9ea3ff; --bad: #ff8f8f; }
-  }
-  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 "Helvetica Neue", Arial, sans-serif; }
-  main { max-width: 760px; margin: 0 auto; padding: 32px 16px 48px; }
-  h1 { font-size: 24px; margin: 0 0 4px; }
-  h2 { font-size: 18px; margin: 0 0 12px; }
-  h3 { font-size: 16px; margin: 20px 0 0; }
+  h1 { font-size: 32px; line-height: 1.12; font-weight: 750; letter-spacing: -.02em; margin: 12px 0 0; }
+  h2 { font-size: 21px; font-weight: 700; letter-spacing: -.01em; margin: 0 0 12px; }
+  h3 { font-size: 17px; font-weight: 700; margin: 24px 0 0; }
   p { margin: 0 0 12px; }
-  .lead, .note { color: var(--muted); }
-  .note { font-size: 14px; }
-  section { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 20px; margin-top: 20px; }
-  section[aria-disabled="true"] { opacity: .55; }
-  label { display: block; margin: 10px 0; }
-  label.check { display: flex; gap: 10px; align-items: flex-start; }
-  label.check input { margin-top: 5px; }
-  input[type=text], input[type=password], input[type=number] { font: inherit; color: inherit; background: var(--bg);
-    border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; width: 100%; box-sizing: border-box; }
-  .prices { display: flex; gap: 12px; }
-  .prices label { flex: 1; }
-  button, a.btn { font: 600 15px/1.2 inherit; font-family: inherit; background: var(--accent); color: var(--card); border: 0;
-    border-radius: 6px; padding: 9px 16px; cursor: pointer; text-decoration: none; display: inline-block; margin-top: 8px; }
-  button:disabled { opacity: .5; cursor: default; }
-  a.plain { color: var(--accent); margin-left: 14px; }
-  pre { white-space: pre-wrap; background: var(--bg); border-radius: 6px; padding: 12px; font-size: 13px; overflow-x: auto; }
-  .error { color: var(--bad); font-weight: 600; }
+  .lead { color: var(--ink-2); max-width: 62ch; margin-top: 8px; }
+  .note { color: var(--ink-2); font-size: 14px; }
+  .flow-wrap { max-width: 860px; margin: 0 auto; }
+  .flow { background: var(--sheet); border: 1px solid var(--rule); border-radius: 8px; margin-top: 18px; }
+  .track { display: grid; grid-template-columns: repeat(3, 1fr); list-style: none; margin: 0; padding: 0; border-bottom: 1px solid var(--rule); }
+  .track li { padding: 14px 20px; font-size: 15px; color: var(--ink-2); display: flex; gap: 10px; align-items: center; min-width: 0; }
+  .track li + li { border-left: 1px solid var(--rule); }
+  .track .n { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 13px;
+    background: var(--paper); color: var(--ink-2); box-shadow: inset 0 0 0 1.5px var(--rule); }
+  .track li[data-state="now"] { color: var(--ink); font-weight: 650; box-shadow: inset 0 -3px 0 var(--carbon); }
+  .track li[data-state="now"] .n { background: var(--carbon); color: var(--o7-on-accent); box-shadow: none; }
+  .track li[data-state="done"] .n { background: var(--pseudo); color: var(--carbon-deep); box-shadow: none; }
+  .pane { padding: 26px 28px 30px; }
+  .drop { display: block; position: relative; border: 2px dashed var(--o7-accent-mid); border-radius: 8px; padding: 36px 20px; text-align: center; cursor: pointer; }
+  .drop:hover, .drop.over { border-color: var(--carbon); background: var(--pseudo); }
+  .drop strong { display: block; font-size: 18px; overflow-wrap: anywhere; }
+  .drop span { display: block; color: var(--ink-2); font-size: 15px; margin-top: 4px; }
+  .drop input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  .drop:focus-within { outline: 3px solid var(--carbon); outline-offset: 2px; }
+  label.check { display: flex; gap: 10px; align-items: flex-start; margin: 14px 0; }
+  label.check input { width: 18px; height: 18px; margin: 3px 0 0; accent-color: var(--carbon); flex: none; }
+  .field { display: block; font-weight: 600; font-size: 15px; margin-top: 14px; }
+  .field input { display: block; width: 100%; margin-top: 6px; padding: 9px 10px; font: inherit; font-weight: 400; color: var(--ink); background: var(--sheet);
+    border: 1px solid var(--rule); border-radius: 6px; }
+  .field + .note { margin-top: 6px; }
+  .prices { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .run { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin-top: 22px; }
+  pre { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--paper); border: 1px solid var(--rule); border-radius: 6px; padding: 12px; margin: 0 0 16px;
+    font: 13px/1.5 var(--mono); }
+  code { font-family: var(--mono); font-size: 14px; }
+  .error { margin: 16px 0 0; padding: 10px 14px; border-radius: 6px; background: var(--o7-bad-bg); color: var(--o7-bad); }
+  .error:empty, .status:empty { display: none; }
+  .status { margin: 16px 0 0; }
   .trust { font-weight: 600; margin-bottom: 4px; }
-  a { color: var(--accent); }
-  .tiles { list-style: none; padding: 0; margin: 16px 0 8px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
-  .tiles li { border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; background: var(--bg); }
+  .tiles { list-style: none; padding: 0; margin: 12px 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  .tiles li { border: 1px solid var(--rule); border-radius: 6px; padding: 10px 12px; background: var(--paper); }
   .tiles b { display: block; font-size: 22px; line-height: 1.2; }
-  .tiles span { font-size: 14px; color: var(--muted); }
-  @media (max-width: 560px) { .tiles { grid-template-columns: repeat(2, 1fr); } }
-  [hidden] { display: none !important; }
+  .tiles span { font-size: 14px; color: var(--ink-2); }
+  .wait { display: flex; gap: 14px; align-items: center; }
+  .wait p { margin: 0; }
+  .spin { width: 22px; height: 22px; border-radius: 50%; border: 3px solid var(--pseudo); border-top-color: var(--carbon); animation: spin 1s linear infinite; flex: none; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
+  @media (max-width: 600px) {
+    h1 { font-size: 27px; }
+    .track li { padding: 12px 10px; font-size: 14px; gap: 6px; }
+    .pane { padding: 20px 16px 24px; }
+    .tiles { grid-template-columns: repeat(2, 1fr); }
+  }
 </style></head>
-<body><main>
-<h1>Find repeated work in your agent traces</h1>
+<body>
+<!-- page top -->
+<main class="wrap"><div class="flow-wrap">
+<h1>New report</h1>
 <p class="lead">This page runs on your computer. Your files are read here; only the prepared dataset, with names
 replaced by pseudonyms, is sent to Openly7. The report comes back here and is shown with your names.</p>
 
-<section id="choose">
-  <h2>1. Choose your trace files</h2>
-  <p class="note">Claude Code or Codex CLI sessions, OpenTelemetry OTLP JSON, OpenAI chat trajectories, or your own event
-  log (JSON or JSONL). Choose a session's subagent files too.</p>
-  <label>Trace files <input type="file" id="files" multiple></label>
+<div class="flow">
+<ol class="track" id="track" aria-label="Steps">
+  <li><span class="n">1</span><span>Choose files</span></li>
+  <li><span class="n">2</span><span>Check and send</span></li>
+  <li><span class="n">3</span><span>Report</span></li>
+</ol>
+
+<section class="pane" id="choose" aria-label="Choose files">
+  <label class="drop" id="drop">
+    <input type="file" id="files" multiple>
+    <strong id="chosen">Choose your trace files, or drop them here</strong>
+    <span>Claude Code or Codex CLI sessions, OpenTelemetry OTLP JSON, OpenAI chat trajectories, or your own event
+    log (JSON or JSONL). Choose a session's subagent files too.</span>
+  </label>
   <label class="check"><input type="checkbox" id="keepNames"> <span>Send workflow, agent, step and tool names as they are
     <span class="note">(single words only). Off: they are sent as pseudonyms.</span></span></label>
   <label class="check"><input type="checkbox" id="llmInputs"> <span>Include a fingerprint of what the model read (no text is sent)
     <span class="note">For each LLM call, one pseudonym of everything the model read so far, so the report can tell
     when a model call repeats. The prompt and the model's reply stay on this computer.</span></span></label>
-  <button type="button" id="prepare">Prepare</button>
+  <div class="run"><button class="btn" type="button" id="prepare">Prepare</button></div>
+  <p class="status" id="preparing" role="status"></p>
   <p class="error" id="prepareError" role="alert"></p>
 </section>
 
-<section id="send" aria-disabled="true">
-  <h2>2. Check and send</h2>
+<section class="pane" id="send" aria-label="Check and send" hidden>
+  <h2 id="summary" tabindex="-1"></h2>
+  <pre id="check" hidden></pre>
   <p class="trust" id="trust">Your prompts, replies and code are not sent to us. We receive numbers, the order of calls, public names such as model ids, and pseudonyms made with a key only you hold.</p>
   <p class="note"><a href="https://github.com/openly7/profiler-client/blob/main/docs/what-is-sent.md" target="_blank" rel="noopener">Exactly what is sent</a></p>
-  <p id="summary"></p>
-  <pre id="check" hidden></pre>
-  <label>Openly7 client token <input type="password" id="token" autocomplete="off" placeholder="pc_…"></label>
-  <p class="note">Make one on the Openly7 site under Client tokens. It is kept in this app's memory only, never saved.</p>
-  <div class="prices">
-    <label>$ per 1M input tokens <input type="number" id="priceIn" min="0" step="any"></label>
-    <label>$ per 1M output tokens <input type="number" id="priceOut" min="0" step="any"></label>
-  </div>
-  <p class="note" id="pricesNote">Optional: prices to cost model calls whose traces have no cost.</p>
   <h3 id="sent-h" hidden>What will be sent</h3>
   <ul class="tiles" id="sent" aria-labelledby="sent-h" hidden></ul>
   <p class="note" id="fingerprints" hidden></p>
   <p class="note" id="changing" hidden></p>
   <div id="keptList" hidden><p class="note">Names sent as they are, as the seal lists them:</p><ul></ul></div>
-  <button type="button" id="submit" disabled>Send to Openly7</button>
-  <p id="progress" role="status"></p>
+  <label class="field">Openly7 client token <input type="password" id="token" autocomplete="off" placeholder="pc_…"></label>
+  <p class="note">Make one on the Openly7 site under Client tokens. It is kept in this app's memory only, never saved.</p>
+  <div class="prices">
+    <label class="field">$ per 1M input tokens <input type="number" id="priceIn" min="0" step="any"></label>
+    <label class="field">$ per 1M output tokens <input type="number" id="priceOut" min="0" step="any"></label>
+  </div>
+  <p class="note" id="pricesNote" style="margin-top: 6px">Optional: prices to cost model calls whose traces have no cost.</p>
+  <div class="run">
+    <button class="btn" type="button" id="submit" disabled>Send to Openly7</button>
+    <button class="btn quiet" type="button" id="again">Choose other files</button>
+  </div>
   <p class="error" id="sendError" role="alert"></p>
 </section>
 
-<section id="done" hidden>
-  <h2>3. Your report</h2>
-  <p>The report is ready, with your names restored on this computer.</p>
-  <a class="btn" href="/report" target="_blank" rel="noopener">Open the report</a>
-  <a class="plain" href="/report.json" download="report.json">Save the report JSON</a>
-  <p class="note">The JSON keeps pseudonyms. Later, <code>profiler-client open report.json</code> shows it with your names again.</p>
+<section class="pane" id="wait" aria-label="Report" hidden>
+  <div class="wait"><div class="spin" aria-hidden="true"></div><p id="progress" role="status"></p></div>
 </section>
-</main>
+</div>
+</div></main>
+<script>
+/* page.js */
+</script>
 <script>
 (function () {
   const $ = id => document.getElementById(id);
@@ -99,6 +131,35 @@ replaced by pseudonyms, is sent to Openly7. The report comes back here and is sh
     if (!res.ok) throw new Error(data.error || `request failed (${res.status})`);
     return data;
   }
+
+  // one step on screen at a time, as on the site
+  const STEPS = ['choose', 'send', 'wait'];
+  function step(name) {
+    const at = STEPS.indexOf(name);
+    STEPS.forEach(id => { $(id).hidden = id !== name; });
+    [...$('track').children].forEach((li, i) => {
+      li.dataset.state = i < at ? 'done' : i === at ? 'now' : '';
+      if (i === at) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current');
+    });
+    scrollTo(0, 0);
+  }
+  step('choose');
+
+  let chosen = [];
+  function choose(list) {
+    chosen = [...list];
+    say('chosen', chosen.length ? chosen.length === 1 ? chosen[0].name : `${chosen.length.toLocaleString()} files chosen` : 'Choose your trace files, or drop them here');
+    say('prepareError');
+  }
+  $('files').addEventListener('change', e => choose(e.target.files));
+  for (const t of ['dragenter', 'dragover']) $('drop').addEventListener(t, e => { e.preventDefault(); $('drop').classList.add('over'); });
+  for (const t of ['dragleave', 'drop']) $('drop').addEventListener(t, () => $('drop').classList.remove('over'));
+  $('drop').addEventListener('drop', e => { e.preventDefault(); if (e.dataTransfer.files.length && !$('prepare').disabled) choose(e.dataTransfer.files); });
+  $('again').addEventListener('click', () => step('choose'));
+  $('newReport').addEventListener('click', () => {
+    if ($('wait').hidden) step('choose');  // a report being made stays on screen
+    OpenlyPage.close();
+  });
 
   // the tiles above Send: counted by the app from events.jsonl as it will be sent, never written here
   const defaultTrust = $('trust').textContent;
@@ -136,21 +197,19 @@ replaced by pseudonyms, is sent to Openly7. The report comes back here and is sh
   }
 
   $('prepare').addEventListener('click', async () => {
-    const chosen = [...$('files').files];
     say('prepareError');
     if (!chosen.length) return say('prepareError', 'Choose at least one trace file.');
     $('prepare').disabled = true;
     $('submit').disabled = true;
-    $('send').setAttribute('aria-disabled', 'true');
-    $('done').hidden = true;
     showSent(null);
+    $('files').disabled = true;
     try {
       await call('POST', '/api/reset', {});
       for (const [i, f] of chosen.entries()) {
-        say('summary', `Copying ${i + 1} of ${chosen.length}: ${f.name}`);
+        say('preparing', `Copying ${i + 1} of ${chosen.length}: ${f.name}`);
         await call('PUT', `/api/raw?name=${encodeURIComponent(f.name)}`, f);
       }
-      say('summary', 'Preparing…');
+      say('preparing', 'Preparing…');
       const options = { keep_names: $('keepNames').checked, llm_inputs: $('llmInputs').checked };
       const out = await call('POST', '/api/prepare', options);
       say('summary', `Prepared ${out.sessions.toLocaleString()} session(s), ${out.events.toLocaleString()} events.`);
@@ -161,13 +220,16 @@ replaced by pseudonyms, is sent to Openly7. The report comes back here and is sh
       }
       $('check').textContent = out.check;
       $('check').hidden = false;
-      $('send').setAttribute('aria-disabled', 'false');
       $('submit').disabled = false;
+      $('lastReport').hidden = true;  // a new dataset replaces the last one, and its report
+      say('sendError');
+      step('send');
+      $('summary').focus({ preventScroll: true });
     } catch (e) {
-      say('summary');
       say('prepareError', e.message);
     } finally {
-      $('prepare').disabled = false;
+      say('preparing');
+      $('prepare').disabled = $('files').disabled = false;
     }
   });
 
@@ -176,31 +238,42 @@ replaced by pseudonyms, is sent to Openly7. The report comes back here and is sh
     const pin = $('priceIn').value, pout = $('priceOut').value;
     if ((pin === '') !== (pout === '')) return say('sendError', 'Give both prices, or leave both empty.');
     $('submit').disabled = true;
-    $('prepare').disabled = true;
     say('progress', 'Sending the dataset…');
+    step('wait');
     try {
       await call('POST', '/api/submit', { token: $('token').value.trim(),
                                          prices: pin === '' ? null : [Number(pin), Number(pout)] });
       $('token').value = '';
-      for (;;) {
-        const s = await call('GET', '/api/status');
-        if (s.report) break;
-        if (s.status === 'FAILED' || s.status === 'EXPIRED' || s.status === 'CANCELLED')
-          throw new Error(s.error || `the analysis ${s.status.toLowerCase()}`);
-        say('progress', s.status === 'RUNNING' ? 'Openly7 is making the report…' : 'Waiting for Openly7 to start…');
-        await new Promise(r => setTimeout(r, 3000));
-      }
-      say('progress', '');
-      $('done').hidden = false;
-      $('done').scrollIntoView({ block: 'start' });
+      await finish(await call('GET', '/api/status'));
     } catch (e) {
-      say('progress');
+      step('send');
       say('sendError', e.message);
       $('submit').disabled = false;
-    } finally {
-      $('prepare').disabled = false;
     }
   });
+
+  // waits for the report of a dataset that was sent, from its status `s` on, then opens it
+  async function finish(s) {
+    while (!s.report) {
+      if (['FAILED', 'EXPIRED', 'CANCELLED'].includes(s.status)) throw new Error(s.error || `the analysis ${s.status.toLowerCase()}`);
+      say('progress', s.status === 'RUNNING' ? 'Openly7 is making the report…' : 'Waiting for Openly7 to start…');
+      await new Promise(r => setTimeout(r, 3000));
+      s = await call('GET', '/api/status');
+    }
+    location.href = '/report';
+  }
+
+  // coming back to this page: a report already made is in the menu, and one being made is waited for
+  async function resume() {
+    const s = await call('GET', '/api/status').catch(() => ({}));
+    $('lastReport').hidden = !s.report;
+    if ($('choose').hidden || !['QUEUED', 'RUNNING'].includes(s.status)) return;
+    step('wait');
+    finish(s).catch(e => { step('choose'); say('prepareError', e.message); });
+  }
+  // the browser's Back may bring this page as it was left, on the step that waited
+  addEventListener('pageshow', e => { if (e.persisted) { step('choose'); resume(); } });
+  resume();
 })();
 </script>
 </body></html>
