@@ -32,9 +32,9 @@ let input = ''; process.stdin.on('data', d => { input += d; }).on('end', () => {
   // a host that takes declarations; "declare <workflow>" opens that workflow and clicks the first button
   const declared = [], declareReadOnly = process.argv[2] === 'declare' ? (...args) => declared.push(args) : null;
   window.ProfilerReport.render(root, JSON.parse(input), { name: 'wf', declareReadOnly, workflow: process.argv[3] || null });
-  if (process.argv[3]) slots.get('all').on.click({ target: { closest: () => ({ dataset: { declare: '0' } }) } });
-  // CLICK: a button's dataset to click in All findings, after the first draw
-  if (process.env.CLICK) slots.get('all').on.click({ target: { closest: () => ({ dataset: JSON.parse(process.env.CLICK) }) } });
+  if (process.argv[3]) slots.get('steps').on.click({ target: { closest: () => ({ dataset: { declare: '0' } }) } });
+  // CLICK: a button's dataset to click in the steps table, after the first draw
+  if (process.env.CLICK) slots.get('steps').on.click({ target: { closest: () => ({ dataset: JSON.parse(process.env.CLICK) }) } });
   console.log(JSON.stringify({ ...Object.fromEntries([...slots].map(([k, e]) => [k, text(e)])), declared }));
 });
 """
@@ -270,20 +270,20 @@ def _finding(title, saving, risk="low", counted=True, held_out=None, observation
             "risk": risk, "risk_reasons": [], "counted": counted, "held_out": held_out, "covered_by": covered_by}
 
 
-def test_all_findings_lists_counted_findings_first_and_says_why_others_are_held_out():
+def test_findings_are_listed_counted_first_and_says_why_others_are_held_out():
     report = _report()
     report["summary"].update(risk_labels=LABELS, findings=[
         _finding("fetch_rates", 2.0, held_out="declaration", counted=False),
         _finding("kyc_lookup", 1.5),
         _finding("lookup_again", 0.5, "medium", counted=False, held_out="overlap"),
     ])
-    table = _render(report)["all"]
+    table = _render(report)["steps"]
     assert table.index("kyc_lookup") < table.index("fetch_rates") < table.index("lookup_again")
-    assert table.count('class="held"') == 2 and "$1.50" in table and "$2.00" in table
+    assert table.count('class="finding held"') == 2 and "$1.50" in table and "$2.00" in table
     assert "Does this step only read?</b> Not in the headline until you say so: declare it read-only" in table
     assert "a larger finding already counts" in table and "Needs review" in table
     # a host that takes declarations gets a button instead
-    hosted = _render(report, "declare")["all"]
+    hosted = _render(report, "declare")["steps"]
     assert 'data-declare="0"' in hosted and "until you say so" not in hosted
 
 
@@ -295,27 +295,33 @@ def test_a_workflow_opened_from_the_overview_hands_its_declarations_to_the_host(
                              "totals": {"spend": 10.0, "replaceable": 0, "findings": 0}},
                 "reports": {"wf": report}}
     out = _render(overview, "declare", "wf")
-    assert 'data-declare="0"' in out["all"] and "until you say so" not in out["all"]
+    assert 'data-declare="0"' in out["steps"] and "until you say so" not in out["steps"]
     assert out["declared"] == [[["fetch_rates"], "wf"]]  # the steps, and which workflow they belong to
 
 
 def _screen_and_print(table: str) -> tuple[str, list[str]]:
-    """All findings as the screen shows it, and the rows it adds for print only."""
+    """The steps table as the screen shows it, and the rows it adds for print only."""
     extra = r'<tr class="[^"]*print-row">.*?</tr>'
     return re.sub(extra, "", table), re.findall(extra, table)
 
 
-def test_all_findings_shows_ten_then_a_show_all_button_and_is_absent_from_older_results():
-    report = _report()
-    report["summary"].update(risk_labels=LABELS, findings=[_finding(f"step_{i}", 1.0 + i) for i in range(12)])
-    table, extra = _screen_and_print(_render(report)["all"])
-    assert table.count("<tr") == 11 and "Show all 12 findings" in table
-    assert len(extra) == 2 and "step_10" in extra[0] and "step_11" in extra[1]  # paper has the two it leaves out
+def _with_step(report: dict, *nodes: str) -> dict:
+    """The report with these steps in its table."""
+    report["mine"] = {"by_agent": {"sup": {"actions": [{"node": n, "occurrences": 4, "total_cost": 1.0} for n in nodes]}}}
+    return report
+
+
+def test_a_closed_steps_findings_are_drawn_for_print_only_and_none_from_older_results():
+    report = _with_step(_report(), "step")
+    report["summary"].update(risk_labels=LABELS, findings=[_finding("step", 1.0 + i) for i in range(12)])
+    table, extra = _screen_and_print(_render(report)["steps"])
+    assert len(extra) == 12 and ">12 findings</button>" in table and "$78.00" in table and "In a rule" not in table
     assert not any("data-row" in r for r in extra)  # a link to a finding never goes to a row the screen hides
-    table, extra = _screen_and_print(_render(report, click={"all": "all"})["all"])
-    assert table.count("<tr") == 13 and not extra  # all on screen: none is drawn twice
+    table, extra = _screen_and_print(_render(report, click={"finds": "0"})["steps"])
+    rows = re.findall(r'<tr data-row="(\d+)"', table)
+    assert rows == [str(i) for i in reversed(range(12))] and not extra  # largest first; none is drawn twice
     del report["summary"]["findings"]
-    assert _render(report).get("all", "") == ""
+    assert "finding" not in _render(report)["steps"]
 
 
 def _covered() -> dict:
@@ -330,46 +336,26 @@ def _covered() -> dict:
     return report
 
 
-def test_findings_a_counted_one_covers_fold_under_it_behind_one_line():
-    table, extra = _screen_and_print(_render(_covered(), "declare")["all"])
-    assert ["cache_a" in extra[0], "cache_b" in extra[1], len(extra)] == [True, True, 2]  # on paper, unfolded
-    rows = re.findall(r"<tr[^>]*>.*?</tr>", table)
-    assert len(rows) == 4  # the parent, its fold line, and the two held rows nothing covers
-    assert "route_bypass" in rows[0] and 'class="fold"' in rows[1] and "fetch_rates" in rows[2] and "no_gain" in rows[3]
-    assert '+2 smaller findings on the same calls' in rows[1] and 'aria-expanded="false"' in rows[1]
-    assert "cache_a" not in table and "cache_b" not in table
-    assert 'data-declare="3"' in rows[2]  # an uncovered held row keeps its question
+def test_a_finding_whose_step_the_table_does_not_have_is_still_listed():
+    table, extra = _screen_and_print(_render(_covered(), "declare")["steps"])
+    assert not extra and len(re.findall(r"<tr data-row", table)) == 5  # no step at all: every finding, open
+    table, extra = _screen_and_print(_render(_with_step(_covered(), "route_bypass"), "declare")["steps"])
+    assert len(extra) == 1 and "route_bypass" in extra[0]
+    assert table.index("route_bypass") < table.index("More findings") < table.index("fetch_rates") < table.index("cache_a")
 
 
-def test_the_rows_for_print_are_hidden_on_screen_and_the_fold_line_on_paper():
+def test_a_finding_a_counted_one_covers_says_so_and_is_not_asked_about():
+    table = _render(_covered(), "declare")["steps"]
+    rows = {i: r for i, r in re.findall(r'<tr data-row="(\d)"(.*?)</tr>', table, re.DOTALL)}
+    assert "held" not in rows["0"] and all('class="finding held"' in rows[i] for i in "1234")
+    # declaring a covered one would change nothing, the other already counts its calls
+    assert all(rows[i].count("a larger finding already counts these calls") == 1 and "data-declare" not in rows[i] for i in "12")
+    assert 'data-declare="3"' in rows["3"] and "No saving counted." in rows["4"]
+
+
+def test_the_rows_for_print_are_hidden_on_screen():
     css = (JS.parent / "report.css").read_text(encoding="utf-8")
     assert "@media screen { .sheet .allfind tr.print-row { display: none; } }" in css
-    assert "@media print { .sheet .allfind tr.fold { display: none; } }" in css
-
-
-def test_a_folded_finding_past_the_first_ten_prints_after_its_parent():
-    report = _report()
-    report["summary"].update(risk_labels=LABELS, findings=[
-        *(_finding(f"step_{i}", 1.0 + i) for i in range(12)), _finding("under_last", 0.1, counted=False, held_out="overlap", covered_by=11)])
-    extra = _screen_and_print(_render(report)["all"])[1]
-    assert [next(n for n in ("step_10", "step_11", "under_last") if n in r) for r in extra] == ["step_10", "step_11", "under_last"]
-
-
-def test_the_fold_line_opens_the_covered_findings_under_their_parent():
-    table = _render(_covered(), "declare", click={"covered": "0"})["all"]
-    rows = re.findall(r"<tr[^>]*>.*?</tr>", table)
-    assert [r for r in rows if 'class="held sub"' in r] == rows[2:4]
-    assert "cache_a" in rows[2] and "cache_b" in rows[3] and "Hide the 2 smaller findings" in rows[1]
-    # a covered finding isn't asked about: declaring it would change nothing, the parent already counts its calls
-    assert 'data-declare="1"' not in table and rows[2].count("a larger finding already counts these calls") == 1
-
-
-def test_rows_without_covered_by_are_listed_as_before():
-    report = _covered()
-    for r in report["summary"]["findings"]:
-        del r["covered_by"]
-    table = _render(report)["all"]
-    assert 'class="fold"' not in table and table.count('class="held"') == 4
 
 
 def _capacity(report: dict, by_agent=None) -> dict:
@@ -480,9 +466,9 @@ def test_a_rule_for_most_calls_needs_review_with_its_consistency_and_the_cost_it
                                            "saving": None, "observations": 1223}]
     page = _render(report)
     evidence = "A rule handles 85% of 1,223 calls, the rest falls back to the model. The calls the rule handles cost $0.397."
-    for slot in ("all", "first"):
+    for slot in ("steps", "first"):
         assert "Needs review: a rule for most calls" in page[slot] and evidence in page[slot]
-    assert "Not in the headline: needs review" in page["all"] and page["all"].count('class="held"') == 1
+    assert "Not in the headline: needs review" in page["steps"] and len(re.findall(r'class="finding held', page["steps"])) == 1
     assert "No saving counted" in page["first"]
 
 

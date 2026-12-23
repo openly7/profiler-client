@@ -101,45 +101,57 @@ def _finding(o: dict, **kw) -> dict:
     return {k: o.get(k) for k in ("type", "nodes", "title", "saving", "observations", "action")} | {"counted": True, "risk": "low"} | kw
 
 
-def test_a_step_whose_findings_are_listed_shows_its_repeats_and_a_link_only():
+def test_a_steps_findings_are_under_it_with_what_it_can_save_and_no_advice_twice():
     cache = {"type": "CACHE_RESULT", "nodes": ["det"], "title": "det", "saving": 1.5, "observations": 4, "action": "Cache it"}
     rule = {"type": "CONDITIONAL_LLM_BYPASS", "nodes": ["det"], "title": "det", "saving": 2.0, "observations": 4, "action": "Use a rule"}
     shared = {"type": "CROSS_AGENT_DUPLICATE", "nodes": ["non"], "title": "non", "saving": 0.7, "observations": 3, "action": "Fetch once"}
     report = _report(ACTIONS, [cache, rule, shared])
     report["summary"]["findings"] = [_finding(rule, counted=False), _finding(cache), _finding(shared)]
     page = _render(report)
-    repeats = {n: _cell(x, "Repeats") for n, x in _rows(page).items()}
-    # the repeats' own cost stays; the link goes to the finding the headline counts, though another saves more
-    assert repeats["det"] == ('<div class="find">3 of 4 calls, $1.50</div><div class="find">'
-                              '<button type="button" class="link" data-finding="1">See the findings</button></div>')
-    assert repeats["non"] == ('<div class="find">Same call by more than one agent in a run</div><div class="find">'
-                              '<button type="button" class="link" data-finding="2">See the finding</button></div>')
+    rows = _rows(page)
+    # only what the headline counts, though another saves more; the repeats' own cost stays in its column
+    assert re.sub("<[^>]+>", " ", _cell(rows["det"], "Can save")).split() == ["$1.50", "2", "findings"]
+    assert re.sub("<[^>]+>", " ", _cell(rows["non"], "Can save")).split() == ["$0.700", "1", "finding"]
+    assert _cell(rows["det"], "Repeats") == '<div class="find">3 of 4 calls, $1.50</div>'
+    assert "Can save" not in rows["few"]
     # the only advice left is about data the report needs, which no finding says
-    assert not any(act in page["steps"] for act in ("Cache it", "Use a rule", "Fetch once"))
     assert re.findall(r"<strong>Try:</strong> (\w+ \w+)", page["steps"]) == ["Only 0"]
-    assert "<li>The changes to try are listed under “All findings”.</li>" in page["says"]
+    assert "<li>The changes to try are under “Costs and findings”, each under its step.</li>" in page["says"]
 
 
-def test_a_finding_the_list_dropped_adds_no_advice_beside_the_link():
-    cache = {"type": "CACHE_RESULT", "nodes": ["non"], "title": "non", "saving": 1.0, "observations": 3, "action": "Cache it"}
-    unstable = {"type": "REVIEW_HIDDEN_STATE", "nodes": ["non"], "title": "non", "saving": None, "observations": 4, "action": "Find the cause"}
-    report = _report(ACTIONS, [cache, unstable])
-    report["summary"]["findings"] = [_finding(unstable, counted=False)]
-    page = _render(report)
-    assert _cell(_rows(page)["non"], "Repeats") == (
-        '<div class="find">2 of 3 calls, $1.00</div><div class="find">'
-        '<button type="button" class="link" data-finding="0">See the finding</button></div>')
-    assert "Cache it" not in page["steps"] and "Find the cause" not in page["steps"]
-
-
-def test_repeats_the_list_dropped_keep_their_cost_with_no_advice_and_no_link():
+def test_repeats_the_list_dropped_keep_their_cost_with_no_advice():
     cache = {"type": "CACHE_RESULT", "nodes": ["det"], "title": "det", "saving": 1.5, "observations": 4, "action": "Cache it"}
     report = _report(ACTIONS, [cache])
     report["summary"]["findings"] = []
     page = _render(report)
     assert _cell(_rows(page)["det"], "Repeats") == '<div class="find">3 of 4 calls, $1.50</div>'
-    assert "Cache it" not in page["steps"] and "data-finding" not in page["steps"]
+    assert "Cache it" not in page["steps"] and "Can save" not in page["steps"]
     assert "There are no changes to try yet." in page["says"]
+
+
+def test_the_same_step_in_two_agents_gets_each_its_own_finding():
+    opp = {"type": "CACHE_RESULT", "nodes": ["look"], "title": "look", "saving": 1.0, "observations": 4, "action": "Cache it"}
+    report = _report([], [{**opp, "identity": {"agent": a}} for a in ("one", "two")])
+    report["mine"]["by_agent"] = {a: {"actions": [_step("look", cost=3.0)]} for a in ("one", "two")}
+    report["summary"]["findings"] = [_finding(opp), _finding(opp)]  # an exact pair: the list names no agent
+    assert _render(report)["steps"].count(">1 finding</button>") == 2
+
+
+def test_a_finding_that_names_no_agent_goes_to_the_step_its_saving_fits():
+    # two agents have a step of one name; the list doesn't say whose finding each is, and no step saves more than it cost
+    finds = [{"type": "CONDITIONAL_LLM_BYPASS", "nodes": ["turn"], "title": "turn", "saving": x, "observations": 9, "action": "a"}
+             for x in (34.2, 31.4)]
+    report = _report([])
+    report["mine"]["by_agent"] = {"big": {"actions": [_step("turn", cost=34.5)]}, "small": {"actions": [_step("turn", cost=31.6)]}}
+    for order in (finds, finds[::-1]):
+        report["summary"]["findings"] = [_finding(f) for f in order]
+        cells = re.findall(r'data-label="Cost">\$([\d.]+)<.*?data-label="Can save"><b>\$([\d.]+)<', _render(report)["steps"], re.DOTALL)
+        assert cells == [("34.50", "34.20"), ("31.60", "31.40")]
+    # the next steps name the agent of an LLM turn: that wins
+    report["summary"]["next_steps"] = [{"type": finds[0]["type"], "title": "turn", "nodes": ["turn"], "step": "replay", "agent": "big",
+                                        "saving": 31.4, "observations": 9, "risk": "low", "turns": [{"title": "turn", "saving": 31.4, "observations": 9}]}]
+    report["summary"]["findings"] = [_finding(finds[1])]
+    assert re.search(r'\$34\.50.*?data-label="Can save"><b>\$31\.40<', _render(report)["steps"], re.DOTALL)
 
 
 def test_the_label_is_words_in_theme_colours():

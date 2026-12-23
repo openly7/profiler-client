@@ -196,7 +196,7 @@ def _workflow_view(report: dict) -> dict:
     if isinstance(risk_totals, dict):
         summary["risk_totals"] = {risk: _pick(t, ("count", "counted", "saving"))
                                   for risk, t in risk_totals.items() if isinstance(t, dict)}
-    # every finding, for All findings and the savings overview: what it is, where, its saving and risk, and
+    # every finding, for Costs and findings and the savings overview: what it is, where, its saving and risk, and
     # whether the headline counts it; never its inputs or outputs
     if "findings" in _pick(report.get("summary"), ("findings",)):
         summary["findings"] = [

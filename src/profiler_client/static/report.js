@@ -408,13 +408,13 @@ function renderMap(q, data, all = false) {
       `<text class="s" x="${b.x + 14}" y="${b.y + (s1 ? 59 : 50)}">${esc(s2)}${loop ? ` · ↻ ${esc(count(loop))}` : ''}</text>${badges.join('')}</g>`;
   });
   const left = graph.edges.length - links.length, unlinked = graph.nodes.filter(n => !joined.has(n.id)).length;
-  const more = left ? `<p class="more">${esc(`This map shows the ${count(links.length)} most-taken of ${plural(graph.edges.length, 'link')}. ${plural(left, 'link')}${unlinked ? ` and ${plural(unlinked, 'step')}` : ''} ${left + unlinked === 1 ? 'is' : 'are'} hidden to keep it readable; every step is in the table under “Where the money went”.`)} ` +
+  const more = left ? `<p class="more">${esc(`This map shows the ${count(links.length)} most-taken of ${plural(graph.edges.length, 'link')}. ${plural(left, 'link')}${unlinked ? ` and ${plural(unlinked, 'step')}` : ''} ${left + unlinked === 1 ? 'is' : 'are'} hidden to keep it readable; every step is in the table under “Costs and findings”.`)} ` +
       `<button type="button" class="link" data-map="all">Show all ${count(graph.edges.length)} links</button></p>`
     : all && graph.edges.length > MAP_LINKS ? `<p class="more">Showing all ${count(graph.edges.length)} links. <button type="button" class="link" data-map="less">Show only the most-taken</button></p>` : '';
   const present = Object.keys(MARK).filter(k => [...marks.values()].some(m => m.kinds.has(k)));
   const drawnKinds = Object.keys(LINK_KIND).filter(k => links.some(e => e.kind === k && e.from !== e.to && at.has(e.from) && at.has(e.to)));
   q('map').innerHTML = (present.length ? `<p class="legend marks">${present.map(k => `<span><i class="pill ${k}">${esc(MARK[k].badge)}</i>${esc(MARK[k].legend)}</span>`).join('')}` +
-    '<span>Select a marked step to see its rows under “Where the money went”</span></p>' : '') + `<div class="mapscroll"><svg viewBox="0 0 ${width} ${height}" style="min-width:${Math.round(width * MAP_MIN_SCALE)}px" role="group" aria-label="${esc(`Workflow map: ${plural(shown.length, 'step')}${banded ? ` in ${plural(bands.length, 'agent')}` : ''} and ${plural(paths.length, 'link')} across ${plural(graph.run_count, 'run')}`)}">` +
+    '<span>Select a marked step to see its rows under “Costs and findings”</span></p>' : '') + `<div class="mapscroll"><svg viewBox="0 0 ${width} ${height}" style="min-width:${Math.round(width * MAP_MIN_SCALE)}px" role="group" aria-label="${esc(`Workflow map: ${plural(shown.length, 'step')}${banded ? ` in ${plural(bands.length, 'agent')}` : ''} and ${plural(paths.length, 'link')} across ${plural(graph.run_count, 'run')}`)}">` +
     `<defs><marker id="mapArrow" ${ARROW}><path class="arrow" d="M0,0 L10,5 L0,10 z"/></marker>` +
     `<marker id="mapArrowHot" ${ARROW}><path class="arrow hot" d="M0,0 L10,5 L0,10 z"/></marker></defs>` +
     bandRects.join('') + paths.join('') + nodes.join('') + '</svg></div>' + more +
@@ -448,8 +448,8 @@ const gapsOf = data => (data.data_quality?.gaps || []).filter(gap => gap.key !==
 const costEstimated = data => (data.data_quality?.gaps || []).some(gap => gap.key === 'cost' && gap.status === 'estimated');
 // where a text sends the reader for the missing data: the same page when a workflow's report is drawn on its own, another
 // nested tab in the Workflows tab, another tab from the dataset's savings tab
-const SEE_GAPS = { page: 'see “What the report couldn’t see”', tabbed: 'see “What the report couldn’t see” under “Where the money went”',
-  overview: 'see “What the report couldn’t see” in Workflows, under “Where the money went”' };
+const SEE_GAPS = { page: 'see “What the report couldn’t see”', tabbed: 'see “What the report couldn’t see” under “Costs and findings”',
+  overview: 'see “What the report couldn’t see” in Workflows, under “Costs and findings”' };
 const estimatedText = at => `Cost estimated from tokens at your prices; the trace recorded none (${SEE_GAPS[at]}).`;
 
 // say so under the headline, where the dollar figures are read (the sub line is built here, so it is safe HTML)
@@ -507,7 +507,7 @@ function checkLine(e) {
   return CHECK_WHY[e.reason] || '';
 }
 const checkBadge = e => `<b class="ck" data-result="${esc(e.result)}">${esc(CHECK_HEAD[e.result])}</b>${checkLine(e) ? ` <span>${esc(checkLine(e))}</span>` : ''}`;
-// in "All findings": the badge, and on opening it the counts behind it
+// in a finding's row: the badge, and on opening it the counts behind it
 function checkDetail(e) {
   if (!e || !CHECK_HEAD[e.result]) return '';
   const nums = [['Matched', e.matched], ['Mismatched', e.mismatched], ['Not covered', e.not_covered], ['Held-out runs', e.held_out_runs]]
@@ -566,7 +566,13 @@ const chosen = s => s.decision_cost > 0 ? `<span class="note chosen">Choosing it
 
 // each step's answer: did the same input always get the same result?
 const ANSWER = { DETERMINISTIC: 'Deterministic', NON_DETERMINISTIC: 'Non-deterministic', INSUFFICIENT_EVIDENCE: 'Not enough evidence' };
-function renderSteps(q, data, showAllSteps, at = 'page') {
+// what the reader chose in the table, by its element, so every redraw keeps it: all steps or only those with something
+// to say, the steps whose findings are open, `saves` for the steps with findings alone (most saving first), and the host's declareReadOnly, if it has one
+const STEPS_VIEW = new WeakMap();
+function renderSteps(q, data, change = {}) {
+  const view = { all: false, open: new Set(), saves: false, declare: null, at: 'page', ...STEPS_VIEW.get(q('steps')), ...change };
+  STEPS_VIEW.set(q('steps'), view);
+  const { all: showAllSteps, open, at } = view, saves = view.saves && !!data.summary?.findings?.length;
   const t = data.summary?.totals || {}, opps = data.summary?.opportunities || [], replaceable = data.summary?.replaceable;
   const steps = Object.entries(data.mine?.by_agent || {}).flatMap(([agent, a]) => (a.actions || []).map(x => ({ ...x, agent, finds: [] })));
   for (const o of opps) {
@@ -575,21 +581,16 @@ function renderSteps(q, data, showAllSteps, at = 'page') {
     if (row) row.finds.push(o);
   }
   for (const s of steps) s.repeat = s.finds.filter(o => o.type === 'CACHE_RESULT').reduce((n, o) => n + (o.saving || 0), 0);
+  // each finding under its first step. An older result has no list of findings: the rows say it themselves (Try:)
+  const list = data.summary?.findings || [], inTable = !Array.isArray(data.summary?.findings);
+  const { rows: mineOf, rest, oppOf } = findingsByStep(data, steps);
+  const keyOf = s => `${s.agent} ${s.node}`;
+  for (const s of steps) s.found = mineOf.get(s) || [];
   steps.sort((a, b) => (b.total_cost || 0) - (a.total_cost || 0) || b.finds.length - a.finds.length);
-  const listed = steps.filter(s => s.total_cost > 0 || s.decision_cost > 0 || s.finds.length), shown = showAllSteps ? steps : listed;
+  const listed = steps.filter(s => s.total_cost > 0 || s.decision_cost > 0 || s.finds.length || s.found.length), counted = s => s.found.reduce((n, i) => n + (list[i].counted ? list[i].saving || 0 : 0), 0);
+  const shown = saves ? steps.filter(s => s.found.length).sort((a, b) => counted(b) - counted(a)) : showAllSteps ? steps : listed;
   const max = Math.max(0, ...steps.map(s => s.total_cost || 0)), cost = t.cost || 0;
   const repeated = steps.reduce((n, s) => n + s.repeat, 0), first = listed[0];
-
-  // "All findings" says what to change, what it saves and why. So this table keeps only a step's own repeats and
-  // links to its finding there: one the headline counts first, then the largest. A finding the list leaves out (the
-  // step's results vary) gives no advice here either. An older result has no list: this table says it all
-  const list = data.summary?.findings || [], inTable = !Array.isArray(data.summary?.findings), same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
-  const rowOfFinding = (o, agent) => list.findIndex(f => f.type === o.type && f.observations === o.observations && same(f.nodes, o.nodes) &&
-    same(f.saving, o.saving) && (f.agent == null || o.identity?.agent == null || f.agent === agent));
-  for (const s of steps) {
-    const at = s.finds.map(o => rowOfFinding(o, s.agent)).filter(i => i >= 0);
-    s.listed = at.sort((a, b) => !!list[b].counted - !!list[a].counted || (list[b].saving || 0) - (list[a].saving || 0));
-  }
 
   // the Repeats column says what was found and what it cost; the Try row says what to do about it
   const repeats = s => {
@@ -599,10 +600,7 @@ function renderSteps(q, data, showAllSteps, at = 'page') {
       lines.push(`${count(calls - cache.length)} of ${plural(calls, 'call')}${s.repeat ? `, ${money(s.repeat)}` : ''}` +
         (cache.length > 1 ? `<span class="note">across ${count(cache.length)} different inputs</span>` : ''));
     }
-    if (s.listed.length) {
-      if (s.finds.some(o => o.type === 'CROSS_AGENT_DUPLICATE')) lines.push(esc(KIND.CROSS_AGENT_DUPLICATE));
-      lines.push(`<button type="button" class="link" data-finding="${s.listed[0]}">${s.listed.length > 1 ? 'See the findings' : 'See the finding'}</button>`);
-    } else if (inTable) for (const type of Object.keys(KIND).filter(k => k !== 'CACHE_RESULT')) {
+    if (inTable) for (const type of Object.keys(KIND).filter(k => k !== 'CACHE_RESULT')) {
       const found = s.finds.filter(o => o.type === type);
       if (!found.length) continue;
       const saving = found.reduce((n, o) => n + (o.saving || 0), 0);
@@ -620,9 +618,9 @@ function renderSteps(q, data, showAllSteps, at = 'page') {
     ? `${plural(answered.length, 'step')}: ${count(tally('DETERMINISTIC'))} deterministic, ${count(tally('NON_DETERMINISTIC'))} non-deterministic, ${count(tally('INSUFFICIENT_EVIDENCE'))} not enough evidence` : '';
   q('answers').hidden = !answered.length;
   // older stored results carry no answer: no Answer column, the table as it was
-  const cols = answered.length ? 5 : 4;
+  const cols = 4 + !!answered.length + !!list.length;
   q('steps').querySelector('thead').innerHTML = `<tr><th>Step</th><th class="barh"><span class="sr">Share of spend</span></th><th class="num">Cost</th>${
-    answered.length ? '<th>Answer</th>' : ''}<th>Repeats</th></tr>`;
+    list.length ? '<th class="num">Can save</th>' : ''}${answered.length ? '<th>Answer</th>' : ''}<th>Repeats</th></tr>`;
   const tries = s => {
     const order = Object.keys(KIND), finds = [...s.finds].sort((x, y) => order.indexOf(x.type) - order.indexOf(y.type));
     const acts = [...new Set(finds.map(o => o.type === 'EXTRACT_DETERMINISTIC_SUBSTEP'
@@ -647,7 +645,7 @@ function renderSteps(q, data, showAllSteps, at = 'page') {
       ? `<b>${money(repeated)}</b> (${share(repeated, cost)}) went on repeated calls: the same input and the same result as an earlier call. Reusing those results instead of calling again would avoid that spend.`
       : 'The report found no repeated calls.',
     data.mode === 'diagnose' ? ''
-      : list.length ? 'The changes to try are listed under “All findings”.'
+      : list.length ? 'The changes to try are under “Costs and findings”, each under its step.'
       : toTry && inTable ? `There ${toTry === 1 ? 'is 1 change' : `are ${count(toTry)} changes`} to try, on the rows marked <strong>Try:</strong> in the table below.`
       : 'There are no changes to try yet.',
     needRuns ? `For ${plural(needRuns, 'step')}, the report can’t tell yet whether calls repeat: it needs more runs of this workflow.` : '',
@@ -656,28 +654,42 @@ function renderSteps(q, data, showAllSteps, at = 'page') {
   ];
   q('says').innerHTML = says.filter(Boolean).map(l => `<li>${l}</li>`).join('');
 
+  const finding = findingRows(q, data, cols, view.declare, oppOf);
+  q('onlySaves').hidden = !list.length;
+  q('onlySaves').querySelector('input').checked = saves;
+  view.keys = steps.map(keyOf);  // what a button's number stands for
+  view.keyOfFinding = new Map(steps.flatMap(s => s.found.map(i => [i, keyOf(s)])));
+  // what its findings save, each call counted once: the column adds up to the headline
+  const canSave = s => {
+    const n = counted(s);
+    return `<td class="num"${s.found.length ? ' data-label="Can save"' : ''}>${n ? `<b>${money(n)}</b>` : s.found.length ? '—' : ''}${s.found.length
+      ? `<button type="button" class="link finds-btn" data-finds="${steps.indexOf(s)}" aria-expanded="${open.has(keyOf(s))}">${plural(s.found.length, 'finding')}</button>` : ''}</td>`;
+  };
   const row = s => {
-    const acts = s.finds.length && !inTable ? [] : tries(s);
+    const acts = (s.finds.length || s.found.length) && !inTable ? [] : tries(s);
     return `<tr class="${acts.length ? 'has-try' : ''}" data-node="${esc(s.node)}">
-      <td data-label="Step">${stepName(s.node)}<span class="note">${plural(s.occurrences, 'call')}</span>${usage(s)}</td>
+      <td data-label="Step">${stepName(s.node)}${saves && agents.length > 1 ? `<span class="note">${stepName(s.agent)}</span>` : ''}<span class="note">${plural(s.occurrences, 'call')}</span>${usage(s)}</td>
       <td class="barcell"><div class="spendbar"><i style="width:${max ? 100 * (s.total_cost || 0) / max : 0}%"></i><i class="rep" style="width:${max ? 100 * s.repeat / max : 0}%"></i></div></td>
       <td class="num" data-label="Cost">${s.total_cost ? `${money(s.total_cost)}<span class="note">${share(s.total_cost, cost)}</span>` : '—<span class="note">none recorded</span>'}${chosen(s)}</td>
-      ${answered.length ? `<td${answer(s) ? ' data-label="Answer"' : ''}>${answer(s)}</td>` : ''}
+      ${list.length ? canSave(s) : ''}${answered.length ? `<td${answer(s) ? ' data-label="Answer"' : ''}>${answer(s)}</td>` : ''}
       <td data-label="Repeats">${repeats(s)}</td></tr>` +
-      (acts.length ? `<tr class="try" data-node="${esc(s.node)}"><td colspan="${cols}">${acts.map(a => `<strong>Try:</strong> ${a}`).join('<br>')}</td></tr>` : '');
+      (acts.length ? `<tr class="try" data-node="${esc(s.node)}"><td colspan="${cols}">${acts.map(a => `<strong>Try:</strong> ${a}`).join('<br>')}</td></tr>` : '') +
+      s.found.map(i => finding(i, open.has(keyOf(s)))).join('');
   };
   // more than one agent: its steps under its name, with its spend; its steps with no cost and no finding fold into one line
   const agents = [...new Set(steps.map(s => s.agent))];
   const ag = new Map((data.graph?.agent_graph?.agents || []).map(a => [a.id, a]));
   const spent = a => ag.get(a)?.cost ?? null;  // the agent map's figure: the rows overlap, so they don't add up to it
   agents.sort((x, y) => (spent(y) || 0) - (spent(x) || 0) || x.localeCompare(y));
-  const grouped = agents.length > 1 ? agents.map(a => {
+  const grouped = agents.length > 1 && !saves ? agents.map(a => {
     const mine = steps.filter(s => s.agent === a), rows = mine.filter(s => shown.includes(s)), folded = mine.length - rows.length;
     return `<tr class="agent"><th colspan="${cols}" scope="rowgroup">${stepName(a)}${spent(a) !== null
       ? ` <span class="k">${spent(a) ? `${money(spent(a))}, ${share(spent(a), cost)} of spend` : 'no cost recorded'}</span>` : ''}</th></tr>` + rows.map(row).join('') +
       (folded ? `<tr class="fold"><td colspan="${cols}">${plural(folded, 'more step')} recorded no cost and no repeats.</td></tr>` : '');
   }).join('') : null;
-  q('steps').querySelector('tbody').innerHTML = (grouped ?? shown.map(row).join('')) + (steps.length > listed.length ? `<tr class="more"><td colspan="${cols}">${showAllSteps
+  // a finding whose step the table doesn't have (an older or a partial result) is never lost: it is listed after the steps
+  const other = rest.length ? `${steps.length ? `<tr class="agent"><th colspan="${cols}" scope="rowgroup">More findings</th></tr>` : ''}${rest.map(i => finding(i, true)).join('')}` : '';
+  q('steps').querySelector('tbody').innerHTML = (grouped ?? shown.map(row).join('')) + other + (steps.length > listed.length && !saves ? `<tr class="more"><td colspan="${cols}">${showAllSteps
       ? `<button class="link" type="button" data-steps="less">Hide the steps with no cost and no repeats</button>`
       : `${plural(steps.length - listed.length, 'more step')} recorded no cost and no repeats. <button class="link" type="button" data-steps="all">Show them</button>`}</td></tr>` : '');
 }
@@ -739,24 +751,20 @@ const S_BETWEEN = `
     <h3>Between agents</h3>
     <p class="why">Calls more than one agent makes in the same run, with the same input and the same result. One fetch could serve them all.</p>
     <div data-r="between"></div>`;
-const S_ALL = `
-    <h3>All findings</h3>
-    <p class="why check" data-r="checkStrip" hidden></p>
-    <table class="tbl" data-r="all">
-      <thead><tr><th>What to change</th><th>Evidence</th><th>Risk</th><th class="num">In this dataset</th></tr></thead>
-      <tbody></tbody>
-    </table>
-    <p class="why">Most saving first. Greyed rows aren’t in the headline: each says why.</p>`;
 const S_MONEY = `
-    <h3>Where the money went</h3>
+    <h3>Costs and findings</h3>
+    <p class="why" data-r="stepsWhy" hidden>What each step cost and what you can save on it. Open a step’s findings to see what to change.</p>
+    <p class="why check" data-r="checkStrip" hidden></p>
     <p class="keys" aria-hidden="true"><span class="key"><b></b>Spend</span><span class="key"><b class="rep"></b>Spent on repeats</span></p>
     <p class="why" data-r="answers" hidden></p>
+    <label class="only" data-r="onlySaves" hidden><input type="checkbox"> Only steps with findings, most saving first</label>
     <table class="tbl" data-r="steps">
       <thead></thead>
       <tbody></tbody>
     </table>
     <p class="why">Each % is that step's share of the workflow's total spend. <code>llm_call ← X</code> is the model deciding what to do after X. A tool's cost includes the LLM calls that chose it, so those dollars also appear in the <code>llm_call</code> rows: rows overlap, and their % don't add up to 100. A dash: the trace records no cost for that step, as for most tool calls.</p>
-    <p class="why">Repeats are calls with the same input and the same result as an earlier call.</p>`;
+    <p class="why">Repeats are calls with the same input and the same result as an earlier call.</p>
+    <p class="why" data-r="savesWhy" hidden>“Can save” counts each call once, so it adds up to the headline. A finding on several steps is under its first one. Greyed findings aren’t counted: each says why.</p>`;
 const S_GAPS = `
     <h3>What the report couldn't see</h3>
     <dl class="gaps" data-r="gaps"></dl>`;
@@ -779,9 +787,7 @@ const SHEET = HEAD + S_TOP + `
   </section>
   <section class="between" data-r="betweenSection" hidden>` + S_BETWEEN + `
   </section>
-  <section class="allfind" data-r="allSection" hidden>` + S_ALL + `
-  </section>
-  <section>` + S_MONEY + `
+  <section class="allfind">` + S_MONEY + `
   </section>
   <section data-r="gapsSection">` + S_GAPS + `
   </section>` + FOOT;
@@ -792,8 +798,8 @@ const HANDOFFS_INTRO = `<div class="intro">
 const CAPACITY_INTRO = `<div class="intro">
   <p><b>How many LLM calls should you allow for one run?</b> <span data-r="capCover"></span> To set a rate limit, multiply this number by how many runs you expect per minute.</p></div>`;
 // the nested tabs of the Workflows tab, in order: id, label
-const WF_TABS = [['first', 'Do these first'], ['map', 'How your workflow runs'], ['handoffs', 'Handoffs'], ['all', 'All findings'],
-  ['money', 'Where the money went'], ['capacity', 'Capacity']];
+const WF_TABS = [['first', 'Do these first'], ['map', 'How your workflow runs'], ['handoffs', 'Handoffs'], ['money', 'Costs and findings'],
+  ['capacity', 'Capacity']];
 const NOTHING = label => `<p class="why nothing"><b class="on-paper">${label}: </b>Nothing to show here for this workflow.</p>`;  // on paper no tab names it
 // `uid` starts the ids that tie each tab to its panel, so the copies drawn for paper have ids of their own.
 // one workflow's report in the Workflows tab: its header and top lines are kept (the render fills them) but never shown
@@ -818,14 +824,10 @@ const WF_SHEET = uid => `
       <p class="why">${SHARE_WHY}</p>
     </section>` + NOTHING('Handoffs') + `
   </div>
-  <div role="tabpanel" id="${uid}-all" aria-labelledby="${uid}-tab-all" class="nest" data-r="nest-all" hidden>
-    <section class="allfind" data-r="allSection" hidden>` + S_ALL + `
+  <div role="tabpanel" id="${uid}-money" aria-labelledby="${uid}-tab-money" class="nest" data-r="nest-money" hidden>
+    <section class="allfind">` + S_MONEY + `
     </section>
     <section class="between" data-r="betweenSection" hidden>` + S_BETWEEN + `
-    </section>` + NOTHING('All findings') + `
-  </div>
-  <div role="tabpanel" id="${uid}-money" aria-labelledby="${uid}-tab-money" class="nest" data-r="nest-money" hidden>
-    <section>` + S_MONEY + `
     </section>
     <section data-r="gapsSection">` + S_GAPS + `
     </section>
@@ -961,7 +963,7 @@ function investigateList(found, many) {
     `${s.n > 1 ? ` <span class="k">(${count(s.n)} findings)</span>` : ''}</li>`;
   const more = all.length - INVESTIGATE_SHOWN;
   return `<ul class="inv">${all.slice(0, INVESTIGATE_SHOWN).map(line).join('')}</ul>` +
-    (more > 0 ? `<p class="k">And ${plural(more, 'more step')}, in each workflow’s All findings.</p>` : '');
+    (more > 0 ? `<p class="k">And ${plural(more, 'more step')}, in each workflow’s Costs and findings.</p>` : '');
 }
 // found: [{ wf, f }] for every finding these totals count, to name the high-risk ones; runs: for the empty tiles;
 // recorded: { unrecorded, workflows }, how many of the workflows lack their inputs
@@ -986,11 +988,6 @@ const riskLine = (n, labels) => {
   return `${labels[n.risk] || n.risk}${why.length ? `: ${why.join('; ')}` : ''}.`;
 };
 
-// "All findings": every finding, the ones the headline counts first; a held-out one says why it isn't counted.
-// A held finding a counted one covers (covered_by: same calls, saves at least as much) folds under that one,
-// behind a line that opens it; `open` holds the counted rows whose folded findings are shown. Paper has nothing to
-// click, so the rows the screen leaves out are drawn too, for print only (no data-row: a link never goes to one)
-const ALL_SHOWN = 10;
 const HELD = {
   overlap: 'Not in the headline: a larger finding already counts these calls.',
   no_saving: 'No saving counted.',
@@ -1004,37 +1001,55 @@ const HELD_UNRECORDED = {
 };
 const heldWhy = r => r.held_out === 'unrecorded' && HELD_UNRECORDED[r.type]
   ? `Not in the headline: ${HELD_UNRECORDED[r.type]}` : HELD[r.held_out] || '';
-function renderAll(q, data, showAll, declare, open = new Set()) {
-  const rows = data.summary?.findings, labels = data.summary?.risk_labels || {};
-  q('allSection').hidden = !Array.isArray(rows) || !rows.length;
-  if (q('allSection').hidden) return;
-  const checks = checkEntries(data), checkOf = new Map((checks || []).map(e => [e.row, e]));
+// the findings of each step, as places in data.summary.findings: the ones the headline counts first, then the largest. A
+// finding belongs to the first of its steps; its agent, when the list doesn't name it, is the one of the same
+// opportunity, each taken once (`oppOf`). `rest`: the findings whose step the table doesn't have
+function findingsByStep(data, steps) {
+  const list = data.summary?.findings || [], opps = data.summary?.opportunities || [], taken = new Set(), oppOf = new Map(), rows = new Map(), rest = [], placed = new Map();
+  const turns = (data.summary?.next_steps || []).flatMap(n => (n.turns || []).map(t => ({ ...t, agent: n.agent })));
+  const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  list.forEach((f, i) => {
+    const o = opps.find(x => !taken.has(x) && x.type === f.type && x.observations === f.observations && same(x.nodes, f.nodes) && same(x.saving, f.saving) &&
+      (f.agent == null || x.identity?.agent == null || x.identity.agent === f.agent));
+    if (o) { taken.add(o); oppOf.set(i, o); }
+    const node = (f.nodes || [f.title])[0], named = steps.filter(x => x.node === node);
+    const agent = f.agent ?? o?.identity?.agent ?? turns.find(t => t.title === node && t.saving === f.saving)?.agent;
+    // several agents have a step of this name and nothing says whose it is: the one whose cost, less what is already
+    // under it, the saving fits most closely, as a step never saves more than it cost
+    const room = x => (x.total_cost || 0) - (placed.get(x) || 0) - (f.saving || 0);
+    const s = named.find(x => x.agent === agent) || (named.length > 1 && f.saving
+      ? named.filter(x => room(x) >= -1e-9).sort((a, b) => room(a) - room(b))[0] : null) || named[0];
+    if (s && f.counted) placed.set(s, (placed.get(s) || 0) + (f.saving || 0));
+    if (s) rows.set(s, [...(rows.get(s) || []), i]); else rest.push(i);
+  });
+  const order = (a, b) => !!list[b].counted - !!list[a].counted || (list[b].saving || 0) - (list[a].saving || 0) || a - b;
+  for (const at of [...rows.values(), rest]) at.sort(order);
+  return { rows, rest, oppOf };
+}
+
+// a finding's line in the steps table: what to change, the evidence, the risk and the saving; a held-out one says why it
+// isn't counted. Paper has nothing to click, so a closed step's findings are drawn too, for print only (no data-row:
+// a link never goes to one)
+function findingRows(q, data, cols, declare, oppOf) {
+  const rows = data.summary?.findings || [], labels = data.summary?.risk_labels || {};
+  const checks = rows.length ? checkEntries(data) : null, checkOf = new Map((checks || []).map(e => [e.row, e]));
+  q('stepsWhy').hidden = q('savesWhy').hidden = !rows.length;
   q('checkStrip').hidden = !checks;
   if (checks) q('checkStrip').textContent = `Held-out check: ${SPLIT.map(([k, label]) =>
     `${count(checks.filter(e => checkState(e.result) === k).length)} ${k === 'passed' ? 'passed' : k === 'failed' ? 'failed' : label.toLowerCase()}`).join(', ')}.`;
-  const parentOf = r => (r.counted || !rows[r.covered_by]?.counted ? null : r.covered_by);
-  const under = new Map();
-  rows.forEach(r => { const p = parentOf(r); if (p !== null) under.set(p, [...(under.get(p) || []), r]); });
-  const top = [...rows.filter(r => r.counted), ...rows.filter(r => !r.counted && parentOf(r) === null)];
-  // held out until its step is declared read-only: the question, and the host's button or how to answer it
-  const why = r => r.counted ? '' : parentOf(r) !== null ? esc(HELD.overlap) : r.held_out !== 'declaration' ? esc(heldWhy(r))
-    : `<b>Does this step only read?</b> ${declare ? `<button type="button" class="btn-map" data-declare="${rows.indexOf(r)}">Declare it read-only</button>`
+  // held out until its step is declared read-only: the question, and the host's button or how to answer it. A finding a
+  // counted one covers isn't asked about: declaring it would change nothing
+  const why = (r, i) => r.counted ? '' : rows[r.covered_by]?.counted ? esc(HELD.overlap) : r.held_out !== 'declaration' ? esc(heldWhy(r))
+    : `<b>Does this step only read?</b> ${declare ? `<button type="button" class="btn-map" data-declare="${i}">Declare it read-only</button>`
       : 'Not in the headline until you say so: declare it read-only (Tell us about the agent), then analyze again.'}`;
-  const tr = (r, sub, onScreen) =>
-    `<tr${onScreen ? ` data-row="${rows.indexOf(r)}"` : ''}${r.counted && onScreen ? '' : ` class="${[!r.counted && 'held', sub && 'sub', !onScreen && 'print-row'].filter(Boolean).join(' ')}"`}><td><b>${esc(title(r))}</b><span class="note">${(r.nodes || [r.title]).map(stepName).join(' → ')}</span>` +
-    `${checkDetail(checkOf.get(rows.indexOf(r)))}${why(r) ? `<span class="note readq">${why(r)}</span>` : ''}</td><td data-label="Evidence">${esc(evidenceOf(r))}</td>` +
-    `<td data-label="Risk">${esc(labels[r.risk] || r.risk)}</td><td class="num" data-label="In this dataset">${r.saving ? money(r.saving) : '—'}</td></tr>`;
-  const fold = (r, onScreen) => {
-    const i = rows.indexOf(r), kids = under.get(i);
-    if (!kids) return '';
-    const isOpen = open.has(i);
-    return (onScreen ? `<tr class="fold"><td colspan="4"><button type="button" class="link" data-covered="${i}" aria-expanded="${isOpen}">` +
-      `${isOpen ? `Hide the ${count(kids.length)} smaller ${kids.length === 1 ? 'finding' : 'findings'}` : `+${count(kids.length)} smaller ${kids.length === 1 ? 'finding' : 'findings'} on the same calls`}</button></td></tr>` : '') +
-      kids.map(k => tr(k, true, onScreen && isOpen)).join('');
+  return (i, onScreen) => {
+    const r = rows[i], note = why(r, i), o = oppOf.get(i), agents = o ? sharedBy(o) : [];
+    return `<tr${onScreen ? ` data-row="${i}"` : ''} class="${['finding', !r.counted && 'held', !onScreen && 'print-row'].filter(Boolean).join(' ')}"><td colspan="${cols}"><div class="fi">` +
+      `<div class="fi-what"><b>${esc(title(r))}</b><span class="note">${(r.nodes || [r.title]).map(stepName).join(' → ')}</span>` +
+      `<span class="fi-ev">${esc(evidenceOf(r))}</span>${agents.length > 1
+        ? `<span class="fi-ev">Agents: ${agents.map(stepName).join(' · ')}${o.action ? `. ${shortHashes(o.action)}.` : ''}</span>` : ''}${checkDetail(checkOf.get(i))}${note ? `<span class="note readq">${note}</span>` : ''}</div>` +
+      `<div class="fi-risk">${esc(labels[r.risk] || r.risk)}</div><div class="fi-save">${r.saving ? `<b>${money(r.saving)}</b>` : '—'}</div></div></td></tr>`;
   };
-  q('all').querySelector('tbody').innerHTML = top.map((r, i) => [r, showAll || i < ALL_SHOWN]).map(([r, onScreen]) => tr(r, false, onScreen) + fold(r, onScreen)).join('') +
-    (top.length > ALL_SHOWN
-      ? `<tr class="more"><td colspan="4"><button type="button" class="btn-map" data-all="${showAll ? 'fewer' : 'all'}">${showAll ? `Show the first ${ALL_SHOWN}` : `Show all ${count(top.length)} findings`}</button></td></tr>` : '');
 }
 
 // "Do these first": the server's next steps, at most three
@@ -1089,9 +1104,11 @@ function turnsCard(n, i, labels, onMap) {
 
 // "Between agents": each finding a call more than one agent repeats within a run, naming the agents
 function renderBetween(q, data) {
-  const found = (data.summary?.opportunities || []).filter(o => sharedBy(o).length > 1);
+  // those the steps table lists are said there; what is left is one the server's list leaves out, or an older result
+  const keyOf = o => `${o.type} ${rowOf(o)}`, said = new Set([...findingsByStep(data, []).oppOf.values()].map(keyOf));
+  const found = (data.summary?.opportunities || []).filter(o => sharedBy(o).length > 1 && !said.has(keyOf(o)));
   const seen = new Set(), rows = found.filter(o => {  // one card per step: a cache finding per agent shares its note
-    const key = `${o.type} ${rowOf(o)}`;
+    const key = keyOf(o);
     return !seen.has(key) && seen.add(key);
   });
   q('betweenSection').hidden = !rows.length;
@@ -1117,8 +1134,13 @@ const pickOnMap = (q, ids) => q('map').querySelectorAll('g[data-node]').forEach(
 function showStepRows(q, data, ids, nest) {
   const rows = () => [...q('steps').querySelectorAll('tr[data-node]')].filter(tr => ids.has(tr.dataset.node));
   let found = rows();
-  if (new Set(found.map(tr => tr.dataset.node)).size < ids.size && q('steps').querySelector('button[data-steps="all"]')) {
-    renderSteps(q, data, true);
+  const missing = () => new Set(found.map(tr => tr.dataset.node)).size < ids.size;
+  if (missing() && STEPS_VIEW.get(q('steps')).saves) {  // only the steps with findings are listed: list the others too
+    renderSteps(q, data, { saves: false });
+    found = rows();
+  }
+  if (missing() && q('steps').querySelector('button[data-steps="all"]')) {
+    renderSteps(q, data, { all: true });
     found = rows();
   }
   q('steps').querySelectorAll('tr.hl').forEach(tr => tr.classList.remove('hl'));
@@ -1653,37 +1675,31 @@ function renderReport(root, data, { name = '', meta = [], showEvent = null, decl
   const acText = agentCountText(data.graph?.agent_graph);
   q('agentcount').innerHTML = acText ? `The input has ${acText}.` : '';
   q('agentcount').hidden = !acText;
-  renderSteps(q, data, false);
+  renderSteps(q, data, { all: false, open: new Set(), saves: false, declare: declareReadOnly });
+  q('onlySaves').addEventListener('change', e => renderSteps(q, data, { saves: e.target.checked }));
   drawMap(false);
   q('steps').addEventListener('click', e => {
-    const b = e.target.closest('button[data-steps]');
-    if (b) renderSteps(q, data, b.dataset.steps === 'all'); else toFinding(e);
-  });
-  let allShown = false;
-  const allOpen = new Set();
-  renderAll(q, data, allShown, declareReadOnly, allOpen);
-  q('all').addEventListener('click', e => {
-    const b = e.target.closest('button[data-all], button[data-declare], button[data-covered]');
+    const b = e.target.closest('button[data-steps], button[data-finds], button[data-declare]');
     if (!b) return;
     if (b.dataset.declare) return declareReadOnly(data.summary.findings[b.dataset.declare].nodes, data.observe?.selected_workflow ?? null);
-    if (b.dataset.covered) {
-      const i = Number(b.dataset.covered);
-      if (!allOpen.delete(i)) allOpen.add(i);
-    } else allShown = b.dataset.all === 'all';
-    renderAll(q, data, allShown, declareReadOnly, allOpen);
-    if (b.dataset.covered) q('all').querySelector(`button[data-covered="${b.dataset.covered}"]`)?.focus();
+    if (b.dataset.steps) return renderSteps(q, data, { all: b.dataset.steps === 'all' });
+    const { open, keys } = STEPS_VIEW.get(q('steps')), key = keys[b.dataset.finds];
+    if (!open.delete(key)) open.add(key);
+    renderSteps(q, data);
+    q('steps').querySelector(`button[data-finds="${b.dataset.finds}"]`)?.focus();
   });
 
-  // a handoff's "What to do" and a step's "See the finding" go to the finding: opens All findings, and the list or the
-  // fold the row is in
+  // a handoff's "What to do" goes to its finding, opening its step's findings
   const toFinding = e => {
     const b = e.target.closest('button[data-finding]');
     if (!b) return;
-    const i = Number(b.dataset.finding), f = data.summary.findings[i], row = () => q('all').querySelector(`tr[data-row="${i}"]`);
-    if (!f.counted && data.summary.findings[f.covered_by]?.counted) allOpen.add(f.covered_by);
-    renderAll(q, data, allShown, declareReadOnly, allOpen);
-    if (!row()) renderAll(q, data, allShown = true, declareReadOnly, allOpen);
-    if (nest) nest('all');
+    const row = () => q('steps').querySelector(`tr[data-row="${Number(b.dataset.finding)}"]`);
+    if (!row()) {
+      const { open, keyOfFinding } = STEPS_VIEW.get(q('steps'));
+      open.add(keyOfFinding.get(Number(b.dataset.finding)));
+      renderSteps(q, data);
+    }
+    if (nest) nest('money');
     row()?.classList.add('hl');
     row()?.scrollIntoView({ block: 'center', behavior: 'smooth' });
   };
@@ -2362,7 +2378,7 @@ function savingsModel(data) {
         waiting.get(key).saving += f.saving;
         continue;
       }
-      if (!f.counted) continue;  // other findings already count its calls: each workflow's All findings lists it
+      if (!f.counted) continue;  // other findings already count its calls: each workflow's Costs and findings lists it
       const at = LLM_AT.exec(f.title || '');
       const key = [wf, f.type, f.risk, at ? '@llm' : f.title].join('\u0000');
       if (!groups.has(key)) groups.set(key, { wf, type: f.type, risk: f.risk, action: f.action, title: at ? null : f.title,
@@ -2643,7 +2659,9 @@ function renderOverview(root, data, { name = '', meta = [], showEvent = null, de
     q('svAll').hidden = !names.length;
     q('viewSavings').addEventListener('click', e => {
       const to = e.target.closest('[data-go]')?.dataset.go;
-      if (to) go(to, 'all');
+      if (!to) return;
+      go(to, 'money');
+      if (to === 'workflows') renderSteps(q, data.reports[current], { saves: true });  // "See all findings"
     });
   });
   const show = wf => {
@@ -2654,7 +2672,8 @@ function renderOverview(root, data, { name = '', meta = [], showEvent = null, de
     root.querySelector('#tab-workflows')?.focus?.({ preventScroll: true });
     root.scrollIntoView?.({ block: 'start' });
   };
-  const go = (id, to) => {
+  const go = (id, part) => {
+    const to = part === 'all' ? 'money' : part;  // a host's saved place from before the two tables were one
     if (!VIEWS.some(([v]) => v === id)) return;
     tab(id);
     if (id === 'workflows' && nest && partsOf(current).some(([k]) => k === to)) nest(to);
