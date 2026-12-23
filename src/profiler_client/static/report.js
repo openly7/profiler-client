@@ -2259,6 +2259,7 @@ const OVERVIEW = HEAD + FLOW_TABS + `
   </section>
   <div class="sv-foot">
     <p class="sv-legend" data-r="svLegend" hidden></p>
+    <p class="sv-price" data-r="svPrice" hidden></p>
     <button class="link" type="button" data-go="workflows" data-r="svAll">See all findings</button>
     <button class="link" type="button" data-go="calc" data-r="svCalc">Monthly calculator</button>
     <details class="sv-about"><summary>About these numbers</summary>
@@ -2460,6 +2461,16 @@ function renderProjection(q, m, n) {
   q('svOutReady').textContent = m.tiers ? `could be saved · ${p.usd(p.rnd(ready))} of it ready now` : 'could be saved';
 }
 
+// what 1M tokens cost across the dataset: its spend over its tokens, input and output together. Left out where some
+// calls have tokens but no cost, as the average would come out too low
+function renderTokenPrice(q, m, reports) {
+  const used = reports.reduce((n, r) => n + (r.summary?.totals?.tokens || 0), 0);
+  const uncosted = reports.some(r => gapsOf(r).some(gap => gap.key === 'cost' && gap.status !== 'estimated'));
+  q('svPrice').hidden = !m.spend || !used || uncosted;
+  q('svPrice').textContent = q('svPrice').hidden ? ''
+    : `1M tokens cost ${money(m.spend / used * 1e6)} on average here, input and output together (${tokens(used)} tokens in all).`;
+}
+
 // savings one answer would add: steps whose repeats count once someone says they only read. "Up to": the
 // analysis picks again once they're declared, so it may keep less than the sum
 function renderWaiting(q, m) {
@@ -2477,6 +2488,7 @@ function renderSavings(q, data) {
   const m = savingsModel(data);
   const reports = Object.values(data.reports || {});
   renderSavingsHead(q, m, spendKind(reports), { unrecorded: reports.filter(inputsUnrecorded).length, workflows: reports.length });
+  renderTokenPrice(q, m, reports);
   renderWaiting(q, m);
   // with no saving, what was held back is the answer, so it stands under the headline; else it's a note
   renderHeld(q(m.saved ? 'svHeld' : 'svHeldTop'), data.overview?.held_unrecorded);

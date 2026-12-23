@@ -477,7 +477,7 @@ GROUPED_WHY = {
 
 # the tabbed layout's own slots, which no page had before, and the two it removed
 NEW_LAYOUT = {"svSays", "svSaysSec", "wfPick", "wfPickWrap", "wfOne", "wfNote", "wfReport", "wfTabs", "viewWorkflows", "viewCalc", "capCover",
-              "svFacts", "svMissing", "svCounted", "svHeldTop", "svAll", "svCalc", "viewSavings"}
+              "svFacts", "svMissing", "svCounted", "svHeldTop", "svAll", "svCalc", "svPrice", "viewSavings"}
 REMOVED = {"workflows", "back"}
 # the savings tab's rewording: slots it dropped, and slots that say it in other words but with the same money figures
 SAVINGS_REMOVED = {"svActionsNote", "svAlso", "totals", "risks"}
