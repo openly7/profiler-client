@@ -2253,13 +2253,9 @@ const OVERVIEW = HEAD + FLOW_TABS + `
     <div class="sv-stack" data-r="svStack" role="img" hidden></div>
     <dl class="sv-facts" data-r="svFacts"></dl>
   </div>
-  <div class="sv-main">
-    <div class="sv-start" data-r="svStart"></div>
-    <div class="sv-plan" data-r="svPlan"></div>
-  </div>
   <section data-r="svActionsSec" hidden>
-    <h3>Next in line</h3>
-    <div class="sv-cards" data-r="svActions"></div>
+    <h3>Recommendations</h3>
+    <ol class="sv-recs" data-r="svActions"></ol>
   </section>
   <div class="sv-foot">
     <p class="sv-legend" data-r="svLegend" hidden></p>
@@ -2323,7 +2319,7 @@ function actionWhy(a) {
   return [all, ...reasons.filter(r => !/\d/.test(r)).slice(0, 1)].join('; ');
 }
 const andList = xs => xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`;
-const TOP_ACTIONS = 3;
+const TOP_ACTIONS = 3, ORDER = ['Start here', 'Next', 'After that'];
 
 // The overview's figures from the result: totals and risk tiers from `overview`, actions from each workflow's
 // counted findings. One step's LLM calls, split by what came before them (llm_call ← X), are one action.
@@ -2390,9 +2386,8 @@ function renderSavingsHead(q, m, spent) {
   if (m.runs) facts.push([m.workflows > 1 ? `Runs in ${count(m.workflows)} workflows` : 'Runs analyzed', count(m.runs)]);
   q('svFacts').hidden = !facts.length;
   q('svFacts').innerHTML = facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
-  renderPlan(q, m);
   q('svInvestigate').hidden = !t?.investigate;
-  q('svInvestigate').textContent = t?.investigate ? 'To investigate: results that change for the same input. They aren’t priced until the cause is known.' : '';
+  q('svInvestigate').textContent = t?.investigate ? `${plural(t.investigate, 'finding')} to investigate: results that change for the same input. They aren’t priced until the cause is known.` : '';
   if (!m.spend) {
     q('svBig').textContent = 'No cost is recorded in this dataset';
     q('svLead').textContent = `So the report can’t say how much of it went to calls ${what}. Give token prices to estimate it.`;
@@ -2413,50 +2408,32 @@ function renderSavingsHead(q, m, spent) {
   q('svStack').hidden = q('svLegend').hidden = false;
   q('svStack').innerHTML = on.map(([cls, v]) => `<i class="${cls}" style="width:${(100 * v / m.spend).toFixed(2)}%"></i>`).join('');
   q('svStack').setAttribute('aria-label', `Spend: ${on.map(([, v, name]) => `${money(v)} ${name.toLowerCase()}`).join(', ')}`);
-  q('svLegend').innerHTML = `The bar: ${on.map(([cls, , name]) => `<span><i class="${cls}"></i>${name}</span>`).join('')}`;
+  q('svLegend').innerHTML = `The bar: ${on.map(([cls, v, name]) => `<span><i class="${cls}"></i>${name} ${money(v)}</span>`).join('')}`;
   q('svCounted').hidden = false;
   q('svCounted').textContent = `Each call is counted once.${m.runs ? ` ${count(m.savingRuns)} of ${plural(m.runs, 'run')} are in a workflow with a saving.` : ''}`;
 }
 
-// beside the first action: the whole saving by what has to happen before it's taken
-function renderPlan(q, m) {
-  const t = m.tiers;
-  const rows = t ? [m.spend && t.ready && ['Ready to start', money(t.ready), 'Replay against past calls, then switch.'],
-    m.spend && t.review && ['Review first', money(t.review), 'The agent’s owner checks the reasons.'],
-    t.investigate && ['Investigate', plural(t.investigate, 'finding'), 'Find why the same input gives different results.']].filter(Boolean) : [];
-  q('svPlan').hidden = !rows.length;
-  q('svPlan').innerHTML = rows.length ? `<p class="k">Plan the work</p><dl>${rows.map(([k, v, next]) =>
-    `<div><dt>${k}<span>${next}</span></dt><dd>${v}</dd></div>`).join('')}</dl>` : '';
-}
-
-// the top actions: the first in its own box, the next two as cards, each with its steps folded inside.
+// the top actions as recommendations, in the order to take them, each with its steps folded inside.
 // The saving is per dataset or, with a volume, per month; returns the rounded monthly figures
 function renderActions(q, m, n) {
   const top = m.actions.slice(0, TOP_ACTIONS);
   const p = projector(m.runs ? m.saved / m.runs : 0, n);
   const monthly = top.map(a => n && m.runs ? p.rnd(a.saving / m.runs * n) : null);
-  const parts = top.map((a, i) => {
+  q('svActionsSec').hidden = !top.length;
+  q('svActions').innerHTML = top.map((a, i) => {
     const [cls, word] = TIER[a.risk] || TIER.medium;
     const places = a.places.map(x => x === 'user_prompt' ? 'the prompt' : `<code>${stepName(x)}</code>`);
     const where = places.length ? `the LLM call after ${andList(places)}${places.length > 1 ? ` (${places.length} places)` : ''}`
       : `step <code>${stepName(a.title)}</code>`;
-    const why = actionWhy(a);
     // tells apart two actions of the same kind without listing every step
     const at = places.length > 1 ? `${places.length} places` : places.length ? `after ${places[0]}` : a.title.includes('→') ? '' : stepName(a.title);
-    return { at, title: esc(TITLE[a.type] || plainName(a.action || '')), wf: stepName(a.wf), pill: `<span class="pill ${cls}">${word}</span>`,
-      saves: `Saves ${money(a.saving)}${monthly[i] != null ? `, about ${p.usd(monthly[i])} a month` : ''}`,
-      how: `<ol>${(HOW[a.type] || [a.action]).map(s => `<li>${esc(s)}</li>`).join('')}</ol>
-        <p class="where">Where: ${where}.</p><p class="where">Why: ${esc(why)}.</p>` };
-  });
-  const [first, ...rest] = parts;
-  q('svStart').hidden = !first;
-  q('svStart').innerHTML = first ? `<p class="k">Start here</p><h4>${first.title}</h4>
-    <p class="fig">${first.saves}</p>
-    <p>${share(top[0].saving, m.saved)} of the total saving${m.workflows > 1 ? `, in ${first.wf}` : ''}. ${first.pill}</p>
-    <details><summary>Show me how</summary>${first.how}</details>` : '';
-  q('svActionsSec').hidden = !rest.length;
-  q('svActions').innerHTML = rest.map(a => `<details class="sv-act"><summary><b>${a.title}</b>
-    <span>${[a.saves, m.workflows > 1 && a.wf, a.at].filter(Boolean).join(' · ')}</span>${a.pill}</summary>${a.how}</details>`).join('');
+    return `<li class="sv-act"><p class="k">${ORDER[i]}</p><h4>${esc(TITLE[a.type] || plainName(a.action || ''))}</h4>
+      <p class="fig">Saves ${money(a.saving)}${monthly[i] != null ? ` <span>about ${p.usd(monthly[i])} a month</span>` : ''}</p>
+      <p class="where">${[m.workflows > 1 && stepName(a.wf), at].filter(Boolean).join(' · ')}</p>
+      <span class="pill ${cls}">${word}</span>
+      <details><summary>Show me how</summary><ol>${(HOW[a.type] || [a.action]).map(s => `<li>${esc(s)}</li>`).join('')}</ol>
+        <p class="where">Where: ${where}.</p><p class="where">Why: ${esc(actionWhy(a))}.</p></details></li>`;
+  }).join('');
   const sum = top.reduce((s, a) => s + a.saving, 0);
   const allReady = m.tiers && top.length && top.every(a => a.risk === 'low') && Math.abs(sum - m.tiers.ready) < 1e-6;
   return { monthly, allReady };
