@@ -97,6 +97,51 @@ def test_headline_and_repeats_cells_are_what_they_were():
         "few": '<span class="muted">Can’t tell yet</span>'}
 
 
+def _finding(o: dict, **kw) -> dict:
+    return {k: o.get(k) for k in ("type", "nodes", "title", "saving", "observations", "action")} | {"counted": True, "risk": "low"} | kw
+
+
+def test_a_step_whose_findings_are_listed_shows_its_repeats_and_a_link_only():
+    cache = {"type": "CACHE_RESULT", "nodes": ["det"], "title": "det", "saving": 1.5, "observations": 4, "action": "Cache it"}
+    rule = {"type": "CONDITIONAL_LLM_BYPASS", "nodes": ["det"], "title": "det", "saving": 2.0, "observations": 4, "action": "Use a rule"}
+    shared = {"type": "CROSS_AGENT_DUPLICATE", "nodes": ["non"], "title": "non", "saving": 0.7, "observations": 3, "action": "Fetch once"}
+    report = _report(ACTIONS, [cache, rule, shared])
+    report["summary"]["findings"] = [_finding(rule, counted=False), _finding(cache), _finding(shared)]
+    page = _render(report)
+    repeats = {n: _cell(x, "Repeats") for n, x in _rows(page).items()}
+    # the repeats' own cost stays; the link goes to the finding the headline counts, though another saves more
+    assert repeats["det"] == ('<div class="find">3 of 4 calls, $1.50</div><div class="find">'
+                              '<button type="button" class="link" data-finding="1">See the findings</button></div>')
+    assert repeats["non"] == ('<div class="find">Same call by more than one agent in a run</div><div class="find">'
+                              '<button type="button" class="link" data-finding="2">See the finding</button></div>')
+    # the only advice left is about data the report needs, which no finding says
+    assert not any(act in page["steps"] for act in ("Cache it", "Use a rule", "Fetch once"))
+    assert re.findall(r"<strong>Try:</strong> (\w+ \w+)", page["steps"]) == ["Only 0"]
+    assert "<li>The changes to try are listed under “All findings”.</li>" in page["says"]
+
+
+def test_a_finding_the_list_dropped_adds_no_advice_beside_the_link():
+    cache = {"type": "CACHE_RESULT", "nodes": ["non"], "title": "non", "saving": 1.0, "observations": 3, "action": "Cache it"}
+    unstable = {"type": "REVIEW_HIDDEN_STATE", "nodes": ["non"], "title": "non", "saving": None, "observations": 4, "action": "Find the cause"}
+    report = _report(ACTIONS, [cache, unstable])
+    report["summary"]["findings"] = [_finding(unstable, counted=False)]
+    page = _render(report)
+    assert _cell(_rows(page)["non"], "Repeats") == (
+        '<div class="find">2 of 3 calls, $1.00</div><div class="find">'
+        '<button type="button" class="link" data-finding="0">See the finding</button></div>')
+    assert "Cache it" not in page["steps"] and "Find the cause" not in page["steps"]
+
+
+def test_repeats_the_list_dropped_keep_their_cost_with_no_advice_and_no_link():
+    cache = {"type": "CACHE_RESULT", "nodes": ["det"], "title": "det", "saving": 1.5, "observations": 4, "action": "Cache it"}
+    report = _report(ACTIONS, [cache])
+    report["summary"]["findings"] = []
+    page = _render(report)
+    assert _cell(_rows(page)["det"], "Repeats") == '<div class="find">3 of 4 calls, $1.50</div>'
+    assert "Cache it" not in page["steps"] and "data-finding" not in page["steps"]
+    assert "There are no changes to try yet." in page["says"]
+
+
 def test_the_label_is_words_in_theme_colours():
     # the answer is its words, never a colour alone; its colours are the theme's own ink, so it reads in light and dark
     css = (Path(__file__).parent.parent / "src" / "profiler_client" / "static" / "report.css").read_text(encoding="utf-8")

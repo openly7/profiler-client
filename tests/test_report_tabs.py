@@ -9,6 +9,7 @@ import gzip
 import json
 import re
 import subprocess
+from html import escape
 from pathlib import Path
 
 import pytest
@@ -73,6 +74,8 @@ let input = ''; process.stdin.on('data', d => { input += d; }).on('end', () => {
     if (a.act) { slots.get('amPanel').dataset.an = a.on;
       slots.get('map').on.click({ target: { closest: sel => sel === 'button[data-act]' ? { dataset: { act: a.act } } : null } }); }
     if (a.step) slots.get('map').querySelectorAll('g[data-node]').find(g => g.dataset.node === a.step).on.click({});
+    // a click on a step's link in the money table: only a [data-finding] button is there
+    if (a.stepFinding != null) slots.get('steps').on.click({ target: { closest: s => s.includes('data-finding') ? { dataset: { finding: String(a.stepFinding) } } : null } });
     if (a.finding != null) slots.get('handoffs').on.click({ target: { closest: () => ({ dataset: { finding: String(a.finding) } }) } });
     if (a.show) page.show(a.show);
     if (a.go) page.go(...a.go);
@@ -437,3 +440,19 @@ def test_a_handoffs_what_to_do_opens_its_finding_in_all_findings(one):
     folded = next(i for i, f in enumerate(findings) if not f["counted"] and f["covered_by"] is not None)
     out = _render(one, [{"tab": "workflows"}, {"nest": "handoffs"}, {"finding": folded}])
     assert out["seen"] == [[f"row {folded}", "all"]]  # a row under "+N smaller findings" is unfolded
+
+
+def test_the_money_table_links_to_a_steps_finding_and_does_not_repeat_it(one):
+    findings = one["reports"]["loan-application"]["summary"]["findings"]
+    out = _render(one, [{"tab": "workflows"}])
+    table = out["steps"]["text"]
+    linked = [int(i) for i in re.findall(r'data-finding="(\d+)"', table)]
+    assert linked
+    for row in re.findall(r"<tr [^>]*data-node=.*?</tr>", table, re.DOTALL):
+        if "data-finding" in row:  # what to do and what it saves are in All findings only
+            f = findings[int(re.search(r'data-finding="(\d+)"', row)[1])]
+            assert f["action"] not in table
+            assert re.search(r'data-node="([^"]+)"', row)[1] == escape(f["nodes"][0])
+    for i in linked:
+        out = _render(one, [{"tab": "workflows"}, {"nest": "money"}, {"stepFinding": i}])
+        assert out["seen"] == [[f"row {i}", "all"]]

@@ -580,6 +580,17 @@ function renderSteps(q, data, showAllSteps, at = 'page') {
   const max = Math.max(0, ...steps.map(s => s.total_cost || 0)), cost = t.cost || 0;
   const repeated = steps.reduce((n, s) => n + s.repeat, 0), first = listed[0];
 
+  // "All findings" says what to change, what it saves and why. So this table keeps only a step's own repeats and
+  // links to its finding there: one the headline counts first, then the largest. A finding the list leaves out (the
+  // step's results vary) gives no advice here either. An older result has no list: this table says it all
+  const list = data.summary?.findings || [], inTable = !Array.isArray(data.summary?.findings), same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  const rowOfFinding = (o, agent) => list.findIndex(f => f.type === o.type && f.observations === o.observations && same(f.nodes, o.nodes) &&
+    same(f.saving, o.saving) && (f.agent == null || o.identity?.agent == null || f.agent === agent));
+  for (const s of steps) {
+    const at = s.finds.map(o => rowOfFinding(o, s.agent)).filter(i => i >= 0);
+    s.listed = at.sort((a, b) => !!list[b].counted - !!list[a].counted || (list[b].saving || 0) - (list[a].saving || 0));
+  }
+
   // the Repeats column says what was found and what it cost; the Try row says what to do about it
   const repeats = s => {
     const cache = s.finds.filter(o => o.type === 'CACHE_RESULT'), lines = [];
@@ -588,7 +599,10 @@ function renderSteps(q, data, showAllSteps, at = 'page') {
       lines.push(`${count(calls - cache.length)} of ${plural(calls, 'call')}${s.repeat ? `, ${money(s.repeat)}` : ''}` +
         (cache.length > 1 ? `<span class="note">across ${count(cache.length)} different inputs</span>` : ''));
     }
-    for (const type of Object.keys(KIND).filter(k => k !== 'CACHE_RESULT')) {
+    if (s.listed.length) {
+      if (s.finds.some(o => o.type === 'CROSS_AGENT_DUPLICATE')) lines.push(esc(KIND.CROSS_AGENT_DUPLICATE));
+      lines.push(`<button type="button" class="link" data-finding="${s.listed[0]}">${s.listed.length > 1 ? 'See the findings' : 'See the finding'}</button>`);
+    } else if (inTable) for (const type of Object.keys(KIND).filter(k => k !== 'CACHE_RESULT')) {
       const found = s.finds.filter(o => o.type === type);
       if (!found.length) continue;
       const saving = found.reduce((n, o) => n + (o.saving || 0), 0);
@@ -633,7 +647,8 @@ function renderSteps(q, data, showAllSteps, at = 'page') {
       ? `<b>${money(repeated)}</b> (${share(repeated, cost)}) went on repeated calls: the same input and the same result as an earlier call. Reusing those results instead of calling again would avoid that spend.`
       : 'The report found no repeated calls.',
     data.mode === 'diagnose' ? ''
-      : toTry ? `There ${toTry === 1 ? 'is 1 change' : `are ${count(toTry)} changes`} to try, on the rows marked <strong>Try:</strong> in the table below.`
+      : list.length ? 'The changes to try are listed under “All findings”.'
+      : toTry && inTable ? `There ${toTry === 1 ? 'is 1 change' : `are ${count(toTry)} changes`} to try, on the rows marked <strong>Try:</strong> in the table below.`
       : 'There are no changes to try yet.',
     needRuns ? `For ${plural(needRuns, 'step')}, the report can’t tell yet whether calls repeat: it needs more runs of this workflow.` : '',
     unrecorded ? `For ${plural(unrecorded, 'step')}, the trace doesn’t record all of what the step saw, so the report can’t compare its calls.` : '',
@@ -642,7 +657,7 @@ function renderSteps(q, data, showAllSteps, at = 'page') {
   q('says').innerHTML = says.filter(Boolean).map(l => `<li>${l}</li>`).join('');
 
   const row = s => {
-    const acts = tries(s);
+    const acts = s.finds.length && !inTable ? [] : tries(s);
     return `<tr class="${acts.length ? 'has-try' : ''}" data-node="${esc(s.node)}">
       <td data-label="Step">${stepName(s.node)}<span class="note">${plural(s.occurrences, 'call')}</span>${usage(s)}</td>
       <td class="barcell"><div class="spendbar"><i style="width:${max ? 100 * (s.total_cost || 0) / max : 0}%"></i><i class="rep" style="width:${max ? 100 * s.repeat / max : 0}%"></i></div></td>
@@ -1642,7 +1657,7 @@ function renderReport(root, data, { name = '', meta = [], showEvent = null, decl
   drawMap(false);
   q('steps').addEventListener('click', e => {
     const b = e.target.closest('button[data-steps]');
-    if (b) renderSteps(q, data, b.dataset.steps === 'all');
+    if (b) renderSteps(q, data, b.dataset.steps === 'all'); else toFinding(e);
   });
   let allShown = false;
   const allOpen = new Set();
@@ -1659,8 +1674,9 @@ function renderReport(root, data, { name = '', meta = [], showEvent = null, decl
     if (b.dataset.covered) q('all').querySelector(`button[data-covered="${b.dataset.covered}"]`)?.focus();
   });
 
-  // a handoff's "What to do" goes to its finding: opens All findings, and the list or the fold the row is in
-  if (am) q('handoffs').addEventListener('click', e => {
+  // a handoff's "What to do" and a step's "See the finding" go to the finding: opens All findings, and the list or the
+  // fold the row is in
+  const toFinding = e => {
     const b = e.target.closest('button[data-finding]');
     if (!b) return;
     const i = Number(b.dataset.finding), f = data.summary.findings[i], row = () => q('all').querySelector(`tr[data-row="${i}"]`);
@@ -1670,7 +1686,8 @@ function renderReport(root, data, { name = '', meta = [], showEvent = null, decl
     if (nest) nest('all');
     row()?.classList.add('hl');
     row()?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-  });
+  };
+  if (am) q('handoffs').addEventListener('click', toFinding);
 
   renderCapacity(q, data);
   if (nest) {

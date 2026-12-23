@@ -524,6 +524,20 @@ CAP_NOTE = "It doesn’t change any finding or saving in this report."
 CAP_NOTE_WAS = "It doesn’t change any finding or the saving above."
 
 
+TRY_IN_LIST = "The changes to try are listed under “All findings”."
+TRY_IN_TABLE = re.compile(r"There (?:is 1 change|are [\d,]+ changes) to try, on the rows marked <strong>Try:</strong> in the table below\.")
+
+
+def _money_rows(table: str) -> list[tuple]:
+    """Each line of the steps table without its findings' advice: every cell but Repeats as it is, and of Repeats
+    only the repeated calls and their cost."""
+    rows = []
+    for row in re.findall(r"<tr.*?</tr>", re.sub(r'<tr class="try".*?</tr>', "", table, flags=re.DOTALL), re.DOTALL):
+        head, _, cell = row.replace('class="has-try"', 'class=""').partition('<td data-label="Repeats">')
+        rows.append((head, re.findall(r'<div class="find">([\d,]+ of [\d,]+ calls?.*?)</div>', cell, re.DOTALL)))
+    return rows
+
+
 @pytest.mark.parametrize("name", ["passed", "failed-counted", "savings-overview"])
 def test_without_the_key_every_page_is_as_today_but_the_skip_the_llm_sentence(name):
     path = SAVINGS if name == "savings-overview" else DATA / f"{name}.json.gz"
@@ -547,6 +561,15 @@ def test_without_the_key_every_page_is_as_today_but_the_skip_the_llm_sentence(na
                 # screen leaves out are drawn too, for print only: on screen the table is as it was
                 on_screen = re.sub(r'<tr class="[^"]*print-row">.*?</tr>', "", got["text"], flags=re.DOTALL)
                 got = {**got, "text": re.sub(r'<tr data-row="\d+"', "<tr", on_screen)}
+            if slot == "steps":  # what a finding saves and says to do is in All findings only: the row links to it. The
+                # steps, their cost, their answer and what their repeated calls cost are as they were
+                assert got["hidden"] == today[page][slot]["hidden"]
+                assert _money_rows(got["text"]) == _money_rows(today[page][slot]["text"]), page
+                continue
+            if slot == "says":  # the changes to try are pointed at where they are now
+                was = today[page][slot]
+                assert got == {**was, "text": TRY_IN_TABLE.sub(TRY_IN_LIST, was["text"])}, page
+                continue
             if slot == "legend":  # new on every page since: what a run, a call and a cost are, exactly this
                 # (on the savings tab its heading is the line that opens it)
                 assert got == {"text": LEGEND if page else LEGEND[LEGEND.index("<ul>"):], "hidden": False}, page
