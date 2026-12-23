@@ -254,6 +254,14 @@ def test_the_foot_says_what_a_million_tokens_cost_on_average():
     assert _render(data)["slots"]["svPrice"]["hidden"]
     quality["gaps"][0]["status"] = "estimated"
     assert not _render(data)["slots"]["svPrice"]["hidden"]
+    # prices per model, and one model used has none: its calls count at no cost, the average would come out too low
+    quality["gaps"][0]["unpriced"] = 3
+    assert _render(data)["slots"]["svPrice"]["hidden"]
+    quality["gaps"][0]["unpriced"] = 0
+    assert not _render(data)["slots"]["svPrice"]["hidden"]
+    # some calls have a cost but no token count: the average would come out too high
+    quality["gaps"].append({"key": "tokens", "status": "partial"})
+    assert _render(data)["slots"]["svPrice"]["hidden"]
 
 
 def test_what_was_held_back_stands_under_the_headline_when_nothing_was_saved():
