@@ -138,7 +138,7 @@ def test_the_fixtures_carry_entries_as_an_object_joined_by_row(passed, failed):
 def test_each_result_draws_its_badge_under_the_step_name(passed, pages):
     seen = set()
     for wf, r in passed["reports"].items():
-        table = pages[wf]["all"]["text"]
+        table = pages[wf]["steps"]["text"]
         for e in _entries(r):
             seen.add(e["result"])
         if any(e["result"] == "passed" for e in _entries(r)):
@@ -148,7 +148,7 @@ def test_each_result_draws_its_badge_under_the_step_name(passed, pages):
             assert "Passed on held-out runs" in table and line in _words(table)
     assert seen == {"passed", "failed", "insufficient_evidence", "not_checkable"}
     badges = " ".join(_words(d) for k, p in pages.items() if k
-                      for d in re.findall(r"<details[^>]*>(.*?)</details>", p["all"]["text"], re.DOTALL))
+                      for d in re.findall(r"<details[^>]*>(.*?)</details>", p["steps"]["text"], re.DOTALL))
     for head in ("Passed on held-out runs", "Failed on held-out runs", "Not enough data", "Not checked"):
         assert head in badges
     assert "on a step that may change something. Not recommended to apply" in badges
@@ -161,11 +161,11 @@ def test_the_badge_sits_in_the_step_cell_of_its_own_row(passed):
     wf = _workflow_with(passed, "passed")
     report = _only(passed, wf)
     target = next(e for e in _entries(report) if e["result"] == "passed")
-    page = _pages(report)[""]["all"]["text"]
+    page = _pages(report)[""]["steps"]["text"]
     rows = re.findall(r"<tr[^>]*>(.*?)</tr>", page, re.DOTALL)
     hit = [r for r in rows if "Passed on held-out runs" in r]
     assert len(hit) == sum(1 for e in _entries(report) if e["result"] == "passed")
-    first_cell = re.match(r"<td>(.*?)</td>", hit[0], re.DOTALL).group(1)
+    first_cell = re.match(r'<td colspan="\d">(.*?)</td>', hit[0], re.DOTALL).group(1)
     steps = " → ".join(target["nodes"])
     assert steps in first_cell and first_cell.index(steps) < first_cell.index("Passed on held-out runs")
 
@@ -191,7 +191,7 @@ def test_the_join_is_by_row_inside_one_report_of_an_overview(passed):
     for k in before:
         if k != wf:
             assert after[k] == before[k]
-    rows = re.findall(r"<tr[^>]*>(.*?)</tr>", after[wf]["all"]["text"], re.DOTALL)
+    rows = re.findall(r"<tr[^>]*>(.*?)</tr>", after[wf]["steps"]["text"], re.DOTALL)
     hit = next(x for x in rows if "Passed on held-out runs" in x)
     assert " → ".join(findings[e["row"]]["nodes"]) in hit
 
@@ -226,19 +226,19 @@ def test_each_reason_is_said_in_words(passed, result, reason, head, line):
         e["matched"] = e["mismatched"] = e["not_covered"] = None
     e["mismatched"] = 1 if reason == "mismatch_on_state_changing_step" else e["mismatched"]
     expect = line.format(m="1 mismatch")
-    row = next(x for x in re.findall(r"<tr[^>]*>(.*?)</tr>", _pages(report)[""]["all"]["text"], re.DOTALL)
+    row = next(x for x in re.findall(r"<tr[^>]*>(.*?)</tr>", _pages(report)[""]["steps"]["text"], re.DOTALL)
                if " → ".join(e["nodes"]) in x and head in x)
     assert expect in _words(row).replace("'", "’")
     if reason == "mismatch_on_state_changing_step":
         e["mismatched"] = 3
-        page = _pages(report)[""]["all"]["text"]
+        page = _pages(report)[""]["steps"]["text"]
         assert "3 mismatches on a step that may change something" in _words(page)
 
 
 def test_opening_a_row_shows_the_counts_the_evidence_and_the_bar(passed):
     report = _only(passed, _workflow_with(passed, "passed"))
     e = next(e for e in _entries(report) if e["result"] == "passed")
-    page = _pages(report)[""]["all"]["text"]
+    page = _pages(report)[""]["steps"]["text"]
     detail = next(d for d in re.findall(r"<details[^>]*>(.*?)</details>", page, re.DOTALL) if "Passed on" in d)
     words = _words(detail)
     for part in (f"Matched: {e['matched']}", f"Mismatched: {e['mismatched']}", f"Not covered: {e['not_covered']}",
@@ -364,7 +364,7 @@ def test_cards_without_a_replay_option_are_unchanged_with_the_key(passed, pages)
 
 def test_the_badge_leaves_the_not_covered_count_to_the_detail(pages):
     summaries = [x for k, p in pages.items() if k
-                 for x in re.findall(r"<summary>(.*?)</summary>", p["all"]["text"], re.DOTALL)]
+                 for x in re.findall(r"<summary>(.*?)</summary>", p["steps"]["text"], re.DOTALL)]
     assert summaries and not any("covered" in _words(x).lower() for x in summaries)
 
 
@@ -478,8 +478,8 @@ def test_a_report_opened_on_this_machine_draws_the_check_without_the_input_slice
         for slot in ("checkStrip", "checkSplit", "moneyKey"):
             assert local[k].get(slot) == p.get(slot), (k, slot)
         if k:  # each workflow's own report; the overview has no findings table
-            assert re.findall(r"<details.*?</details>", local[k]["all"]["text"], re.DOTALL) == \
-                re.findall(r"<details.*?</details>", p["all"]["text"], re.DOTALL)
+            assert re.findall(r"<details.*?</details>", local[k]["steps"]["text"], re.DOTALL) == \
+                re.findall(r"<details.*?</details>", p["steps"]["text"], re.DOTALL)
     # with no slice, a "Skip the LLM" card matches both slices of its step: it is left as it is, never given
     # the other slice's badge
     wf = next(wf for wf, r in passed["reports"].items() if any(n["step"] == "replay" for n in r["summary"]["next_steps"]))
@@ -507,8 +507,8 @@ GROUPED_WHY = {
 
 # the tabbed layout's own slots, which no page had before, and the two it removed
 NEW_LAYOUT = {"svSays", "svSaysSec", "wfPick", "wfPickWrap", "wfOne", "wfNote", "wfReport", "wfTabs", "viewWorkflows", "viewCalc", "capCover",
-              "svFacts", "svMissing", "svCounted", "svHeldTop", "svAll", "svCalc", "svPrice", "viewSavings"}
-REMOVED = {"workflows", "back"}
+              "svFacts", "svMissing", "svCounted", "svHeldTop", "svAll", "svCalc", "svPrice", "viewSavings", "stepsWhy", "savesWhy", "onlySaves"}
+REMOVED = {"workflows", "back", "all", "allSection"}  # each finding is now in the steps table (checked below)
 # the savings tab's rewording: slots it dropped, and slots that say it in other words but with the same money figures
 SAVINGS_REMOVED = {"svActionsNote", "svAlso", "totals", "risks"}
 SAVINGS_REWORDED = {"svLegend"}
@@ -522,6 +522,42 @@ CAP_TABLE_WAS = """
       <table class="tbl"><thead><tr><th>If a used call is worth</th><th class="num">Size for</th></tr></thead><tbody><tr><td>1× its cost</td><td class="num" data-label="Size for">None, not worth providing</td></tr><tr><td>1.5× to 5× its cost</td><td class="num" data-label="Size for">{}</td></tr></tbody></table>"""
 CAP_NOTE = "It doesn’t change any finding or saving in this report."
 CAP_NOTE_WAS = "It doesn’t change any finding or the saving above."
+
+
+TRY_IN_LIST = "The changes to try are under “Costs and findings”, each under its step."
+TRY_IN_TABLE = re.compile(r"There (?:is 1 change|are [\d,]+ changes) to try, on the rows marked <strong>Try:</strong> in the table below\.")
+
+
+def _money_rows(table: str) -> list[tuple]:
+    """Each line of the steps table without its findings: every cell but Repeats and Can save as it is, and of Repeats
+    only the repeated calls and their cost."""
+    rows = []
+    table = re.sub(r'<tr (?:data-row="\d+" )?class="(?:try"|finding).*?</tr>', "", table, flags=re.DOTALL)
+    table = re.sub(r'<th class="num">Can save</th>|<td class="num"(?: data-label="Can save")?>(?:(?:<b>[^<]*</b>|—)<button.*?</button>)?</td>', "", table)
+    for row in re.findall(r"<tr.*?</tr>", re.sub(r'colspan="\d"', "colspan", table), re.DOTALL):
+        head, _, cell = row.replace('class="has-try"', 'class=""').partition('<td data-label="Repeats">')
+        rows.append((re.sub(r"\s+", " ", head), re.findall(r'<div class="find">([\d,]+ of [\d,]+ calls?.*?)</div>', cell, re.DOTALL)))
+    return rows
+
+
+def _node(row: tuple) -> str:
+    return re.search(r'data-node="([^"]+)"', row[0])[1]
+
+
+def _rows_with_findings(table: str) -> list[tuple]:
+    return [(r,) for r in re.findall(r"<tr[^>]*data-node=.*?</tr>", table, re.DOTALL) if "data-finds" in r]
+
+
+def _less(row: tuple, n: int) -> tuple:
+    """The line of the steps with no cost, counting the ``n`` steps that are rows now."""
+    return (re.sub(r"(<td colspan>)(\d+)( more step)", lambda m: f"{m[1]}{int(m[2]) + n}{m[3]}", row[0]), row[1])
+
+
+def _said(table: str) -> list[list[str]]:
+    """What each finding's row says, in either table: its change, its steps, its evidence, why it is held, its risk and
+    its saving. Rows a line hid ("+3 smaller findings") are not in the older table."""
+    rows = re.findall(r"<tr[^>]*>(?:(?!</tr>).)*?<b>(?:(?!</tr>).)*</tr>", table, re.DOTALL)
+    return sorted(sorted(x for x in (t.strip() for t in re.split(r"<[^>]+>", r)) if x) for r in rows)
 
 
 @pytest.mark.parametrize("name", ["passed", "failed-counted", "savings-overview"])
@@ -543,10 +579,22 @@ def test_without_the_key_every_page_is_as_today_but_the_skip_the_llm_sentence(na
                     text, n = CAP_STEADY.subn(lambda m: CAP_TABLE_WAS.format(m[1]).lstrip("\n "), got["text"])
                     assert n == 1, page
                     got = {**got, "text": text}
-            if slot == "all":  # each finding's row now carries its number, for a handoff's link to it; the rows the
-                # screen leaves out are drawn too, for print only: on screen the table is as it was
-                on_screen = re.sub(r'<tr class="[^"]*print-row">.*?</tr>', "", got["text"], flags=re.DOTALL)
-                got = {**got, "text": re.sub(r'<tr data-row="\d+"', "<tr", on_screen)}
+            if slot == "steps":  # the findings are in this table now, each under its step. The steps, their cost, their
+                # answer and what their repeated calls cost are as they were
+                assert got["hidden"] == today[page][slot]["hidden"]
+                rows, before = _money_rows(got["text"]), _money_rows(today[page][slot]["text"])
+                # a step with no cost but with a finding was folded away; now it is a row, and the line says one step less
+                added = [r for r in rows if r not in before and "none recorded" in r[0]]
+                assert all(_node(r) in {_node(x) for x in _rows_with_findings(got["text"])} for r in added)
+                assert [_less(r, len(added)) for r in rows if r not in added] == before, page
+                found = _said("".join(re.findall(r'<tr class="finding.*?</tr>', got["text"], re.DOTALL)))
+                was = _said(today[page].get("all", {"text": ""})["text"])
+                assert all(f in found for f in was), page  # word for word; the older table left some behind a line
+                continue
+            if slot == "says":  # the changes to try are pointed at where they are now
+                was = today[page][slot]
+                assert got == {**was, "text": TRY_IN_TABLE.sub(TRY_IN_LIST, was["text"])}, page
+                continue
             if slot == "legend":  # new on every page since: what a run, a call and a cost are, exactly this
                 # (on the savings tab its heading is the line that opens it)
                 assert got == {"text": LEGEND if page else LEGEND[LEGEND.index("<ul>"):], "hidden": False}, page

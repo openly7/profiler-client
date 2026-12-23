@@ -276,7 +276,7 @@ def test_what_was_held_back_stands_under_the_headline_when_nothing_was_saved():
 def test_the_foot_links_go_to_the_findings_and_the_calculator():
     source = JS.read_text(encoding="utf-8")
     assert 'data-go="workflows" data-r="svAll">See all findings</button>' in source
-    assert 'data-go="calc" data-r="svCalc">Monthly calculator</button>' in source and "if (to) go(to, 'all');" in source
+    assert 'data-go="calc" data-r="svCalc">Monthly calculator</button>' in source and "go(to, 'money');" in source
 
 
 @pytest.mark.parametrize("runs", [100_000, 37_000, 19_000, 2_500, 1_234_567])
