@@ -418,6 +418,7 @@
 .sheet .sv-foot > .link { padding: 0; font-weight: 600; }
 .sheet .sv-legend { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 14px; color: var(--ink-2); }
 .sheet .sv-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; }
+.sheet .sv-price { flex-basis: 100%; font-size: 14px; color: var(--ink-2); }
 .sheet .sv-about[open] { flex-basis: 100%; }
 .sheet .sv-about .why { margin-top: 10px; }
 @media print { .sheet .sv-foot > .link { display: none; } .sheet .sv-act, .sheet .sv-stack i, .sheet .sv-legend i { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }

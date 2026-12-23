@@ -242,6 +242,20 @@ def test_a_figure_the_result_cant_back_is_left_out():
     assert "→" not in tiny["svFacts"]["text"] and tiny["svActionsSec"]["hidden"]
 
 
+def test_the_foot_says_what_a_million_tokens_cost_on_average():
+    data = _overview(10.0, 1.0)
+    assert _render(data)["slots"]["svPrice"]["hidden"]  # no token count in the result
+    data["reports"] = {"a": {"summary": {"totals": {"tokens": 1_500_000}}}, "b": {"summary": {"totals": {"tokens": 500_000}}}}
+    price = _render(data)["slots"]["svPrice"]
+    assert not price["hidden"]
+    assert _text(price) == "1M tokens cost $5.00 on average here, input and output together (2M tokens in all)."
+    # some calls have no cost: the average would come out too low. A cost worked out from the tokens is on every call
+    quality = data["reports"]["a"]["data_quality"] = {"gaps": [{"key": "cost", "status": "partial"}]}
+    assert _render(data)["slots"]["svPrice"]["hidden"]
+    quality["gaps"][0]["status"] = "estimated"
+    assert not _render(data)["slots"]["svPrice"]["hidden"]
+
+
 def test_what_was_held_back_stands_under_the_headline_when_nothing_was_saved():
     data = _overview(10.0, 0)
     data["overview"]["held_unrecorded"] = {"text": "Some savings are held."}
