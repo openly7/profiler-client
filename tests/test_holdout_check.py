@@ -257,6 +257,25 @@ def test_the_strip_counts_each_state_whenever_the_key_is_there(passed, pages):
                 f"{n['not_checkable']} not checked") in words
 
 
+def test_an_unknown_result_is_not_checked_in_the_strip_and_the_split(passed):
+    # a counted finding with a saving, whose entry is one of the four known results other than not checked
+    wf, e = next((wf, e) for wf, r in passed["reports"].items() for e in _entries(r)
+                 if e["result"] != "not_checkable" and r["summary"]["findings"][e["row"]]["counted"]
+                 and r["summary"]["findings"][e["row"]]["saving"] > 0)
+    report = _only(passed, wf)
+    entry = next(x for x in _entries(report) if x["row"] == e["row"])
+    entry["result"] = "not_checkable"
+    as_not_checked = _pages(report)[""]
+    entry["result"] = "retried"
+    page = _pages(report)[""]
+    n = {s: sum(1 for x in _entries(report) if x["result"] == s) for s in ("passed", "failed", "insufficient_evidence")}
+    assert (f"{n['passed']} passed, {n['failed']} failed, {n['insufficient_evidence']} not enough data, "
+            f"{len(_entries(report)) - sum(n.values())} not checked") in _words(page["checkStrip"]["text"])
+    assert page["checkStrip"]["text"] == as_not_checked["checkStrip"]["text"]
+    assert page["checkSplit"]["text"] == as_not_checked["checkSplit"]["text"]
+    assert _split(page)[3] >= report["summary"]["findings"][e["row"]]["saving"] - 0.01
+
+
 # --- the next-step cards -------------------------------------------------------------------------------
 
 def _replay_card(page: dict) -> str:

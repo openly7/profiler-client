@@ -485,6 +485,8 @@ const checkEntries = d => {
   return e && typeof e === 'object' && !Array.isArray(e) ? Object.values(e).filter(x => x && typeof x === 'object') : null;
 };
 const CHECK_HEAD = { passed: 'Passed on held-out runs', failed: 'Failed on held-out runs', insufficient_evidence: 'Not enough data', not_checkable: 'Not checked' };
+// a result the report doesn't know is counted as not checked, in the strip and in the split alike
+const checkState = result => (Object.hasOwn(CHECK_HEAD, result) ? result : 'not_checkable');
 const CANT_CHECK = 'This kind of finding can’t be checked yet', FEW_RUNS = 'Too few runs in this workflow';
 const CHECK_WHY = {
   rate_below_bar: 'rate below the bar',
@@ -531,8 +533,7 @@ function renderCheckSplit(q, data) {
   const result = new Map(entries.map(e => [e.row, e.result])), sums = Object.fromEntries(SPLIT.map(([k]) => [k, 0]));
   (data.summary.findings || []).forEach((f, i) => {
     if (!f.counted) return;
-    const k = result.get(i);
-    sums[k in sums ? k : 'not_checkable'] += f.saving || 0;
+    sums[checkState(result.get(i))] += f.saving || 0;
   });
   const places = r.cost < 1 ? 3 : 2, parts = roundedParts(SPLIT.map(([k]) => sums[k]), r.cost, places);
   el.innerHTML = SPLIT.map(([k, label], i) => `${esc(label)}: ${'$' + parts[i].toFixed(places)}${k === 'failed' && parts[i] > 0 ? ' (still in the total)' : ''}`)
@@ -994,7 +995,7 @@ function renderAll(q, data, showAll, declare, open = new Set()) {
   const checks = checkEntries(data), checkOf = new Map((checks || []).map(e => [e.row, e]));
   q('checkStrip').hidden = !checks;
   if (checks) q('checkStrip').textContent = `Held-out check: ${SPLIT.map(([k, label]) =>
-    `${count(checks.filter(e => e.result === k).length)} ${k === 'passed' ? 'passed' : k === 'failed' ? 'failed' : label.toLowerCase()}`).join(', ')}.`;
+    `${count(checks.filter(e => checkState(e.result) === k).length)} ${k === 'passed' ? 'passed' : k === 'failed' ? 'failed' : label.toLowerCase()}`).join(', ')}.`;
   const parentOf = r => (r.counted || !rows[r.covered_by]?.counted ? null : r.covered_by);
   const under = new Map();
   rows.forEach(r => { const p = parentOf(r); if (p !== null) under.set(p, [...(under.get(p) || []), r]); });
