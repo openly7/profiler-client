@@ -158,7 +158,7 @@
 .sheet .tbl tr.hl td { background: var(--estimate-bg); }
 @media print { .sheet .card .btn-map, .sheet .allfind .btn-map, .sheet .mapbox .more .link { display: none; } }
 
-/* where the money went */
+/* costs and findings: the steps table, each step's findings under it */
 .sheet .keys { margin-top: 12px; font-size: 14px; color: var(--ink-2); }
 .sheet .key { display: inline-flex; align-items: center; gap: 6px; margin-right: 16px; }
 .sheet .key b, .sheet .spendbar i { background: var(--carbon); }
@@ -306,13 +306,27 @@
 }
 
 .sheet .allfind tr.held td { background: var(--paper); color: var(--ink-2); }
-.sheet .allfind tr.held td:first-child { padding-left: 8px; }
-@media (max-width: 700px) { .sheet .allfind tr.held td, .sheet .allfind tr.held td:first-child { padding-left: 8px; padding-right: 8px; } }
 .sheet .allfind .readq { margin-top: 6px; color: var(--ink); }
-.sheet .allfind tr.fold .link { min-height: 44px; padding: 0 4px; }  /* "+N smaller findings on the same calls" */
-/* on paper every finding prints, those the screen leaves out too, so the line that opens them has no use */
+.sheet .allfind .only { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; margin-top: 6px; font-size: 15px; cursor: pointer; }
+.sheet .allfind .only[hidden] { display: none; }
+@media print { .sheet .allfind .only { display: none; } }
+/* a finding's line, set in from its step */
+.sheet .allfind tr.finding td, .sheet .allfind tr.finding td:first-child { width: auto; padding: 10px 12px 10px 24px; }
+.sheet .allfind .fi { display: grid; grid-template-columns: minmax(0, 1fr) 130px 96px; gap: 4px 16px; border-left: 3px solid var(--carbon); padding-left: 14px; }
+.sheet .allfind tr.held .fi { border-left-color: var(--rule); }
+.sheet .allfind .fi-ev { display: block; margin-top: 4px; }
+.sheet .allfind .fi-save { text-align: right; font-variant-numeric: tabular-nums; }
+.sheet .allfind .finds-btn { display: block; margin-left: auto; min-height: 32px; padding: 0; font-size: 14px; white-space: nowrap; }
+.sheet .allfind .finds-btn::after { content: " ▾"; }
+.sheet .allfind .finds-btn[aria-expanded="true"]::after { content: " ▴"; }
+@media (max-width: 700px) {
+  .sheet .allfind .fi { grid-template-columns: 1fr auto; }
+  .sheet .allfind .fi-what { grid-column: 1 / -1; }
+  .sheet .allfind .finds-btn { margin-left: 0; min-height: 44px; }
+}
+/* on paper every finding prints, those the screen keeps closed too, so the button that opens them has no use */
 @media screen { .sheet .allfind tr.print-row { display: none; } }
-@media print { .sheet .allfind tr.fold { display: none; } }
+@media print { .sheet .allfind .finds-btn { color: inherit; text-decoration: none; } .sheet .allfind .finds-btn::after { content: none; } }
 .sheet .handoffs .tbl .link { padding: 0; text-align: left; }  /* "What to do", a link to the finding behind it */
 @media print { .sheet .handoffs .tbl .link { color: inherit; text-decoration: none; } }
 /* the held-out check: a badge per finding, its counts when opened; the same colours as the risk pills */
@@ -324,7 +338,6 @@
 .sheet .ck[data-result="failed"] { background: var(--bad-bg); color: var(--bad); }
 .sheet .ck[data-result="insufficient_evidence"] { background: var(--estimate-bg); color: var(--estimate); }
 .sheet .ck[data-result="not_checkable"] { background: var(--paper); color: var(--ink-2); border: 1px solid var(--rule); }
-.sheet .allfind tr.held.sub td:first-child { padding-left: 24px; }  /* folded under the finding above */
 /* the capacity view: closed under the map until the reader opens it */
 .sheet details.capacity { margin-top:16px }
 .sheet details.capacity > summary { cursor:pointer; color:var(--carbon); text-decoration:underline; text-underline-offset:3px; min-height:44px; display:flex; align-items:center }

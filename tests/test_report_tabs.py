@@ -38,7 +38,7 @@ const el = () => { const kids = new Map(); return { innerHTML: '', textContent: 
     return this.nodes.filter(n => n.kind === kind); },
   focus() {}, scrollIntoView() { seen.push([this.dataset.node || [...slots].find(([, e]) => e === this)?.[0], openTab()]); },
   childNodes: [], append() {}, insertAdjacentHTML() {} }; };
-const seen = [], openTab = () => ['first', 'map', 'handoffs', 'all', 'money', 'capacity'].find(k => slots.has(`nest-${k}`) && !slots.get(`nest-${k}`).hidden);
+const seen = [], openTab = () => ['first', 'map', 'handoffs', 'money', 'capacity'].find(k => slots.has(`nest-${k}`) && !slots.get(`nest-${k}`).hidden);
 const nodesIn = html => [...html.matchAll(/<(g|tr)\\b([^>]*\\bdata-node="[^>]*)>/g)].map(([, kind, attrs]) => { const n = el(); n.kind = kind;
   for (const [, k, v] of attrs.matchAll(/data-(\\w+)="([^"]*)"/g)) n.dataset[k] = v; return n; });
 const text = e => [e.innerHTML || e.textContent, ...[...e.kids.values()].map(text)].join('');
@@ -73,7 +73,12 @@ let input = ''; process.stdin.on('data', d => { input += d; }).on('end', () => {
     if (a.act) { slots.get('amPanel').dataset.an = a.on;
       slots.get('map').on.click({ target: { closest: sel => sel === 'button[data-act]' ? { dataset: { act: a.act } } : null } }); }
     if (a.step) slots.get('map').querySelectorAll('g[data-node]').find(g => g.dataset.node === a.step).on.click({});
+    // a step's findings opened or closed: its button, found by its step, as the table is drawn now
+    if (a.finds) { const row = text(slots.get('steps')).split('<tr ').find(r => r.includes(`data-node="${a.finds}"`));
+      slots.get('steps').on.click({ target: { closest: () => ({ dataset: { finds: row.match(/data-finds="(\\d+)"/)[1] } }) } }); }
     if (a.finding != null) slots.get('handoffs').on.click({ target: { closest: () => ({ dataset: { finding: String(a.finding) } }) } });
+    if (a.only != null) slots.get('onlySaves').on.change({ target: { checked: a.only } });
+    if (a.goLink) slots.get('viewSavings').on.click({ target: { closest: () => ({ dataset: { go: a.goLink } }) } });
     if (a.show) page.show(a.show);
     if (a.go) page.go(...a.go);
     if (a.print) for (const [type, f] of [...heard]) if (type === a.print) f();
@@ -85,7 +90,7 @@ let input = ''; process.stdin.on('data', d => { input += d; }).on('end', () => {
     ...Object.fromEntries([...e.own].map(([r, x]) => [r, text(x)])) }]));
   out.sheet = slots.get('wfReport')?.innerHTML; out.heard = heard.map(h => h[0]);
   out.seen = seen; out.navs = navs; out.hostNav = rootClass['host-nav'];
-  if (slots.has('wfTabs')) out.nested = Object.fromEntries(['first', 'map', 'handoffs', 'all', 'money', 'capacity']
+  if (slots.has('wfTabs')) out.nested = Object.fromEntries(['first', 'map', 'handoffs', 'money', 'capacity']
     .map(v => [v, { selected: nest(v).attrs['aria-selected'], hidden: nest(v).hidden }]));
   process.stdout.write(JSON.stringify(out), () => process.exit(0));  // a live demo timer may still be queued
 });
@@ -177,7 +182,7 @@ def test_one_workflow_shows_its_name_not_a_picker(one):
 
 
 def test_the_nested_tabs_switch_their_panels(one):
-    panels = ["first", "map", "handoffs", "all", "money", "capacity"]
+    panels = ["first", "map", "handoffs", "money", "capacity"]
     out = _render(one, [{"tab": "workflows"}])
     assert [p for p in panels if not out[f"nest-{p}"]["hidden"]] == ["first"]
     for p in panels[1:]:
@@ -261,14 +266,15 @@ def test_a_host_with_its_own_menu_gets_the_parts_and_the_report_names_the_open_o
     first = out["navs"][-1]
     assert out["hostNav"] is True
     assert [p["label"] for p in first] == ["Savings report", "Agent flow", "Live demo", "Workflows", "Monthly calculator"]
-    assert [x["label"] for x in first[3]["parts"]] == ["Do these first", "How your workflow runs", "Handoffs", "All findings",
-                                                       "Where the money went"]  # no profile, so no Capacity
+    assert [x["label"] for x in first[3]["parts"]] == ["Do these first", "How your workflow runs", "Handoffs",
+                                                       "Costs and findings"]  # no profile, so no Capacity
     assert _open(first) == ["savings"]
     assert out["viewTitle"] == {"text": "Savings report", "hidden": False}
 
 
 @pytest.mark.parametrize(("go", "opened"), [(["calc"], ["calc"]), (["workflows"], ["workflows", "first"]),
                                             (["workflows", "money"], ["workflows", "money"]),
+                                            (["workflows", "all"], ["workflows", "money"]),  # a place saved before the two tables were one
                                             (["workflows", "capacity"], ["workflows", "first"]),  # not there without a profile
                                             (["nope"], ["savings"])])
 def test_the_hosts_menu_opens_a_part_and_is_told_what_is_open(one, go, opened):
@@ -319,10 +325,21 @@ def test_see_the_evidence_lists_a_step_the_table_folds_away(one):
         for step in agent["actions"]:
             if step["node"] == "route_after_kyc":
                 step["total_cost"] = step["decision_cost"] = 0
-    report["summary"]["opportunities"] = [o for o in report["summary"]["opportunities"] if "route_after_kyc" not in o["nodes"]]
+    for key in ("opportunities", "findings"):
+        report["summary"][key] = [o for o in report["summary"][key] if "route_after_kyc" not in o["nodes"]]
     folded = _render(data, [{"tab": "workflows"}])
     assert 'data-node="route_after_kyc"' not in folded["steps"]["text"]
     out = _render(data, [{"tab": "workflows"}, {"nest": "map"}, {"act": "evidence", "on": "route_after_kyc"}])
+    assert out["seen"] == [["route_after_kyc", "money"]]
+
+
+def test_see_the_evidence_lists_a_step_with_no_finding_when_only_those_with_one_are_shown(one):
+    data = copy.deepcopy(one)
+    report = data["reports"]["loan-application"]
+    report["summary"]["findings"] = [f for f in report["summary"]["findings"] if "route_after_kyc" not in f["nodes"]]
+    out = _render(data, [{"goLink": "workflows"}])
+    assert 'data-node="route_after_kyc"' not in out["steps"]["text"]
+    out = _render(data, [{"goLink": "workflows"}, {"nest": "map"}, {"act": "evidence", "on": "route_after_kyc"}])
     assert out["seen"] == [["route_after_kyc", "money"]]
 
 
@@ -351,7 +368,7 @@ def test_print_draws_every_workflow_under_its_name_when_none_was_opened(many):
     assert out["wfAfter"]["text"].count("Workflow: ") == len(names) - 1
     for i, name in enumerate(names[1:], 1):  # each copy holds that workflow's own report
         alone, copied = _render(many["reports"][name]), out["papers"][f"paper-{i}"]
-        for part in ("steps", "all", "map"):
+        for part in ("steps", "map"):
             assert copied[part] and copied[part] == alone[part]["text"], (name, part)
 
 
@@ -394,9 +411,9 @@ def test_the_nested_tabs_and_their_panels_name_each_other(many):
     for html in (out["sheet"], *(p["html"] for p in out["papers"].values())):
         tabs = dict(re.findall(r'role="tab" id="([^"]+)" data-nest="\w+" aria-controls="([^"]+)"', html))
         panels = dict(re.findall(r'role="tabpanel" id="([^"]+)" aria-labelledby="([^"]+)"', html))
-        assert len(tabs) == len(panels) == 6 and tabs == {tab: panel for panel, tab in panels.items()}
+        assert len(tabs) == len(panels) == 5 and tabs == {tab: panel for panel, tab in panels.items()}
         ids += [*tabs, *panels]
-    assert len(ids) == len(set(ids)) == 12 * len(many["reports"])  # the paper copies have ids of their own
+    assert len(ids) == len(set(ids)) == 10 * len(many["reports"])  # the paper copies have ids of their own
 
 
 def test_a_pointer_to_the_missing_data_says_which_tab_it_is_in(one):
@@ -405,7 +422,7 @@ def test_a_pointer_to_the_missing_data_says_which_tab_it_is_in(one):
     report["summary"]["next_steps"] = []
     report["data_quality"] = {"gaps": [{"key": "cost", "status": "estimated", "label": "cost", "effect": "Estimated."}]}
     out, alone = _render(data, [{"tab": "workflows"}]), _render(report)
-    where = " under “Where the money went”"
+    where = " under “Costs and findings”"
     assert "your data is missing 1 kind of information (" + SEE_GAPS + " in Workflows," + where in out["svMissing"]["text"]
     assert SEE_GAPS + " in Workflows," + where in out["svEstimate"]["text"]
     assert SEE_GAPS + where in out["first"]["text"]
@@ -419,21 +436,78 @@ def test_the_step_map_points_to_the_table_by_its_name(one):
     for node in graph["nodes"]:
         node.pop("agent", None)
     out = _render(data, [{"tab": "workflows"}])
-    assert "every step is in the table under “Where the money went”." in out["map"]["text"]
+    assert "every step is in the table under “Costs and findings”." in out["map"]["text"]
     assert "table below" not in out["map"]["text"]
 
 
-def test_a_handoffs_what_to_do_opens_its_finding_in_all_findings(one):
+def _finding_rows(table: str, on_screen: bool = True) -> list[int]:
+    """The findings the steps table shows; `on_screen` False: how many more it draws for print only."""
+    if on_screen:
+        return [int(i) for i in re.findall(r'<tr data-row="(\d+)"', table)]
+    return re.findall(r'<tr class="finding[^"]*print-row"', table)
+
+
+def test_a_handoffs_what_to_do_opens_its_finding_under_its_step(one):
     findings = one["reports"]["loan-application"]["summary"]["findings"]
     out = _render(one, [{"tab": "workflows"}])
     linked = sorted({int(i) for i in re.findall(r'data-finding="(\d+)"', out["handoffs"]["text"])})
     assert [(findings[i]["type"], findings[i]["nodes"]) for i in linked] == [
         ("CONDITIONAL_LLM_BYPASS", ["llm_call ← get_application"]), ("CONDITIONAL_LLM_BYPASS", ["route_after_pricing"]),
         ("PARTIAL_LLM_BYPASS", ["route_after_kyc"])]
-    assert f'<tr data-row="{linked[-1]}"' not in out["all"]["text"]  # past the first ten: the click lists it
-    for i in linked:
-        out = _render(one, [{"tab": "workflows"}, {"nest": "handoffs"}, {"finding": i}])
-        assert out["seen"] == [[f"row {i}", "all"]]
+    assert _finding_rows(out["steps"]["text"]) == []  # every step starts closed: the click opens the one it needs
     folded = next(i for i, f in enumerate(findings) if not f["counted"] and f["covered_by"] is not None)
-    out = _render(one, [{"tab": "workflows"}, {"nest": "handoffs"}, {"finding": folded}])
-    assert out["seen"] == [[f"row {folded}", "all"]]  # a row under "+N smaller findings" is unfolded
+    for i in (*linked, folded):
+        out = _render(one, [{"tab": "workflows"}, {"nest": "handoffs"}, {"finding": i}])
+        assert out["seen"] == [[f"row {i}", "money"]]
+
+
+def test_every_finding_is_under_its_step_once_and_the_column_adds_up_to_the_headline(one, many):
+    for data in (one, many):
+        for name, report in data["reports"].items():
+            table, findings = _render(report)["steps"]["text"], report["summary"]["findings"]
+            assert len(_finding_rows(table, False)) == len(findings) and not _finding_rows(table), name  # closed: for print
+            assert sum(int(n) for n in re.findall(r">(\d+) findings?</button>", table)) == len(findings), name
+            saves = [float(x.replace(",", "")) for x in re.findall(r'data-label="Can save"><b>\$([\d,.]+)</b>', table)]
+            assert sum(saves) == pytest.approx(report["summary"]["replaceable"]["cost"], abs=.006 * (len(saves) + 1)), name
+
+
+def test_a_steps_findings_open_under_it_and_close_again(one):
+    findings = one["reports"]["loan-application"]["summary"]["findings"]
+    mine = [i for i, f in enumerate(findings) if f["nodes"][0] == "route_after_pricing"]
+    out = _render(one, [{"tab": "workflows"}, {"finds": "route_after_pricing"}])["steps"]["text"]
+    assert mine and sorted(_finding_rows(out)) == mine
+    row = out.index('data-node="route_after_pricing"')
+    assert row < out.index(f'<tr data-row="{mine[0]}"') < out.index("<tr class=\"\" data-node", row)  # before the next step
+    assert 'aria-expanded="true"' in out[row:out.index("<tr data-row", row)]
+    out = _render(one, [{"tab": "workflows"}, {"finds": "route_after_pricing"}, {"finds": "route_after_pricing"}])["steps"]["text"]
+    assert _finding_rows(out) == [] and 'aria-expanded="true"' not in out
+
+
+@pytest.mark.parametrize("how", [[{"tab": "workflows"}, {"only": True}], [{"goLink": "workflows"}]])
+def test_only_the_steps_with_findings_most_saving_first(one, how):
+    # the checkbox, and "See all findings" on the Savings report, which opens the table that way
+    out = _render(one, how)
+    rows = re.findall(r'<tr class="[^"]*" data-node=.*?</tr>', out["steps"]["text"], re.DOTALL)
+    everything = re.findall(r'<tr class="[^"]*" data-node=.*?</tr>', _render(one, [{"tab": "workflows"}])["steps"]["text"], re.DOTALL)
+    assert len(rows) == sum("data-finds" in r for r in everything) < len(everything)
+    saves = [float(m[1].replace(",", "")) if (m := re.search(r"<b>\$([\d,.]+)</b>", r)) else 0 for r in rows]
+    assert saves == sorted(saves, reverse=True) and saves[0] > 0
+    if len(how) == 1:
+        assert not out["nest-money"]["hidden"]
+    out = _render(one, [*how, {"only": False}])["steps"]["text"]
+    assert len(re.findall(r'<tr class="[^"]*" data-node=', out)) == len(everything)
+
+
+def test_a_call_several_agents_repeat_is_said_once_with_its_agents(one):
+    data = copy.deepcopy(one)
+    report = data["reports"]["loan-application"]
+    opp = {"type": "CROSS_AGENT_DUPLICATE", "nodes": ["route_after_kyc"], "title": "route_after_kyc", "saving": 0.5, "observations": 7,
+           "agents": ["kyc", "pricing"], "repeated_calls": 7, "action": "Fetch it once"}
+    report["summary"]["opportunities"].append(opp)
+    out = _render(data, [{"tab": "workflows"}])
+    assert "Fetch it once" in out["between"]["text"] and not out["betweenSection"]["hidden"]  # not in the list: its own card
+    report["summary"]["findings"].append({**{k: opp[k] for k in ("type", "nodes", "title", "saving", "observations")},
+                                          "risk": "low", "counted": False, "held_out": "overlap", "covered_by": None})
+    out = _render(data, [{"tab": "workflows"}])
+    assert "Fetch it once" not in out["between"]["text"]
+    assert out["steps"]["text"].count("Fetch it once.") == 1 and re.search(r"Agents: .*kyc.* · .*pricing", out["steps"]["text"])
