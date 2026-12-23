@@ -486,7 +486,7 @@ const checkEntries = d => {
 };
 const CHECK_HEAD = { passed: 'Passed on held-out runs', failed: 'Failed on held-out runs', insufficient_evidence: 'Not enough data', not_checkable: 'Not checked' };
 // a result the report doesn't know is counted as not checked, in the strip and in the split alike
-const checkState = result => (Object.hasOwn(CHECK_HEAD, result) ? result : 'not_checkable');
+const checkState = result => (typeof result === 'string' && Object.hasOwn(CHECK_HEAD, result) ? result : 'not_checkable');
 const CANT_CHECK = 'This kind of finding can’t be checked yet', FEW_RUNS = 'Too few runs in this workflow';
 const CHECK_WHY = {
   rate_below_bar: 'rate below the bar',

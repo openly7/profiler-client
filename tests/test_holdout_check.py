@@ -264,6 +264,7 @@ def test_an_unknown_result_is_not_checked_in_the_strip_and_the_split(passed):
                  and r["summary"]["findings"][e["row"]]["saving"] > 0)
     report = _only(passed, wf)
     entry = next(x for x in _entries(report) if x["row"] == e["row"])
+    as_known = _pages(report)[""]
     entry["result"] = "not_checkable"
     as_not_checked = _pages(report)[""]
     entry["result"] = "retried"
@@ -273,7 +274,15 @@ def test_an_unknown_result_is_not_checked_in_the_strip_and_the_split(passed):
             f"{len(_entries(report)) - sum(n.values())} not checked") in _words(page["checkStrip"]["text"])
     assert page["checkStrip"]["text"] == as_not_checked["checkStrip"]["text"]
     assert page["checkSplit"]["text"] == as_not_checked["checkSplit"]["text"]
-    assert _split(page)[3] >= report["summary"]["findings"][e["row"]]["saving"] - 0.01
+    # its saving moved into "Not checked"
+    saving = report["summary"]["findings"][e["row"]]["saving"]
+    assert abs(_split(page)[3] - _split(as_known)[3] - saving) <= 0.02
+    # a result that isn't text, even one that reads as a known one, is not checked too
+    for odd in (["passed"], {"result": "failed"}, None):
+        entry["result"] = odd
+        page = _pages(report)[""]
+        assert page["checkStrip"]["text"] == as_not_checked["checkStrip"]["text"]
+        assert page["checkSplit"]["text"] == as_not_checked["checkSplit"]["text"]
 
 
 # --- the next-step cards -------------------------------------------------------------------------------
