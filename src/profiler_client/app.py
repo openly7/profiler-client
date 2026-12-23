@@ -28,7 +28,6 @@ import urllib.request
 import webbrowser
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from importlib.resources import files
 from pathlib import Path
 
 from . import declare, workdirs
@@ -36,6 +35,7 @@ from . import prices as token_prices
 from .cli import parse_report, prepare_check, prepare_dataset, report_title, restore_names
 from .dataset import EVENTS, PrepareError, read_sealed, what_is_sent
 from .names import Names
+from .page import app_page
 from .pseudonym import Pseudonymizer, new_key
 from .report import read_name_lists, render_html
 
@@ -249,7 +249,7 @@ class Session:
             report, found, _, _, _ = restore_names(parse_report(raw))
             self.report_json = raw
             self.report_html = render_html(report, report_title(report, "Your report"),
-                                           restored=len(found))
+                                           restored=len(found), app=True)
             return {"status": "COMPLETED", "report": True}
         return {"status": job["status"], "error": job.get("error")}
 
@@ -326,7 +326,7 @@ class Handler(BaseHTTPRequestHandler):
         route = (self.command, url.path)
         try:
             if route == ("GET", "/"):
-                return self._send(200, files("profiler_client").joinpath("static/app.html").read_bytes(),
+                return self._send(200, app_page().encode(),
                                   "text/html; charset=utf-8")
             if route == ("GET", "/report"):
                 if session.report_html is None:

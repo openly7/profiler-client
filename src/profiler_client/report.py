@@ -22,6 +22,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+from . import page as shared
 from .pseudonym import TOKEN
 
 NAME_LIST_VERSION = 1
@@ -132,8 +133,7 @@ def translate(value: Any, names: dict[str, str], found: set[str], missing: set[s
 
 # --- the HTML page: drawn by report.js, the same renderer as the web report ---
 
-STATIC = Path(__file__).resolve().parent / "static"
-
+STATIC = shared.STATIC
 
 def _script_json(value: Any) -> str:
     """JSON that can sit inside a <script> element: no "<" can close it early."""
@@ -302,7 +302,10 @@ def _names_shown(value: Any, key: str = "") -> set[str]:
     return set()
 
 
-def render_html(report: dict, title: str, restored: int | None = None, source: str | None = None) -> str:
+def render_html(report: dict, title: str, restored: int | None = None, source: str | None = None,
+                app: bool = False) -> str:
+    """The report as one self-contained page. ``app``: the running app shows it, so its menu also has
+    New report and Download JSON, which a saved copy has no app to answer."""
     # say in the header what is on screen: your names, names as they were sent, or pseudonyms. Don't claim
     # "your own names" with nothing restored, and don't claim pseudonyms are shown when the names were sent as
     # they are (prepare --keep-names): count only the names the page draws, not ids or output values
@@ -313,43 +316,33 @@ def render_html(report: dict, title: str, restored: int | None = None, source: s
         meta.append(f"{shown:,} name{'' if shown == 1 else 's'} not matched, shown as pseudonyms")
     elif not restored:
         meta.append("no names restored, pseudonyms shown" if shown else "names shown as they were sent")
-    css = (STATIC / "theme.css").read_text(encoding="utf-8") + (STATIC / "report.css").read_text(encoding="utf-8")
-    js = (STATIC / "report.js").read_text(encoding="utf-8")
-    theme = (STATIC / "theme.js").read_text(encoding="utf-8")
+    download = (f'<a class="tool" href="/report.json" download="report.json" title="Keeps pseudonyms; profiler-client open '
+                f'report.json shows it with your names">{shared.DOWNLOAD}Download JSON</a>')
+    top = shared.top(
+        new=f'<a class="tool" href="/">{shared.NEW}New report</a>' if app else "",
+        rows='<div id="partsWrap" hidden><h2>This report</h2><div id="parts"></div></div>',
+        foot=(download if app else "") + f'<button class="tool" id="print" type="button">{shared.PRINT}Print or save as PDF</button>')
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{html.escape(TOKEN.sub(lambda m: m.group(0)[:9], title))}</title>
-<style>
-  body {{ margin: 0; background: var(--o7-paper); }}
-  main {{ max-width: 1180px; margin: 0 auto; padding: 32px 16px 48px; }}
-  .btn {{ background: transparent; color: var(--o7-accent); border: 0; box-shadow: inset 0 0 0 1.5px var(--o7-accent); border-radius: 6px;
-         padding: 6px 12px; font: 600 14px/1.2 "Helvetica Neue", Arial, sans-serif; cursor: pointer; }}
-  .btn:hover {{ background: var(--o7-accent-soft); }}
-  @media print {{ body {{ background: #fff; }} main {{ padding: 0; max-width: none; }} }}
-{css}
-</style></head>
-<body><main>
+{shared.head(shared.static("report.css"))}</head>
+<body>
+{top}
+<main class="wrap">
 <article class="sheet" id="report"><noscript>This report is drawn by a script in this file. Allow scripts for this local page to see it.</noscript></article>
 </main>
 <script type="application/json" id="report-data">{_script_json({"report": page, "name": title, "meta": meta, "source": source, "restored": bool(restored)})}</script>
 <script>
-{theme}
+{shared.static("page.js")}
 </script>
 <script>
-{js}
+{shared.static("report.js")}
 </script>
 <script>
 (function () {{
   const page = JSON.parse(document.getElementById('report-data').textContent);
-  const root = document.getElementById('report');
-  OpenlyTheme.init();  // the saved choice, else the system's; print is always light
-  ProfilerReport.render(root, page.report, {{ name: page.name, meta: page.meta, showEvent: page.source, restored: page.restored, brand: true }});
-  const print = document.createElement('button');
-  print.className = 'btn';
-  print.type = 'button';
-  print.textContent = 'Print or save as PDF';
-  print.addEventListener('click', () => window.print());
-  root.querySelector('.tools').append(print, OpenlyTheme.toggle());
+  OpenlyPage.report(document.getElementById('report'), page.report, {{ name: page.name, meta: page.meta, showEvent: page.source, restored: page.restored, brand: true }});
+  document.getElementById('print').addEventListener('click', () => {{ OpenlyPage.close(); window.print(); }});
 }})();
 </script>
 </body></html>

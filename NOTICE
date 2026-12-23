@@ -2,3 +2,7 @@ Profiler Client
 Copyright 2026 Openly7
 
 The Openly7 name and logo are not covered by the Apache-2.0 license.
+
+The Schibsted Grotesk font (src/profiler_client/static/schibsted-grotesk-latin.woff2)
+is copyright 2023 The Schibsted-Grotesk Project Authors and licensed under the SIL
+Open Font License 1.1 (src/profiler_client/static/schibsted-grotesk-OFL.txt).

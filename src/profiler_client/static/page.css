@@ -1,0 +1,94 @@
+/* The client's own pages (the app and an opened report): the header, buttons and side menu, as on the Openly7
+   site's report page. The colours are theme.css's; the report itself is styled by report.css. */
+:root {
+  --paper: var(--o7-paper); --sheet: var(--o7-sheet); --ink: var(--o7-ink); --ink-2: var(--o7-ink-2); --rule: var(--o7-rule);
+  --carbon: var(--o7-accent); --carbon-deep: var(--o7-accent-deep); --pseudo: var(--o7-accent-soft);
+  --sans: "Schibsted Grotesk", "Helvetica Neue", Arial, sans-serif;
+  --mono: "Spline Sans Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.55 var(--sans); transition: padding-left .2s; }
+[hidden] { display: none !important; }
+a { color: var(--carbon); text-underline-offset: 3px; }
+a:hover { color: var(--carbon-deep); }
+:focus-visible { outline: 3px solid var(--carbon); outline-offset: 2px; border-radius: 2px; }
+.wrap { padding-left: 24px; padding-right: 24px; }
+main.wrap { padding-bottom: 56px; }
+.bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-top: 14px; padding-bottom: 14px; }
+.mark { font-weight: 800; font-size: 18px; letter-spacing: -.01em; }
+.mark span { font-weight: 500; color: var(--ink-2); }
+
+.btn { display: inline-block; background: var(--carbon); color: var(--o7-on-accent); border: 0; border-radius: 6px; padding: 10px 18px;
+  font: 600 15px/1.2 var(--sans); text-decoration: none; cursor: pointer; }
+.btn:hover { background: var(--carbon-deep); color: var(--o7-on-accent); }
+.btn:disabled { background: var(--rule); color: var(--ink-2); cursor: not-allowed; }
+.btn.quiet, .o7-toggle { background: transparent; color: var(--carbon); box-shadow: inset 0 0 0 1.5px var(--carbon); }
+.btn.quiet:hover, .o7-toggle:hover { background: var(--pseudo); color: var(--carbon-deep); }
+.o7-toggle { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; border: 0; border-radius: 6px; cursor: pointer; }
+.o7-toggle svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+
+/* the menu. Closed, it is a button of three vertical lines; open, it stands beside the page (over it on a phone) */
+#menuBtn { position: fixed; left: 12px; top: 14px; z-index: 41; width: 44px; height: 44px; display: grid; place-items: center; cursor: pointer;
+  color: var(--ink); background: var(--sheet); border: 1px solid var(--rule); border-radius: 8px; }
+#menuBtn:hover { border-color: var(--carbon); color: var(--carbon); }
+#menuBtn svg { width: 20px; height: 20px; transition: transform .2s; }
+.menu-open #menuBtn svg { transform: rotate(90deg); }
+.menu { --w: var(--menu-w, 290px); position: fixed; inset: 0 auto 0 0; z-index: 40; width: var(--w); display: flex; flex-direction: column;
+  background: var(--sheet); border-right: 1px solid var(--rule); transform: translateX(-100%); visibility: hidden; transition: transform .2s, visibility .2s; }
+.menu-open .menu { transform: none; visibility: visible; }
+.menu-head { flex: none; height: 72px; padding-left: 68px; display: flex; align-items: center; font-weight: 700; }
+.menu-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 0 16px 20px; }
+.menu-foot { flex: none; border-top: 1px solid var(--rule); padding: 12px 16px; display: grid; gap: 8px; }
+.menu .tool { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 0 12px; font: 600 15px var(--sans); text-align: left;
+  text-decoration: none; color: var(--carbon); background: transparent; border: 1.5px solid var(--carbon); border-radius: 6px; cursor: pointer; }
+.menu .tool:hover { background: var(--paper); }
+.menu .tool.row { margin-top: 10px; border-color: transparent; }
+.menu .tool svg { width: 18px; height: 18px; flex: none; }
+.menu h2 { font-size: 15px; font-weight: 600; margin: 0; }
+#partsWrap h2 { margin: 22px 0 6px; color: var(--ink-2); }
+#parts button { display: block; width: 100%; min-height: 34px; padding: 6px 12px; font: 600 15px var(--sans); text-align: left; color: var(--ink);
+  background: transparent; border: 0; border-radius: 6px; cursor: pointer; }
+#parts button:hover { background: var(--paper); }
+#parts button[aria-current] { background: var(--carbon); color: var(--o7-on-accent); }
+#parts .sub { margin-left: 12px; padding-left: 8px; border-left: 2px solid var(--rule); }
+#parts .sub button { font-weight: 500; }
+.menu details { margin-top: 10px; border-top: 1px solid var(--rule); padding-top: 10px; font-size: 15px; }
+.menu summary { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 12px; border-radius: 6px; list-style: none; cursor: pointer; }
+.menu summary::-webkit-details-marker { display: none; }
+.menu summary:hover { background: var(--paper); }
+.menu summary::after { content: ""; width: 8px; height: 8px; margin-left: auto; flex: none; border: solid var(--ink-2); border-width: 0 2px 2px 0;
+  transform: rotate(-45deg); transition: transform .15s; }
+.menu details[open] > summary::after { transform: rotate(45deg); }
+.menu details > :not(summary) { margin: 8px 12px 0; }
+.menu details ul { list-style: none; padding: 0; }
+.menu details li + li { margin-top: 6px; }
+.menu .chip { font-size: 13px; font-weight: 600; line-height: 20px; padding: 0 8px; border-radius: 10px; color: var(--ink-2); background: var(--paper); }
+/* its right edge sets the width */
+#menuGrip { position: absolute; top: 0; bottom: 0; right: -6px; width: 12px; cursor: col-resize; touch-action: none; }
+#menuGrip::before { content: ""; position: absolute; inset: 0 4px; }
+#menuGrip::after { content: ""; position: absolute; top: 50%; left: 3px; width: 6px; height: 44px; margin-top: -22px; border-radius: 3px; background: var(--ink-2); }
+#menuGrip:hover::before, #menuGrip:focus-visible::before, .menu-drag #menuGrip::before { background: var(--carbon); }
+.menu-drag { cursor: col-resize; user-select: none; }
+.menu-drag body, .menu-drag .menu { transition: none; }
+@media screen {
+  main .sheet .brandbar { display: none; }  /* the header names the page; the report's own brand line is for paper */
+}
+@media screen and (min-width: 800px) {
+  .menu-open body { padding-left: var(--menu-w, 290px); }
+  html:not(.menu-open) .wrap { padding-left: 72px; }  /* the button keeps a strip of its own */
+}
+@media (max-width: 799px) {
+  .menu { --w: min(320px, 88vw); }
+  .wrap { padding-left: 16px; padding-right: 16px; }
+  header.wrap { padding-left: 72px; }
+  #parts button { min-height: 40px; }
+  #menuGrip { display: none; }
+  .menu-open #menuShade { position: fixed; inset: 0; z-index: 39; background: var(--paper); opacity: .75; }
+}
+@media (prefers-reduced-motion: reduce) { .menu, body, #menuBtn svg, .menu summary::after { transition: none; } }
+@media print {
+  body { background: transparent; padding: 0 !important; }
+  .bar, .menu, #menuBtn, #menuShade { display: none !important; }
+  main.wrap { padding: 0; }
+}

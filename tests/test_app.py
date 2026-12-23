@@ -291,7 +291,7 @@ def test_the_trust_line_says_not_sent_to_us_and_not_never_leave_the_machine(keep
 
 
 def test_the_page_opens_with_the_default_trust_line_and_a_link_to_what_is_sent():
-    page = (app.files("profiler_client") / "static/app.html").read_text()
+    page = app.app_page()
     assert f'<p class="trust" id="trust">{app.trust_line()}</p>' in page
     assert 'docs/what-is-sent.md" target="_blank" rel="noopener">Exactly what is sent</a>' in page
     # the repos moved from ipintotech-lab to the openly7 org

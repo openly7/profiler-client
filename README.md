@@ -43,7 +43,9 @@ choose your trace files, set the options (names sent as they are, and "Include a
 fingerprint of what the model read (no text is sent)"; both off by default), check the summary, paste
 a client token from the Openly7 site and send. The page prepares the files
 exactly like `prepare`, uploads only the sealed `events.jsonl`, waits for the
-report and shows it with your names restored, as `open` does. It listens on
+report and shows it with your names restored, as `open` does. It looks like the
+report page on the Openly7 site: a side menu holds New report, the open report's
+parts, Download JSON, Print and About, which says the client's version. It listens on
 127.0.0.1 only, on a random port, and the address it prints carries a
 one-time token that the page swaps for a cookie; any other host, origin or
 request without that cookie is refused. The token you paste is held in memory
@@ -107,7 +109,7 @@ couldn't match, and — since the HTML holds your real values — keep it local
 rather than re-uploading or sharing it.
 
 The page has a light and a dark theme. It follows your system setting until you
-press the sun/moon button next to "Print or save as PDF"; your browser then
+press the sun/moon button at the top right; your browser then
 remembers that choice (only the word `light` or `dark`, in its local storage for
 the page). Printing and PDFs always use the light theme.
 

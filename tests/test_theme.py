@@ -96,11 +96,12 @@ def test_the_header_says_pseudonyms_are_shown_only_when_a_name_is_one():
     assert _meta({"graph": {**graph, "nodes": []}}, restored=3) == ["Opened on your machine"]
 
 
-def test_the_page_has_the_toggle_beside_print():
+def test_the_page_has_the_toggle_in_its_header():
     page = render_html({}, "t")
     assert THEME in page and TOKENS in page and page.index(TOKENS) < page.index(REPORT_CSS) and "OpenlyTheme.init();" in page
     assert page.index("OpenlyTheme.init();") < page.rindex("ProfilerReport.render(")  # themed before it is drawn
-    assert "append(print, OpenlyTheme.toggle())" in page
+    header = page[page.index("<header"):page.index("</header>")]
+    assert "<span data-o7-theme-toggle></span>" in header and "append(OpenlyTheme.toggle(" in page
 
 
 # --- the layout fixes ------------------------------------------------------------------------------
