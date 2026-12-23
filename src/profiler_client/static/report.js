@@ -495,6 +495,7 @@ const CHECK_WHY = {
   lower_bound_below_bar: 'confidence below the bar',
   template_slot: 'a later step uses a value that changes from run to run, which can’t be checked yet',
   found_on_held_out_run: 'it was found on a run that is now held out',
+  side_effects_unknown: 'the step isn’t declared to have no side effects. Mark it has_side_effects: false if it doesn’t change anything',
   'not replayable': CANT_CHECK, 'not supported in this module': CANT_CHECK, candidate_not_rebuilt: CANT_CHECK,
   too_few_runs: FEW_RUNS, none_held_out: FEW_RUNS,
 };
@@ -2463,11 +2464,12 @@ function renderProjection(q, m, n) {
 }
 
 // what 1M tokens cost across the dataset: its spend over its tokens, input and output together. Left out where some
-// calls have tokens but no cost, as the average would come out too low
+// calls have tokens but no cost, recorded or priced (too low), or a cost but no token count (too high)
 function renderTokenPrice(q, m, reports) {
   const used = reports.reduce((n, r) => n + (r.summary?.totals?.tokens || 0), 0);
-  const uncosted = reports.some(r => gapsOf(r).some(gap => gap.key === 'cost' && gap.status !== 'estimated'));
-  q('svPrice').hidden = !m.spend || !used || uncosted;
+  const uncosted = reports.some(r => gapsOf(r).some(gap => gap.key === 'cost' && (gap.status !== 'estimated' || gap.unpriced)));
+  const uncounted = reports.some(r => gapsOf(r).some(gap => gap.key === 'tokens'));
+  q('svPrice').hidden = !m.spend || !used || uncosted || uncounted;
   q('svPrice').textContent = q('svPrice').hidden ? ''
     : `1M tokens cost ${money(m.spend / used * 1e6)} on average here, input and output together (${tokens(used)} tokens in all).`;
 }
