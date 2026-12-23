@@ -239,15 +239,15 @@ def test_three_risk_tiles_under_the_headline_with_each_risk_named_in_text():
     assert tiles.count("No saving counted") == 1 and tiles.index("Investigate first") > tiles.index("No saving counted")
 
 
-def test_the_overview_has_the_datasets_risk_tiles():
+def test_the_overview_says_the_datasets_risks():
     report = _report()
     data = {"overview": {"workflows": [{"name": "wf", "runs": 3, "spend": 10.0, "replaceable": 3.5, "findings": 2,
                                         "highest_risk": "high"}],
                          "totals": {"spend": 10.0, "replaceable": 3.5, "share": 0.35, "findings": 2},
                          "risk_totals": RISKS, "risk_labels": LABELS},
             "reports": {"wf": report}}
-    tiles = _render(data)["risks"]
-    assert "$3.50" in tiles and "Investigate first" in tiles
+    slots = _render(data)
+    assert "Ready to start $3.50" in slots["svLegend"] and "1 finding to investigate" in slots["svInvestigate"]
 
 
 def test_a_report_without_risk_totals_has_no_tiles():

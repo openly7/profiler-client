@@ -138,8 +138,7 @@ def test_the_five_tabs_are_in_order_and_the_keys_move_across_all_of_them(many):
 
 def test_the_savings_tab_leaves_each_workflows_own_lines_to_its_report(many):
     out = _render(many)
-    says = out["svPitch"]["text"]
-    assert not out["svSaysSec"]["hidden"] and "to try" not in says and "One run costs about" not in says
+    assert not any("One run costs about" in s["text"] for k, s in out.items() if k.startswith("sv"))
     assert out["svMissing"]["hidden"] and out["svMissing"]["text"] == ""  # nothing missing in this dataset
     for report in many["reports"].values():
         assert "One run costs about" in _render(report)["says"]["text"]
@@ -147,9 +146,9 @@ def test_the_savings_tab_leaves_each_workflows_own_lines_to_its_report(many):
 
 def test_the_notes_are_folded_on_screen_and_open_on_paper():
     src = JS.read_text(encoding="utf-8")
-    assert src.count('<details class="sv-key"') == 2 and '<details class="sv-key" open' not in src
+    assert src.count('<details class="sv-about"><summary>About these numbers</summary>') == 1
     paper = src[src.index("const drawPaper"):src.index("const redraw", src.index("const drawPaper"))]
-    assert "d.open = true" in paper
+    assert "q('viewSavings').querySelectorAll('details:not([open])')" in paper and "d.open = true" in paper
 
 
 def test_the_savings_tab_has_no_workflow_table_and_the_legend_has_no_claim(many):
@@ -239,8 +238,8 @@ def test_show_and_the_workflow_option_open_the_workflows_tab(many):
 def test_the_calculator_is_its_own_tab_and_still_drives_the_actions(many):
     before = _render(many)
     out = _render(many, [{"runs": 100000}])
-    assert "/ month" in out["svOut"]["text"] and "/ month" in out["svActions"]["text"]
-    assert "/ month" not in before["svActions"]["text"]
+    assert "/ month" in out["svOut"]["text"] and "a month" in out["svActions"]["text"]
+    assert "a month" not in before["svActions"]["text"]
     src = JS.read_text(encoding="utf-8")
     calc = src[src.index('data-r="viewCalc"'):]
     assert 'data-r="svProj"' in calc and 'data-r="svProj"' not in src[src.index("const OVERVIEW"):src.index('data-r="viewCalc"')]

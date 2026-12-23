@@ -2377,8 +2377,9 @@ const perRunMoney = v => v >= 0.01 ? money(v) : `$${v.toFixed(4)}`;
 
 // the answer first: one headline, one sentence, the spend as a bar and the figures behind it. What the figures rest
 // on (measured or candidate, what was left out) is one fold down, in "About these numbers"
-function renderSavingsHead(q, m, spent) {
+function renderSavingsHead(q, m, spent, recorded) {
   const what = 'a rule, a script or a cache could replace';
+  q('svStack').hidden = q('svLegend').hidden = !m.spend || !m.saved;
   const t = m.tiers, was = perRunMoney(m.spend / (m.runs || 1)), then = perRunMoney((m.spend - m.saved) / (m.runs || 1));
   const facts = [];
   if (m.spend) facts.push(['Could be saved', money(m.saved)], [`Total spend${spent === 'estimated' ? ' (estimated)' : ''}`, money(m.spend)]);
@@ -2386,8 +2387,10 @@ function renderSavingsHead(q, m, spent) {
   if (m.runs) facts.push([m.workflows > 1 ? `Runs in ${count(m.workflows)} workflows` : 'Runs analyzed', count(m.runs)]);
   q('svFacts').hidden = !facts.length;
   q('svFacts').innerHTML = facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
-  q('svInvestigate').hidden = !t?.investigate;
-  q('svInvestigate').textContent = t?.investigate ? `${plural(t.investigate, 'finding')} to investigate: results that change for the same input. They aren’t priced until the cause is known.` : '';
+  q('svInvestigate').hidden = !t;
+  q('svInvestigate').innerHTML = t?.investigate
+    ? `<span class="pill invest">Investigate</span> ${plural(t.investigate, 'finding')} to investigate: results that change for the same input. They aren’t priced until the cause is known.`
+    : t ? esc(EMPTY_TILE.high(m.runs, recorded)) : '';
   if (!m.spend) {
     q('svBig').textContent = 'No cost is recorded in this dataset';
     q('svLead').textContent = `So the report can’t say how much of it went to calls ${what}. Give token prices to estimate it.`;
@@ -2405,7 +2408,6 @@ function renderSavingsHead(q, m, spent) {
   // the bar: the whole spend, with what could be saved filled in. Its colours are explained at the foot of the page
   const parts = t ? [['ready', t.ready, 'Ready to start'], ['review', t.review, 'Review first']] : [['saved', m.saved, 'Could be saved']];
   const on = [...parts.filter(([, v]) => v), ['needed', Math.max(0, m.spend - m.saved), 'Needed work']];
-  q('svStack').hidden = q('svLegend').hidden = false;
   q('svStack').innerHTML = on.map(([cls, v]) => `<i class="${cls}" style="width:${(100 * v / m.spend).toFixed(2)}%"></i>`).join('');
   q('svStack').setAttribute('aria-label', `Spend: ${on.map(([, v, name]) => `${money(v)} ${name.toLowerCase()}`).join(', ')}`);
   q('svLegend').innerHTML = `The bar: ${on.map(([cls, v, name]) => `<span><i class="${cls}"></i>${name} ${money(v)}</span>`).join('')}`;
@@ -2473,11 +2475,12 @@ function renderWaiting(q, m) {
 
 function renderSavings(q, data) {
   const m = savingsModel(data);
-  renderSavingsHead(q, m, spendKind(Object.values(data.reports || {})));
+  const reports = Object.values(data.reports || {});
+  renderSavingsHead(q, m, spendKind(reports), { unrecorded: reports.filter(inputsUnrecorded).length, workflows: reports.length });
   renderWaiting(q, m);
   // with no saving, what was held back is the answer, so it stands under the headline; else it's a note
   renderHeld(q(m.saved ? 'svHeld' : 'svHeldTop'), data.overview?.held_unrecorded);
-  const gaps = new Set(Object.values(data.reports || {}).flatMap(r => gapsOf(r).map(g => g.key))).size;
+  const gaps = new Set(reports.flatMap(r => gapsOf(r).map(g => g.key))).size;
   q('svMissing').hidden = !gaps;
   q('svMissing').textContent = gaps ? `There may be more to find: your data is missing ${plural(gaps, 'kind')} of information (${SEE_GAPS.overview}).` : '';
   q('svCalc').hidden = !m.runs || !m.saved;
