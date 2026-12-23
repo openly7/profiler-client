@@ -127,9 +127,12 @@ def _convert(raw: dict, names: Names) -> dict:
         event["tool"] = {"name": names.step(str(tool_name))}
     decision = raw.get("decision")
     if isinstance(decision, dict) and decision.get("type") is not None and decision.get("selected") is not None:
-        kind = str(decision["type"])
+        kind, selected = str(decision["type"]), str(decision["selected"])
+        # "respond" is the format's own word for a call that answered instead of picking a step, not a name the user
+        # chose: it stays, as in the other formats, or the analysis takes every answer for a choice a rule could make
+        answered = kind == "next_action" and selected == "respond"
         event["decision"] = {"type": kind if kind == "next_action" else names.step(kind),
-                             "selected": names.steps(str(decision["selected"]), "+")}
+                             "selected": selected if answered else names.steps(selected, "+")}
     trigger = _get(raw, "trigger")
     if trigger is not None:
         event["trigger"] = "user_prompt" if trigger == "user_prompt" else names.steps(str(trigger), " + ")

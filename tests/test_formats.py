@@ -566,6 +566,27 @@ def test_a_decision_without_a_selection_gets_the_one_shown_by_what_followed(tmp_
     assert [e["node"] for e in _prepared(tmp_path / "logged", logged)] == [e["node"] for e in events]
 
 
+def test_a_call_that_answered_says_so_with_names_hidden_too(tmp_path):
+    """``respond`` is the format's word for "answered, picked no step": as a pseudonym it would read as one more step
+    the model always picks. Every name the user chose stays a pseudonym, a decision of another kind included."""
+    def ev(i, kind, node, decision=None):
+        return {"trace_id": "t", "run_id": "r", "workflow": "w", "agent": "sup", "event_id": f"e{i}", "event_type": kind,
+                "node": node} | ({"decision": decision} if decision else {})
+    rows = [ev(1, "decision", "next_action", {"type": "next_action", "selected": "get_app"}),
+            ev(2, "tool_call", "get_app"),
+            ev(3, "decision", "choose", {"type": "reply_kind", "selected": "respond"}),
+            ev(4, "decision", "choose", {"type": "next_action", "selected": "respond+get_app"}),
+            ev(5, "decision", "next_action", {"type": "next_action", "selected": "respond"})]
+    path = _write(tmp_path, "events.jsonl", rows)
+    prepare([path], tmp_path / "ready", Names(Pseudonymizer(new_key())))
+    text = (tmp_path / "ready" / EVENTS).read_text(encoding="utf-8")
+    events = [json.loads(line) for line in text.splitlines()[1:]]
+    picked = [e["decision"]["selected"] for e in events if "decision" in e]
+    assert picked[3] == "respond" and all(p.startswith("h:") for p in picked[:3])
+    assert "get_app" not in text and "reply_kind" not in text and text.count("respond") == 1
+    assert not [p for e in events for p in check_event(e)]
+
+
 def test_the_loan_flow_names_every_model_turn_alike_in_both_formats(tmp_path):
     """One day of a synthetic loan flow, as an event log and as
     OpenTelemetry: the same calls, so each agent's model
