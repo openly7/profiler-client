@@ -51,7 +51,6 @@
   border-radius: 8px; font-size: 12px; line-height: 1.5; font-weight: 600; letter-spacing: .02em; color: var(--ink-2); }
 .sheet .mkind[data-kind="candidate"] { border-style: dashed; }
 .sheet .mkey .mkind { margin: 0 2px 0 0; }
-.sheet .sv-card .mkey { margin-bottom: 12px; }
 .sheet .grade[data-g="C"] { background: var(--estimate-bg); color: var(--estimate); }
 .sheet .grade[data-g="D"] { background: var(--bad-bg); color: var(--bad); }
 .sheet .totals { font-size: 22px; line-height: 1.35; font-weight: 600; letter-spacing: -.01em; margin-top: 18px; max-width: 46ch; }
@@ -340,8 +339,6 @@
 .sheet .brandfoot { margin-top: 28px; padding-top: 12px; border-top: 1px solid var(--rule); font-size: 13px; color: var(--ink-2); }
 
 /* the savings overview: money first, then what to do, then where */
-.sheet .sv-hero { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; margin-top: 18px; }
-.sheet .sv-legend { margin-bottom: 14px; }
 /* the money key and "How to read the numbers": short lists */
 .sheet .mkey ul, .sheet .why.legend ul { margin: 4px 0 0; padding-left: 20px; }
 .sheet .mkey li + li, .sheet .why.legend li + li { margin-top: 3px; }
@@ -387,63 +384,50 @@
 .sheet .nest .intro li + li { margin-top: 4px; }
 .sheet .nest .intro .why { margin-top: 8px; }
 .sheet .sv-card { border: 1px solid var(--rule); border-radius: 10px; padding: 18px; }
-.sheet .sv-big { font-size: 40px; font-weight: 800; letter-spacing: -.02em; line-height: 1.1; font-variant-numeric: tabular-nums; }
-.sheet .sv-big small { font-size: 17px; font-weight: 600; color: var(--ink-2); letter-spacing: 0; }
-.sheet .sv-top { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 14px 32px; }
-.sheet .sv-facts { display: flex; gap: 28px; margin: 0; }
-.sheet .sv-facts[hidden] { display: none; }
-.sheet .sv-facts dt { font-size: 14px; font-weight: 600; }
-.sheet .sv-facts dd { margin: 0; }
-.sheet .sv-facts dd b { display: block; font-size: 28px; font-weight: 800; line-height: 1.15; font-variant-numeric: tabular-nums; }
-.sheet .sv-facts dd span { display: block; max-width: 24ch; font-size: 13px; color: var(--ink-2); }
-/* the notes under the figures: one line each, opened by the reader, with the bar's colours */
-.sheet .sv-key { border-top: 1px solid var(--rule); }
-.sheet .sv-key[hidden] { display: none; }
-.sheet .sv-card > p + .sv-key { margin-top: 12px; }
-.sheet .sv-key summary { cursor: pointer; padding: 10px 0; font-size: 14px; font-weight: 600; }
-.sheet .sv-key summary i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin: 0 6px 0 8px; }
-.sheet .sv-key summary span { margin-left: 10px; font-weight: 400; color: var(--ink-2); }
-.sheet .sv-key .whole { background: linear-gradient(90deg, var(--shared) 33%, var(--estimate) 33% 66%, var(--rule) 66%); }  /* all of the bar */
-.sheet .sv-key .part { background: linear-gradient(90deg, var(--shared) 50%, var(--estimate) 50%); }  /* its saving */
-.sheet .sv-key .term { background: var(--carbon); }
-.sheet .sv-key .why { margin: 0 0 12px; }
-/* "What your report says": a short line that carries the figure, and under it what the figure rests on */
-.sheet .says .pitch { list-style: none; padding: 0; max-width: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 18px 32px; margin-top: 12px; }
-.sheet .says .pitch li { margin: 0; }
-.sheet .says .pitch li > b { display: block; font-size: 21px; font-weight: 800; line-height: 1.25; letter-spacing: -.01em; text-wrap: balance; }
-.sheet .says .pitch li > span { display: block; margin-top: 4px; font-size: 15px; color: var(--ink-2); }
-.sheet .sv-lead { font-size: 17px; margin: 6px 0 16px; max-width: 80ch; }
-.sheet .sv-stack { display: flex; height: 20px; border-radius: 6px; overflow: hidden; background: var(--rule); }
+/* the savings report: the summary across the top, then up to three recommendations of equal size, the first in the accent */
+.sheet .sv-sum { margin-top: 28px; }
+.sheet .sv-big { font-size: clamp(28px, 4.6cqi, 46px); font-weight: 800; letter-spacing: -.03em; line-height: 1.1; text-wrap: balance; }
+.sheet .sv-lead { font-size: 18px; color: var(--ink-2); margin-top: 10px; max-width: 70ch; }
+.sheet .sv-stack { display: flex; gap: 3px; height: 22px; margin-top: 24px; border-radius: 6px; overflow: hidden; }
 .sheet .sv-stack i { display: block; height: 100%; }
-.sheet .sv-stack .ready, .sheet .sv-legend .ready { background: var(--shared); }
-.sheet .sv-stack .review, .sheet .sv-legend .review { background: var(--estimate); }
-.sheet .sv-stack .saved, .sheet .sv-legend .saved { background: var(--carbon); }
-.sheet .sv-legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 10px; font-size: 14px; }
+.sheet .sv-sum .ready, .sheet .sv-legend .ready { background: var(--shared); }
+.sheet .sv-sum .review, .sheet .sv-legend .review { background: var(--estimate); }
+.sheet .sv-sum .saved, .sheet .sv-legend .saved { background: var(--carbon); }
+.sheet .sv-sum .needed, .sheet .sv-legend .needed { background: var(--rule); }
+.sheet .sv-facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px 24px; margin-top: 18px; }
+.sheet .sv-facts dt { font-size: 14px; color: var(--ink-2); }
+.sheet .sv-facts dd { font-size: 23px; font-weight: 700; letter-spacing: -.02em; line-height: 1.3; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.sheet .sv-recs { list-style: none; margin: 12px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 16px; }
+.sheet .sv-act { border-radius: 12px; padding: 20px 22px; background: var(--paper); }
+.sheet .sv-act:first-child { background: var(--pseudo); }
+.sheet .sv-act .k { font-size: 15px; font-weight: 600; color: var(--ink-2); }
+.sheet .sv-act:first-child .k { color: var(--carbon-deep); }
+.sheet .sv-act h4 { margin: 6px 0 4px; font-size: 18px; line-height: 1.3; letter-spacing: -.01em; text-wrap: balance; }
+.sheet .sv-act .fig { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.sheet .sv-act .fig span { font-size: 14px; font-weight: 400; color: var(--ink-2); }
+.sheet .sv-act .where { font-size: 14px; color: var(--ink-2); overflow-wrap: anywhere; margin: 4px 0 10px; }
+.sheet .sv-act details { margin-top: 14px; }
+.sheet .sv-act summary, .sheet .sv-about summary { cursor: pointer; color: var(--carbon); font-weight: 600; }
+.sheet .sv-act details ol { margin: 10px 0; padding-left: 20px; font-size: 15px; }
+@container sheet (max-width: 800px) {  /* two by two, and one recommendation a row: never one left alone beside a gap */
+  .sheet .sv-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 12px; }
+  .sheet .sv-recs { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+}
+@container sheet (max-width: 440px) { .sheet .sv-facts dd { font-size: 18px; white-space: normal; } }
+.sheet .sv-foot { display: flex; flex-wrap: wrap; gap: 10px 26px; margin-top: 30px; padding-top: 18px; border-top: 1px solid var(--rule); font-size: 15px; }
+.sheet .sv-foot > .link { padding: 0; font-weight: 600; }
+.sheet .sv-legend { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 14px; color: var(--ink-2); }
 .sheet .sv-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; }
-.sheet .sv-legend .needed { background: var(--rule); }
+.sheet .sv-about[open] { flex-basis: 100%; }
+.sheet .sv-about .why { margin-top: 10px; }
+@media print { .sheet .sv-foot > .link { display: none; } .sheet .sv-act, .sheet .sv-stack i, .sheet .sv-legend i { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
 .sheet .sv-proj label { display: block; font-size: 13px; font-weight: 600; color: var(--ink-2); margin-bottom: 6px; }
 .sheet .sv-proj input { width: 100%; font: 600 17px var(--mono); padding: 8px 10px; border: 1px solid var(--rule); border-radius: 8px; background: var(--paper); color: var(--ink); }
 .sheet .sv-out { font-size: 26px; font-weight: 800; margin-top: 12px; font-variant-numeric: tabular-nums; }
-.sheet .sv-actions { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 10px; }
-.sheet .sv-act { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 14px; border: 1px solid var(--rule); border-radius: 10px; padding: 14px 16px; }
-.sheet .sv-act .rank { width: 28px; height: 28px; border-radius: 50%; background: var(--pseudo); color: var(--carbon); display: grid; place-items: center; font-weight: 800; font-size: 14px; }
-.sheet .sv-act h4 { margin: 0; font-size: 16px; }
-.sheet .sv-act .where { font-size: 13px; color: var(--ink-2); overflow-wrap: anywhere; }
-.sheet .sv-act .why { font-size: 14px; margin-top: 6px; }
-.sheet .sv-act .money { text-align: right; font-variant-numeric: tabular-nums; }
-.sheet .sv-act .money b { font-size: 19px; }
-.sheet .sv-act .money span { display: block; font-size: 12.5px; color: var(--ink-2); }
-.sheet .sv-act details { grid-column: 2 / -1; font-size: 14px; }
-.sheet .sv-act summary { cursor: pointer; color: var(--carbon); font-weight: 600; }
-.sheet .sv-act ol { margin: 6px 0 0; padding-left: 20px; }
-@media (max-width: 560px) { .sheet .sv-act { grid-template-columns: auto minmax(0, 1fr); } .sheet .sv-act .money { grid-column: 2; text-align: left; } }
 .sheet .pill { display: inline-block; font-size: 12px; font-weight: 700; padding: 1px 9px; border-radius: 99px; white-space: nowrap; }
 .sheet .pill.ready { background: var(--o7-shared-bg); color: var(--shared); }
 .sheet .pill.review { background: var(--estimate-bg); color: var(--estimate); }
 .sheet .pill.invest { background: var(--bad-bg); color: var(--bad); }
-@media print { .sheet .pitch .link { display: none; } }  /* nothing to click on paper */
-.sheet .sv-more { margin-top: 22px; }
-.sheet .sv-more summary { cursor: pointer; font-weight: 700; }
 
 /* the overview's views as tabs */
 .sheet .sv-tabs { display: flex; gap: 4px; margin-top: 16px; background: var(--paper); padding: 4px; border-radius: 10px; width: max-content; max-width: 100%; overflow-x: auto; }

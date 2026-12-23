@@ -477,11 +477,11 @@ GROUPED_WHY = {
 
 # the tabbed layout's own slots, which no page had before, and the two it removed
 NEW_LAYOUT = {"svSays", "svSaysSec", "wfPick", "wfPickWrap", "wfOne", "wfNote", "wfReport", "wfTabs", "viewWorkflows", "viewCalc", "capCover",
-              "svFacts", "svPitch", "svMissing", "svKeyFold"}
+              "svFacts", "svMissing", "svCounted", "svHeldTop", "svAll", "svCalc", "viewSavings"}
 REMOVED = {"workflows", "back"}
 # the savings tab's rewording: slots it dropped, and slots that say it in other words but with the same money figures
-SAVINGS_REMOVED = {"svActionsNote", "svAlso", "totals"}
-SAVINGS_REWORDED = {"svLegend", "risks"}
+SAVINGS_REMOVED = {"svActionsNote", "svAlso", "totals", "risks"}
+SAVINGS_REWORDED = {"svLegend"}
 LEAD = "went to calls a rule, a script or a cache could replace"
 FIGURES = re.compile(r"\$[\d,]+(?:\.\d+)?")
 # the size at each assumed value of a call: a table, now one sentence where the size never moves
@@ -526,10 +526,24 @@ def test_without_the_key_every_page_is_as_today_but_the_skip_the_llm_sentence(na
                 assert got["hidden"] == was["hidden"]
                 assert FIGURES.findall(got["text"]) == [f for f in FIGURES.findall(was["text"]) if f != "$0"], slot
                 continue
-            if not page and slot == "svLead":  # the share moved beside the headline
+            if not page and slot == "svBig":  # the saving is a share of the spend; both amounts moved under the bar
+                was = today[page][slot]
+                assert FIGURES.findall(slots["svFacts"]["text"])[:2] == FIGURES.findall(was["text"]) and got["hidden"] == was["hidden"]
+                continue
+            if not page and slot == "svLead":  # the share moved up to the headline
                 was = today[page][slot]
                 assert LEAD in got["text"] and LEAD in was["text"] and got["hidden"] == was["hidden"]
-                assert re.search(r"<b>(\S+%)</b>", was["text"])[1] in slots["svFacts"]["text"]
+                assert re.search(r"<b>(\S+%)</b>", was["text"])[1] in slots["svBig"]["text"]
+                continue
+            if not page and slot == "svStack":  # the same widths, then the rest of the spend
+                was = today[page][slot]
+                assert got["text"].startswith(was["text"]) and got["hidden"] == was["hidden"]
+                assert got["text"].removeprefix(was["text"]).count("<i ") == 1
+                continue
+            if not page and slot == "svInvestigate":  # the same count, now said also when there's none
+                was = today[page][slot]
+                count = re.search(r"\d+ findings?", was["text"])
+                assert count[0] in got["text"] if count else got["text"].startswith("Nothing to investigate")
                 continue
             if slot == "moneyKey":  # now a list: each kind, then the Skip the LLM sentence, as their own items
                 assert got["text"].count(f"<li>{SKIP_NOTE}</li>") == 1
@@ -542,5 +556,16 @@ def test_without_the_key_every_page_is_as_today_but_the_skip_the_llm_sentence(na
                 for (n, was), is_now in GROUPED_WHY[name].items():
                     assert cards[n].count(was) == 1
                     cards[n] = cards[n].replace(was, is_now)
-                want = {**want, "text": "<li class=".join(cards)}
+                # laid out as cards of equal size: the same actions in the same order, each with the same title,
+                # saving, risk, steps, place and reason
+                new = got["text"].split("<li class=")
+                assert len(new) == len(cards) and got["hidden"] == want["hidden"]
+                for was, is_now in zip(cards[1:], new[1:]):
+                    assert f'<p class="fig">Saves {re.search(r"<b>([^<]+)</b><span>", was)[1]}</p>' in is_now
+                    for part in (r"<h4>.*?</h4>", r'<span class="pill.*?</span>', r"<ol>.*?</ol>"):
+                        assert re.search(part, was)[0] in is_now
+                    assert re.search(r'<p class="where">.*? · (.*?)</p>', was)[1] in is_now
+                    why = re.search(r'<p class="why">.*?</span> (.*?)</p>', was, re.DOTALL)[1]
+                    assert f"Why: {why[0].lower()}{why[1:]}</p>" in is_now
+                continue
             assert got == want, (page, slot)

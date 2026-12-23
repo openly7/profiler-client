@@ -96,6 +96,10 @@ def _money(text: str) -> list[float]:
     return [float(m.replace(",", "")) for m in re.findall(r"\$([0-9][0-9,]*(?:\.[0-9]+)?)", text)]
 
 
+def _saves(cards: str) -> list[float]:
+    return [float(m) for m in re.findall(r'<p class="fig">Saves \$([0-9.]+)', cards)]
+
+
 def _counted(report: dict) -> list[dict]:
     return [f for r in report["reports"].values() for f in r["summary"]["findings"] if f.get("counted")]
 
@@ -106,21 +110,29 @@ def test_the_headline_is_the_sum_of_the_workflow_rows(fixture, page):
     o = fixture[0]["overview"]
     assert sum(r["replaceable"] for r in o["workflows"]) == pytest.approx(o["totals"]["replaceable"])
     assert sum(r["spend"] for r in o["workflows"]) == pytest.approx(o["totals"]["spend"])
-    assert _text(page["svBig"]).startswith("$1.78 of $8.23 could be saved")
-    facts = _text(page["svFacts"])
-    assert "22%of the spend could be saved" in facts
+    assert _text(page["svBig"]) == "You could save 22% of your agent costs"
+    # under the bar: the saving, the spend, a run now and after, and the runs
+    runs, spend, saved = sum(r["runs"] for r in o["workflows"]), o["totals"]["spend"], o["totals"]["replaceable"]
+    facts = dict(re.findall(r"<dt>(.*?)</dt><dd>(.*?)</dd>", page["svFacts"]["text"]))
+    assert facts == {"Could be saved": "$1.78", "Total spend": "$8.23", "Runs in 6 workflows": "343",
+                     "Cost per run": f"${spend / runs:.3f} → ${(spend - saved) / runs:.3f}"}
     # the runs in a workflow with a saving, of all the runs: the result doesn't say which runs a finding touched
-    runs, saving = (sum(r["runs"] for r in o["workflows"] if ok(r)) for ok in (lambda r: True, lambda r: r["replaceable"] > 0))
-    assert (saving, runs) == (229, 343) and "343229 of 343 (67%) are in workflows with a saving" in facts
+    saving = sum(r["runs"] for r in o["workflows"] if r["replaceable"] > 0)
+    assert (saving, runs) == (229, 343) and "229 of 343 runs are in a workflow with a saving" in _text(page["svCounted"])
 
 
-def test_the_overview_money_figures_say_measured_or_candidate(page):
-    kinds = lambda k: re.findall(r'(\$[\d.,]+)(?:</b>)? <span class="mkind" data-kind="(\w+)">', page[k]["text"])
-    assert kinds("svBig") == [("$1.78", "candidate"), ("$8.23", "measured")]
-    assert {k for _, k in kinds("svLegend")} == {"candidate"}
-    assert {k for _, k in kinds("svPitch")} == {"measured", "candidate"}
-    assert {k for _, k in kinds("risks")} <= {"candidate"}
-    assert not page["svKeyFold"]["hidden"] and 'candidate</span> a cost a rule could replace' in page["moneyKey"]["text"]
+def test_the_overview_money_figures_say_measured_or_candidate(fixture, page):
+    # the figures read as "could be saved" and "spend"; what each rests on is in the notes at the foot, and an
+    # estimated spend says so beside its figure
+    key = page["moneyKey"]["text"]
+    assert 'data-kind="measured">measured</span> the cost recorded' in key and "candidate</span> a cost a rule could replace" in key
+    assert "Total spend</dt>" in page["svFacts"]["text"]
+    report = copy.deepcopy(fixture[0])
+    for r in report["reports"].values():
+        r["data_quality"] = {"gaps": [{"key": "cost", "label": "cost ($)", "coverage": 0, "status": "estimated", "effect": ""}]}
+    slots = _render(view(report))["slots"]
+    assert "Total spend (estimated)</dt>" in slots["svFacts"]["text"]
+    assert 'data-kind="estimated">estimated</span>' in slots["moneyKey"]["text"] and "measured" not in slots["moneyKey"]["text"]
 
 
 def test_the_headline_is_the_sum_of_the_counted_findings_and_of_the_risk_tiers(fixture, page):
@@ -128,9 +140,10 @@ def test_the_headline_is_the_sum_of_the_counted_findings_and_of_the_risk_tiers(f
     rt, total = report["overview"]["risk_totals"], report["overview"]["totals"]["replaceable"]
     assert sum(f["saving"] for f in _counted(report)) == pytest.approx(total)
     assert rt["low"]["saving"] + rt["medium"]["saving"] + rt["high"]["saving"] == pytest.approx(total)
-    legend = _text(page["svLegend"])
-    assert "$1.32 ready to save, low risk · 16% · 5 findings" in legend and "$0.463 review first · 6% · 5 findings" in legend
-    assert "$6.45 needed work · 78%" in legend
+    assert _text(page["svLegend"]) == "The bar: Ready to start $1.32Review first $0.463Needed work $6.45"
+    widths = [float(w) for w in re.findall(r"width:([0-9.]+)%", page["svStack"]["text"])]
+    spend = report["overview"]["totals"]["spend"]
+    assert widths == pytest.approx([100 * v / spend for v in (rt["low"]["saving"], rt["medium"]["saving"], spend - total)], abs=0.01)
     assert rt["low"]["counted"] + rt["medium"]["counted"] == len(_counted(report)) == 10
 
 
@@ -139,7 +152,7 @@ def test_the_top_actions_are_exactly_the_ready_saving(fixture, page):
     cards = page["svActions"]["text"]
     assert cards.count('class="sv-act"') == 3
     assert cards.count("Ready · low risk") == 3 and "Review first" not in cards
-    amounts = [float(m) for m in re.findall(r'<p class="money"><b>\$([0-9.]+)</b>', cards)]
+    amounts = _saves(cards)
     assert sum(amounts) == pytest.approx(rt["low"]["saving"], abs=0.002)  # each shown to the tenth of a cent
 
 
@@ -155,17 +168,17 @@ def _why(findings: list[dict]) -> str:
                                         "findings": len(findings), "highest_risk": "medium"}],
                          "totals": {"spend": 9.0, "replaceable": total, "share": total / 9, "findings": len(findings)}},
             "reports": {"claims": {"summary": {"findings": findings, "totals": {"cost": 9.0}}}}}
-    return re.search(r'<p class="why">(.*?)</p>', _render(data)["slots"]["svActions"]["text"]).group(1)
+    return re.search(r'<p class="where">Why: (.*?)</p>', _render(data)["slots"]["svActions"]["text"]).group(1)
 
 
 def test_an_action_of_several_findings_counts_the_calls_behind_its_whole_saving():
     why = _why([_bypass("pick_queue", 19, 1.0), _bypass("pick_queue", 17, 0.9), _bypass("pick_queue", 15, 0.8)])
-    assert "Same choice every time: 51 calls in 3 findings, 15 to 19 in each; replaces an LLM decision." in why
+    assert "same choice every time: 51 calls in 3 findings, 15 to 19 in each; replaces an LLM decision." in why
     assert "all 19 calls" not in why
 
 
 def test_an_action_of_one_finding_keeps_the_findings_own_reasons():
-    assert "Same choice in all 19 calls, but few calls; replaces an LLM decision." in _why([_bypass("pick_queue", 19, 1.0)])
+    assert "same choice in all 19 calls, but few calls; replaces an LLM decision." in _why([_bypass("pick_queue", 19, 1.0)])
 
 
 def test_one_steps_llm_calls_split_by_what_came_before_are_one_action(page):
@@ -186,9 +199,9 @@ def test_actions_never_exceed_the_headline_and_ready_comes_first(fixture):
     slots = _render(report)["slots"]
     cards = slots["svActions"]["text"]
     assert "Ready · low risk" not in cards and cards.count("Review first") == 3
-    amounts = [float(m) for m in re.findall(r'<p class="money"><b>\$([0-9.]+)</b>', cards)]
+    amounts = _saves(cards)
     assert sum(amounts) <= report["overview"]["totals"]["replaceable"] + 1e-9
-    assert "ready to save" not in _text(slots["svLegend"]) and "$1.78 review first · 22% · 10 findings" in _text(slots["svLegend"])
+    assert _text(slots["svLegend"]) == "The bar: Review first $1.78Needed work $6.45"
 
 
 def test_a_finding_whose_calls_are_already_counted_is_not_on_the_savings_tab(fixture, page):
@@ -197,22 +210,20 @@ def test_a_finding_whose_calls_are_already_counted_is_not_on_the_savings_tab(fix
                  if f["type"] == "EXTRACT_DETERMINISTIC_SUBSTEP" and f["saving"] > 0.5)
     assert not chain["counted"] and chain["held_out"] == "overlap"
     assert sum(f["saving"] for f in _counted(report)) == pytest.approx(report["overview"]["totals"]["replaceable"])
-    shown = "".join(_text(page[k]) for k in ("svPitch", "svActions", "svLegend", "risks"))
+    shown = "".join(_text(page[k]) for k in ("svBig", "svLead", "svFacts", "svActions", "svLegend", "svInvestigate"))
     assert "$0.570" not in shown and "Script a fixed sequence" not in shown
 
 
-# --- "What your report says": two lines that lead to the first action ------------------------------
+# --- the headline and the recommendations -----------------------------------------------------------
 
-def test_the_two_lines_say_what_a_run_could_cost_and_where_to_start(fixture, page):
-    o = fixture[0]["overview"]
-    runs, spend, saved = sum(r["runs"] for r in o["workflows"]), o["totals"]["spend"], o["totals"]["replaceable"]
-    says = _text(page["svPitch"])
-    assert page["svPitch"]["text"].count("<li>") == 2 and not page["svSaysSec"]["hidden"]
-    assert f"You could cut each run from ${spend / runs:.3f} to ${(spend - saved) / runs:.3f}." in says
-    # the first of "Do these first", as a share of the headline
-    first = float(re.search(r'<p class="money"><b>\$([0-9.]+)</b>', page["svActions"]["text"]).group(1))
-    assert f"Start here to get {round(100 * first / saved)}% of the saving." in says
-    assert f"in 3 places in pull-request-review: ${first:.3f}." in says
+def test_the_recommendations_are_in_the_order_to_take_them(page):
+    cards = page["svActions"]["text"].split('<li class="sv-act">')[1:]
+    assert [re.search(r'<p class="k">(.*?)</p>', c)[1] for c in cards] == ["Start here", "Next", "After that"]
+    assert "pull-request-review · 3 places" in _text({"text": cards[0]}) and _saves(cards[0]) == [0.832]
+    # the steps, the place and the reason are folded inside each card
+    for c in cards:
+        fold = c[c.index("<details>"):]
+        assert "<summary>Show me how</summary>" in fold and "<ol><li>" in fold and "Where: " in fold and "Why: " in fold
 
 
 def _overview(spend: float, saved: float, runs: int = 4) -> dict:
@@ -220,25 +231,37 @@ def _overview(spend: float, saved: float, runs: int = 4) -> dict:
                          "totals": {"spend": spend, "replaceable": saved, "findings": 1}}, "reports": {"wf": {"summary": {}}}}
 
 
-def test_a_line_the_result_cant_back_is_left_out():
-    says = lambda *a: _render(_overview(*a))["slots"]
-    assert _text(says(10.0, 0)["svPitch"]).startswith("Nothing to cut here.")
-    # too small to show in the cost of a run, and no finding to start from: no line, no empty section
-    tiny = says(10.0, 0.0001)
-    assert tiny["svPitch"]["text"] == "" and tiny["svSaysSec"]["hidden"]
-    assert says(0, 0)["svSaysSec"]["hidden"]
+def test_a_figure_the_result_cant_back_is_left_out():
+    slots = lambda *a: _render(_overview(*a))["slots"]
+    none = slots(10.0, 0)
+    assert _text(none["svBig"]) == "Nothing to cut here" and none["svStack"]["hidden"] and none["svLegend"]["hidden"]
+    assert "→" not in none["svFacts"]["text"] and none["svActionsSec"]["hidden"] and none["svCalc"]["hidden"]
+    # under 1%, the headline says the amount; too small to show in the cost of a run, no before and after
+    assert _text(slots(10.0, 0.05)["svBig"]) == "You could save $0.050"
+    tiny = slots(10.0, 0.0001)
+    assert "→" not in tiny["svFacts"]["text"] and tiny["svActionsSec"]["hidden"]
 
 
-def test_show_me_how_opens_the_first_action():
+def test_what_was_held_back_stands_under_the_headline_when_nothing_was_saved():
+    data = _overview(10.0, 0)
+    data["overview"]["held_unrecorded"] = {"text": "Some savings are held."}
+    slots = _render(data)["slots"]
+    assert "Some savings are held." in _text(slots["svHeldTop"]) and not slots["svHeldTop"]["hidden"]
+    data["overview"]["totals"]["replaceable"] = 2.0
+    assert "Some savings are held." in _text(_render(data)["slots"]["svHeld"])
+
+
+def test_the_foot_links_go_to_the_findings_and_the_calculator():
     source = JS.read_text(encoding="utf-8")
-    assert "data-start>Show me how</button>" in source and "e.target.closest('[data-start]')" in source
+    assert 'data-go="workflows" data-r="svAll">See all findings</button>' in source
+    assert 'data-go="calc" data-r="svCalc">Monthly calculator</button>' in source and "if (to) go(to, 'all');" in source
 
 
 @pytest.mark.parametrize("runs", [100_000, 37_000, 19_000, 2_500, 1_234_567])
 def test_the_monthly_projection_adds_up_at_every_volume(fixture, runs):
     report, names = fixture
     slots = _render(view(translate(report, names["names"], set(), set())), runs=runs)["slots"]
-    rows = [m for m in re.findall(r"≈ \$([0-9,.]+) / month", slots["svActions"]["text"])]
+    rows = [m for m in re.findall(r"about \$([0-9,]+(?:\.[0-9]+)?) a month", slots["svActions"]["text"])]
     ready = _money(_text(slots["svOutReady"]))[0]
     assert sum(float(r.replace(",", "")) for r in rows) == pytest.approx(ready, abs=0.006)
     # one unit for every figure: all whole dollars, or all cents
@@ -266,7 +289,7 @@ def test_a_dataset_with_no_cost_says_so_and_shows_no_figures():
     data = {"overview": {"workflows": [{"name": "wf", "runs": 3, "spend": 0, "replaceable": 0, "findings": 0}],
                          "totals": {"spend": 0, "replaceable": 0, "findings": 0}}, "reports": {"wf": {"summary": {}}}}
     slots = _render(data)["slots"]
-    assert "No cost is recorded" in _text(slots["svLead"]) and slots["svStack"]["hidden"] and slots["svProj"]["hidden"]
+    assert "No cost is recorded" in _text(slots["svBig"]) and slots["svStack"]["hidden"] and slots["svProj"]["hidden"]
     assert slots["svActionsSec"]["hidden"]
 
 
@@ -274,7 +297,7 @@ def test_a_result_from_before_risk_tiers_shows_one_bar():
     data = {"overview": {"workflows": [{"name": "wf", "runs": 4, "spend": 10.0, "replaceable": 2.0, "findings": 1}],
                          "totals": {"spend": 10.0, "replaceable": 2.0, "findings": 1}}, "reports": {"wf": {"summary": {}}}}
     slots = _render(data)["slots"]
-    assert "$2.00 could be saved" in _text(slots["svLegend"]) and "ready" not in _text(slots["svLegend"])
+    assert _text(slots["svLegend"]) == "The bar: Could be saved $2.00Needed work $8.00"
     assert slots["svInvestigate"]["hidden"]
 
 
@@ -376,40 +399,35 @@ def test_view_keeps_what_marks_an_estimated_cost(fixture):
     assert "7 calls have no price" in _text(slots["svEstimate"])
 
 
-def test_the_plan_starts_open():
-    # the risk tiles are shown without a click; the summary still folds them away
-    source = JS.read_text(encoding="utf-8")
-    assert re.search(r'<details class="sv-more" open>\s*<summary>Plan the work</summary>', source)
+# --- findings to investigate: what none means, and where to look -------------------------------
 
-
-# --- risk tiles: what an empty one means, and where to investigate -------------------------------
-
-def test_an_empty_risk_tile_says_what_that_means():
-    # the loan day has no low-risk and no high-risk finding: say so, not "0 findings"
+def test_nothing_to_investigate_says_what_that_means():
+    # the loan day has no high-risk finding: say so, not "0 findings"
     from test_agent_flow import FLOW, _load
-    tiles = _text(_render(_load(FLOW))["slots"]["risks"])
-    assert "Nothing to investigate: no step gave different results for the same input in 16 runs." in tiles
-    assert "Nothing yet. More runs can move a finding here." in tiles
-    assert "0 findings" not in tiles and "finds out why" not in tiles
+    slots = _render(_load(FLOW))["slots"]
+    assert _text(slots["svInvestigate"]) == "Nothing to investigate: no step gave different results for the same input in 16 runs."
+    assert "ready" not in slots["svStack"]["text"] and "0 findings" not in _text(slots["svInvestigate"])
 
 
-def test_investigate_first_names_the_steps_to_look_at(fixture, page):
+def test_each_workflows_report_names_the_steps_to_investigate(fixture, page):
     report, names = fixture
-    data = translate(report, names["names"], set(), set())
-    steps = {}
-    for wf, r in data["reports"].items():
+    data = view(translate(report, names["names"], set(), set()))
+    found = 0
+    for r in data["reports"].values():
+        steps = {}
         for f in r["summary"]["findings"]:
             if f["risk"] == "high":
-                s = steps.setdefault((wf, f["nodes"][0]), {"n": 0, "own": False})
+                found += 1
+                s = steps.setdefault(f["nodes"][0], {"n": 0, "own": False})
                 s["n"] += 1
                 s["own"] |= f["type"] == "REVIEW_HIDDEN_STATE"
-    ranked = sorted(steps.items(), key=lambda kv: (-kv[1]["own"], -kv[1]["n"]))
-    tiles = _text(page["risks"])
-    high = tiles[tiles.index("Investigate first"):]
-    assert "no saving is counted yet" in high
-    at = [high.index(f"{step} in {wf}") for (wf, step), _ in ranked[:3]]
-    assert at == sorted(at)  # the step whose own result changes first
-    assert f"And {len(ranked) - 3} more step" in high and "finds out why results change" in high
+        if not steps:
+            continue
+        ranked = sorted(steps.items(), key=lambda kv: (-kv[1]["own"], -kv[1]["n"]))
+        tiles = _render(r)["slots"]["risks"]["text"]
+        lines = re.findall(r"<li>(.*?)</li>", tiles[tiles.index('<ul class="inv">'):])
+        assert len(lines) == min(5, len(ranked)) and all(_text({"text": line}).startswith(step) for line, (step, _) in zip(lines, ranked))
+    assert found and f"{found} findings to investigate" in _text(page["svInvestigate"])  # the savings tab counts them all
 
 
 # --- savings one answer away ---------------------------------------------------------------------
@@ -447,11 +465,11 @@ def test_investigate_lists_steps_whose_own_results_change_before_unsafe_repeats(
     # however many findings it has
     report, names = fixture
     data = view(translate(report, names["names"], set(), set()))
-    findings = next(iter(data["reports"].values()))["summary"]["findings"]
-    findings += [_held("lookup_rates", 0.1, risk="high") for _ in range(9)]
-    high = _text(_render(data)["slots"]["risks"]).split("Investigate first")[1]
-    assert "lookup_rates" not in high.split("analyze_remediation")[0]
-    assert "classify_ticket" in high.split("analyze_remediation")[0]
+    one = next(r for r in data["reports"].values() if any(f["type"] == "REVIEW_HIDDEN_STATE" for f in r["summary"]["findings"]))
+    own = {f["nodes"][0] for f in one["summary"]["findings"] if f["type"] == "REVIEW_HIDDEN_STATE"}
+    one["summary"]["findings"] += [_held("lookup_rates", 0.1, risk="high") for _ in range(9)]
+    high = _text(_render(one)["slots"]["risks"])
+    assert own and all(high.index(step) < high.index("lookup_rates") for step in own)
 
 
 # --- a trace with metadata only: "same input" can't be checked ------------------------------------
@@ -481,23 +499,23 @@ def _loan_with(stripped: set[str], extra: str | None = None, recorded: int = 0) 
     return view(raw)
 
 
-def test_an_empty_investigate_tile_says_it_cant_be_checked_when_inputs_werent_recorded():
-    tiles = _text(_render(_loan_with({"loan-application"}))["slots"]["risks"])
-    assert "Can’t be checked: the inputs to these steps weren’t recorded." in tiles
-    assert "Nothing to investigate" not in tiles
+def test_an_empty_investigate_note_says_it_cant_be_checked_when_inputs_werent_recorded():
+    line = _text(_render(_loan_with({"loan-application"}))["slots"]["svInvestigate"])
+    assert "Can’t be checked: the inputs to these steps weren’t recorded." in line
+    assert "Nothing to investigate" not in line
     # the workflow's own page says the same
     one = _text(_render(_loan_with({"loan-application"})["reports"]["loan-application"])["slots"]["risks"])
     assert "Can’t be checked: the inputs to these steps weren’t recorded." in one and "Nothing to investigate" not in one
 
 
-def test_with_some_workflows_unrecorded_the_tile_says_where_it_couldnt_check():
-    tiles = _text(_render(_loan_with({"second-day"}, extra="second-day"))["slots"]["risks"])
-    assert "Nothing to investigate where inputs were recorded. In 1 of 2 workflows they weren’t, so it can’t be checked there." in tiles
+def test_with_some_workflows_unrecorded_the_note_says_where_it_couldnt_check():
+    line = _text(_render(_loan_with({"second-day"}, extra="second-day"))["slots"]["svInvestigate"])
+    assert "Nothing to investigate where inputs were recorded. In 1 of 2 workflows they weren’t, so it can’t be checked there." in line
     # recorded everywhere: the plain sentence
-    assert "Nothing to investigate: no step gave different results" in _text(_render(_loan_with(set(), extra="second-day"))["slots"]["risks"])
+    assert "Nothing to investigate: no step gave different results" in _text(_render(_loan_with(set(), extra="second-day"))["slots"]["svInvestigate"])
 
 
 def test_inputs_recorded_on_some_calls_are_checked_on_those():
-    # part of the inputs recorded: the check ran where they were, so the tile keeps its plain sentence
-    tiles = _text(_render(_loan_with({"loan-application"}, recorded=2))["slots"]["risks"])
-    assert "Nothing to investigate: no step gave different results" in tiles and "Can’t be checked" not in tiles
+    # part of the inputs recorded: the check ran where they were, so the note keeps its plain sentence
+    line = _text(_render(_loan_with({"loan-application"}, recorded=2))["slots"]["svInvestigate"])
+    assert "Nothing to investigate: no step gave different results" in line and "Can’t be checked" not in line
