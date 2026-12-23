@@ -493,6 +493,7 @@ const CHECK_WHY = {
   lower_bound_below_bar: 'confidence below the bar',
   template_slot: 'a later step uses a value that changes from run to run, which can’t be checked yet',
   found_on_held_out_run: 'it was found on a run that is now held out',
+  side_effects_unknown: 'the step isn’t declared to have no side effects. Mark it has_side_effects: false if it doesn’t change anything',
   'not replayable': CANT_CHECK, 'not supported in this module': CANT_CHECK, candidate_not_rebuilt: CANT_CHECK,
   too_few_runs: FEW_RUNS, none_held_out: FEW_RUNS,
 };

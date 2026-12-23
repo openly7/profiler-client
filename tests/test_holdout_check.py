@@ -206,6 +206,8 @@ REASONS = [
     ("insufficient_evidence", "template_slot", "Not enough data",
      "a later step uses a value that changes from run to run, which can’t be checked yet"),
     ("insufficient_evidence", "found_on_held_out_run", "Not enough data", "it was found on a run that is now held out"),
+    ("insufficient_evidence", "side_effects_unknown", "Not enough data",
+     "the step isn’t declared to have no side effects. Mark it has_side_effects: false if it doesn’t change anything"),
     ("not_checkable", "not replayable", "Not checked", "This kind of finding can’t be checked yet"),
     ("not_checkable", "not supported in this module", "Not checked", "This kind of finding can’t be checked yet"),
     ("not_checkable", "candidate_not_rebuilt", "Not checked", "This kind of finding can’t be checked yet"),
