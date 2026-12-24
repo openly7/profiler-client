@@ -23,11 +23,14 @@ Every record needs a trace, run, workflow, event type and node. Then:
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Iterable
+from itertools import pairwise
 from typing import Any
 
 from . import policy
 from .claude_code import Conversion, is_llm_node, llm_node
 from .names import Names, version
+from .spans import nanoseconds
 
 _ALIASES: dict[str, tuple[str, ...]] = {
     "trace_id": ("trace_id", "traceId", "traceID", "trace"),
@@ -55,6 +58,7 @@ _CONTAINERS = ("events", "data", "traces", "runs", "items", "results", "rows")
 _DECISION_TYPES = {"decision", "llm", "llm_call", "chat", "completion", "generation"}
 _TOOL_TYPES = {"tool", "tool_call", "function_call"}
 _ERROR_STATUSES = {"error", "failed", "failure"}
+_TIMES = ("timestamp", "time", "ts", "start_time", "startTime")  # read only to order a run cut across files
 _FLAGS = ("has_side_effects", "idempotent", "cache_eligible", "input_complete")
 
 
@@ -314,11 +318,50 @@ def split_shared_llm_names(events: list[dict]) -> None:
             e["node"] = llm_node(a)
 
 
-def convert_event_log(rows: list, names: Names) -> Conversion:
-    rows = located(rows)
-    events = [{**_convert(r, names), "_source": where} for where, r in rows]
-    fill_selections(events, [_finish(r) for _, r in rows])
+def _in_order(events: list[dict], files: list[int], times: list[int]) -> list[int]:
+    """The events' places, with each trace that is cut across files put in
+    the order it ran: its files one after the other when their times don't
+    overlap (each in its own order), else by time. A trace in one file, or
+    with an event that has no time, stays as it is."""
+    traces: dict[str, list[int]] = defaultdict(list)
+    for i, e in enumerate(events):
+        traces[e["trace_id"]].append(i)
+    order = list(range(len(events)))
+    for places in traces.values():
+        parts: dict[int, list[int]] = defaultdict(list)
+        for i in places:
+            parts[files[i]].append(i)
+        if len(parts) < 2 or not all(times[i] for i in places):
+            continue
+        ranges = sorted((min(times[i] for i in part), max(times[i] for i in part), part) for part in parts.values())
+        if all(a[1] <= b[0] for a, b in pairwise(ranges)):
+            ran = [i for _, _, part in ranges for i in part]
+        else:
+            ran = sorted(places, key=lambda i: times[i])
+        for place, i in zip(places, ran):
+            order[place] = i
+    return order
+
+
+def convert_event_logs(logs: Iterable[tuple[int, list]], names: Names) -> tuple[Conversion, list[int]]:
+    """Convert several files of event logs, each with its number, as if they
+    were one: a run may be cut across them, and what a step is called
+    depends on every run. Returns the events and each one's file."""
+    events, finishes, files, times = [], [], [], []
+    for number, rows in logs:
+        for where, raw in located(rows):
+            events.append({**_convert(raw, names), "_source": where})
+            finishes.append(_finish(raw))
+            files.append(number)
+            times.append(nanoseconds(next((raw[k] for k in _TIMES if raw.get(k) is not None), None)))
+    order = _in_order(events, files, times)
+    events, finishes, files = ([column[i] for i in order] for column in (events, finishes, files))
+    fill_selections(events, finishes)
     split_shared_llm_names(events)
     traces = {e["trace_id"] for e in events}
     with_cost = {e["trace_id"] for e in events if e.get("cost", 0) > 0}
-    return Conversion(events=events, sessions=len(traces), sessions_without_cost=len(traces - with_cost))
+    return Conversion(events=events, sessions=len(traces), sessions_without_cost=len(traces - with_cost)), files
+
+
+def convert_event_log(rows: list, names: Names) -> Conversion:
+    return convert_event_logs([(0, rows)], names)[0]

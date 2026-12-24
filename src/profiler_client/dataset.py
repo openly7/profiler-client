@@ -22,18 +22,23 @@ import hashlib
 import json
 import re
 import secrets
+from bisect import bisect_right
 from collections import Counter
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from pydantic import ValidationError
 
 from . import __version__, policy
 from .chat import convert_chat_trajectories, is_chat_trajectory
-from .claude_code import Subagents, convert_claude_code_transcript, is_claude_code_transcript
+from .claude_code import Conversion, Subagents, convert_claude_code_transcript, is_claude_code_transcript
 from .codex import convert_codex_session, is_codex_session
 from .contract import CONTRACT_VERSION, PARENT_RELATIONS, READABLE_CONTRACTS, TraceEvent
-from .events import convert_event_log, is_event_log
+from .events import convert_event_log, convert_event_logs, is_event_log
+from .langfuse import _records as langfuse_records
 from .langfuse import convert_langfuse_export, is_langfuse_export
+from .langsmith import _records as langsmith_records
 from .langsmith import convert_langsmith_export, is_langsmith_export
 from .lint import check_event
 from .names import KEEPABLE, Names
@@ -78,7 +83,7 @@ class PrepareError(Exception):
 
     def __init__(self, code: str, message: str) -> None:
         super().__init__(f"{code}: {message}")
-        self.code = code
+        self.code, self.message = code, message
 
 
 def read_records(path: Path) -> list:
@@ -145,37 +150,149 @@ def detect(rows: list) -> str | None:
     return next((name for name, matches, _ in FORMATS if matches(rows)), None)
 
 
-def subagents_across(paths: list[Path]) -> Subagents:
-    """What the Claude Code files among ``paths`` say about their subagents
-    (``claude_code.Subagents``): a subagent's file is separate from the
-    parent's, and its type and the tool call that started it are in the
-    parent's. A file that can't be read is left to ``convert_file`` to refuse."""
-    found = Subagents()
-    if len(paths) < 2:
-        return found  # a single file reads its own
-    for path in paths:
+# Files a dataset can do without: they hold nothing to analyze, or what another one holds.
+SPARE = frozenset({"INPUT_EMPTY", "NO_EVENTS", "DUPLICATE_FILE"})
+# ``app`` also takes a whole folder, where other files lie beside the traces.
+NOT_TRACES = frozenset({"INPUT_NOT_JSON", "FORMAT_UNSUPPORTED"})
+
+
+@dataclass
+class Intake:
+    """What became of the files given, for the person who chose them. It
+    names files, so it is shown on this machine and never written."""
+
+    left_out: list[tuple[Path, str, str]] = field(default_factory=list)  # path, error code, message
+    repeated: int = 0  # events whose id is in more than one file
+
+
+@dataclass
+class Part:
+    """The events of one file, or of files read as one."""
+
+    source: str
+    conversion: Conversion
+    files: list[int]  # each event's file, by its place among the paths
+
+
+def _trace_keys(source: str, rows: list) -> set:
+    """What ties a file's spans to those in another file: its trace ids, and
+    for LangSmith the run ids too, since a run may name only its parent."""
+    if source == "otel":
+        return {span.get("traceId") for row in rows for r in row["resourceSpans"] if isinstance(r, dict)
+                for scope in r.get("scopeSpans") or [] for span in (scope or {}).get("spans") or []
+                if isinstance(span, dict)} - {None}
+    if source == "langfuse":
+        return {o["traceId"] for _, o, _ in langfuse_records(rows) or []}
+    if source == "langsmith":
+        return {str(run[k]) for _, run in langsmith_records(rows) or [] for k in ("trace_id", "parent_run_id", "id")
+                if run.get(k) is not None}
+    return set()
+
+
+def _groups(sources: dict[int, str], keys: dict[int, set]) -> list[list[int]]:
+    """The files to read as one, in the order given: every event log, and the
+    exports that share a trace. Any other file is read on its own."""
+    leader = {i: i for i in sources}
+
+    def find(i: int) -> int:
+        while leader[i] != i:
+            leader[i] = leader[leader[i]]
+            i = leader[i]
+        return i
+
+    seen: dict[tuple, int] = {}
+    for i, source in sources.items():
+        for key in {None} if source == "events" else keys[i]:
+            first, other = sorted((find(i), find(seen.setdefault((source, key), i))))
+            leader[other] = first
+    groups: dict[int, list[int]] = {}
+    for i in sources:
+        groups.setdefault(find(i), []).append(i)
+    return list(groups.values())
+
+
+def _convert(source: str, group: list[int], rows_of: Callable[[int], list], names: Names,
+             subagents: Subagents) -> Part:
+    if source == "events":
+        return Part(source, *convert_event_logs(((i, rows_of(i)) for i in group), names))
+    convert = {name: convert for name, _, convert in FORMATS}[source]
+    rows, starts = [], []
+    for i in group:
+        starts.append(len(rows))
+        rows.extend(rows_of(i))
+    conversion = convert(rows, names, subagents) if source == "claude-code" else convert(rows, names)
+    files = []
+    for n, where in enumerate(conversion.sources):  # a record's place among all the rows -> its place in its file
+        at = bisect_right(starts, where[0]) - 1 if where is not None else 0
+        files.append(group[at])
+        if where is not None:
+            conversion.sources[n] = [where[0] - starts[at], *where[1:]]
+    return Part(source, conversion, files)
+
+
+def convert_files(paths: list[Path], names: Names, skip: frozenset[str] = SPARE,
+                  intake: Intake | None = None) -> list[Part]:
+    """Read trace files and convert them to contract events, in memory. A
+    trace cut across files is read as one, and a Claude Code subagent's file
+    takes its type and the tool call that started it from its parent's file.
+
+    A file with a problem listed in ``skip`` is left out and noted in
+    ``intake``, unless that leaves none; any other problem is raised."""
+    intake = intake if intake is not None else Intake()
+    dropped: dict[int, PrepareError] = {}
+
+    def drop(i: int, problem: PrepareError) -> None:
+        if problem.code not in skip:
+            raise problem
+        dropped[i] = problem
+
+    sources: dict[int, str] = {}
+    keys: dict[int, set] = {}
+    subagents, digests = Subagents(), {}
+    only: list = []  # a single file is read once; more are read again, so they aren't all in memory
+    for i, path in enumerate(paths):
         try:
             rows = read_records(path)
-        except PrepareError:
+            if not rows:
+                raise PrepareError("INPUT_EMPTY", f"{path} is empty")
+            if len(paths) > 1:
+                first = digests.setdefault(describe(path)["sha256"], path)
+                if first is not path:
+                    raise PrepareError("DUPLICATE_FILE", f"{path} is the same as {first}")
+            source = detect(rows)
+            if source is None:
+                raise PrepareError("FORMAT_UNSUPPORTED", f"{path} is not a supported trace format: "
+                                                         + ", ".join(name for name, _, _ in FORMATS))
+        except PrepareError as problem:
+            drop(i, problem)
             continue
-        if detect(rows) == "claude-code":
-            found.update(Subagents.read([r for r in rows if isinstance(r, dict)]))
-    return found
-
-
-def convert_file(path: Path, names: Names, subagents: Subagents | None = None) -> tuple[str, object]:
-    """Read one trace file and convert it to contract events, in memory.
-    ``subagents``: see ``subagents_across``."""
-    rows = read_records(path)
-    source = detect(rows)
-    if source is None:
-        raise PrepareError("FORMAT_UNSUPPORTED", f"{path} is not a supported trace format: "
-                                                 + ", ".join(name for name, _, _ in FORMATS))
-    convert = {name: convert for name, _, convert in FORMATS}[source]
-    conversion = convert(rows, names, subagents) if source == "claude-code" else convert(rows, names)
-    if not conversion.events:
-        raise PrepareError("NO_EVENTS", f"{path} ({source}) has no LLM or tool calls to prepare")
-    return source, conversion
+        sources[i] = source
+        if len(paths) == 1:
+            only = rows
+            continue
+        keys[i] = _trace_keys(source, rows)
+        if source == "claude-code":
+            subagents.update(Subagents.read([r for r in rows if isinstance(r, dict)]))
+    parts = []
+    for group in _groups(sources, keys if len(paths) > 1 else {i: set() for i in sources}):
+        source = sources[group[0]]
+        part = _convert(source, group, lambda i: only if len(paths) == 1 else read_records(paths[i]), names, subagents)
+        if part.conversion.events:
+            parts.append(part)
+            continue
+        for i in group:
+            drop(i, PrepareError("NO_EVENTS", f"{paths[i]} ({source}) has no LLM or tool calls to prepare"))
+    intake.left_out = [(paths[i], dropped[i].code, dropped[i].message) for i in sorted(dropped)]
+    if dropped and not parts:
+        raise dropped[min(dropped)]
+    where: dict[str, int] = {}
+    more: set[str] = set()
+    for part in parts:
+        for event, i in zip(part.conversion.events, part.files):
+            if event.get("event_id") and where.setdefault(event["event_id"], i) != i:
+                more.add(event["event_id"])
+    intake.repeated = len(more)
+    return parts
 
 
 def event_bytes(event: dict) -> int:
@@ -234,32 +351,38 @@ def _strings(value) -> set[str]:
 
 
 def prepare(paths: list[Path], out_dir: Path, names: Names, refs: dict | None = None,
-            max_bytes: int | None = None) -> dict:
+            max_bytes: int | None = None, skip: frozenset[str] = SPARE, intake: Intake | None = None) -> dict:
     """Convert ``paths`` into a sealed dataset in ``out_dir``. With ``refs``,
     also fill it with where each event came from (see ``trace_refs``). With
     ``max_bytes``, keep only the newest whole runs that fit it (``trim_runs``;
     a run's age is its file's modification time, then its place in the file),
-    and the manifest says what was kept in ``trimmed``."""
+    and the manifest says what was kept in ``trimmed``. ``skip`` and
+    ``intake``: see ``convert_files``."""
     if out_dir.exists() and any(out_dir.iterdir()):
         raise PrepareError("OUTPUT_NOT_EMPTY", f"{out_dir} already has files; pick an empty or new directory")
     events: list[dict] = []
     sessions = sessions_without_cost = 0
     formats: set[str] = set()
     ages: list[tuple] = []
-    subagents = subagents_across(paths)
-    for file_index, path in enumerate(paths):
-        source, conversion = convert_file(path, names, subagents)  # refuses symlinks and non-files first
-        if refs is not None:
-            refs.setdefault("files", []).append(describe(path))
-        for index, (event, where) in enumerate(zip(conversion.events, conversion.sources)):
+    mtimes = [path.stat().st_mtime if path.is_file() else 0.0 for path in paths]
+    seen = Counter()  # events read so far, per file
+    parts = convert_files(paths, names, skip, intake)  # refuses symlinks and non-files first
+    used = sorted({i for part in parts for i in part.files})
+    if refs is not None:
+        refs["files"] = [describe(paths[i]) for i in used]
+    place = {i: n for n, i in enumerate(used)}  # a file's place in ``refs``
+    for part in parts:
+        conversion = part.conversion
+        for event, where, i in zip(conversion.events, conversion.sources, part.files):
+            index = seen[i]
+            seen[i] += 1
             if not event.get("event_id"):
                 # the source had no id for it: one from its place in the input
-                event["event_id"] = names.token("id", ["event", file_index, index])
+                event["event_id"] = names.token("id", ["event", i, index])
             if refs is not None and where is not None:
-                refs.setdefault("events", {}).setdefault(event["event_id"], [file_index, *where])
-        formats.add(source)
-        mtime = path.stat().st_mtime
-        ages.extend((mtime, file_index, index) for index in range(len(conversion.events)))
+                refs.setdefault("events", {}).setdefault(event["event_id"], [place[i], *where])
+            ages.append((mtimes[i], i, index))
+        formats.add(part.source)
         events.extend(conversion.events)
         sessions += conversion.sessions
         sessions_without_cost += conversion.sessions_without_cost
@@ -293,7 +416,7 @@ def prepare(paths: list[Path], out_dir: Path, names: Names, refs: dict | None = 
         "policy_version": policy.POLICY_VERSION,
         "parent_relation": relation,
         "source_format": "+".join(sorted(formats)),
-        "files": len(paths),
+        "files": len(used),
         "sessions": sessions,
         "sessions_without_cost": sessions_without_cost,
         "events": len(events),

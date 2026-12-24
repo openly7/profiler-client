@@ -26,14 +26,16 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import webbrowser
+import zipfile
+import zlib
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from . import declare, workdirs
 from . import prices as token_prices
-from .cli import parse_report, prepare_check, prepare_dataset, report_title, restore_names
-from .dataset import EVENTS, PrepareError, read_sealed, what_is_sent
+from .cli import parse_report, prepare_check, prepare_dataset, repeated_line, report_title, restore_names
+from .dataset import EVENTS, NOT_TRACES, SPARE, Intake, PrepareError, read_sealed, what_is_sent
 from .names import Names
 from .page import app_page
 from .pseudonym import Pseudonymizer, new_key
@@ -43,6 +45,11 @@ from .report import read_name_lists, render_html
 COOKIE = "pc_session"
 MAX_RAW_BYTES = 2 * 1024**3  # all trace files of one dataset, as copied to the temporary folder
 MAX_JSON_BYTES = 64 * 1024
+MAX_ZIP_FILES = 20_000  # trace files in one ZIP
+TRACE_SUFFIXES = (".json", ".jsonl")
+# why a file was left out, on the send screen
+LEFT_OUT = {"INPUT_EMPTY": "empty", "NO_EVENTS": "no LLM or tool calls", "DUPLICATE_FILE": "same content as another file",
+            "INPUT_NOT_JSON": "not JSON", "FORMAT_UNSUPPORTED": "not a supported trace format"}
 # a refused request's body up to this size is read and dropped before the refusal is sent: closing with unread
 # data resets the connection on Windows, and the sender then sees a network error instead of the 403
 MAX_DISCARD_BYTES = 1024 * 1024
@@ -167,6 +174,7 @@ class Session:
         self.prices_param: list[float] | dict[str, list[float]] | None = None  # as the dataset names them
         self.raw = workdir / "raw"
         self.raw_bytes = 0
+        self.names: dict[Path, str] = {}  # each copied file, as the person knows it
         self.datasets = 0
         self.dataset: Path | None = None
         self.changing: list[str] = []  # the dataset's tools that change something, declared with the analysis
@@ -178,14 +186,20 @@ class Session:
     def clear_raw(self) -> None:
         shutil.rmtree(self.raw, ignore_errors=True)
         self.raw_bytes = 0
+        self.names = {}
+
+    def _new_raw(self, name: str) -> Path:
+        folder = self.raw / f"{len(self.names):06d}"  # its own folder, so two files can share a name
+        folder.mkdir(parents=True, mode=0o700)
+        path = folder / safe_name(name)
+        self.names[path] = name
+        return path
 
     def add_raw(self, name: str, length: int, body) -> None:
         if length > MAX_RAW_BYTES - self.raw_bytes:
             raise ValueError(f"the files chosen are larger than {MAX_RAW_BYTES // 1024**3} GB in all")
-        index = sum(1 for _ in self.raw.iterdir()) if self.raw.exists() else 0
-        folder = self.raw / f"{index:04d}"  # its own folder, so two files can share a name
-        folder.mkdir(parents=True, mode=0o700)
-        with open(folder / safe_name(name), "xb") as out:
+        path = self._new_raw(name)
+        with open(path, "xb") as out:
             left = length
             while left:
                 chunk = body.read(min(left, 1024 * 1024))
@@ -193,18 +207,56 @@ class Session:
                     raise ValueError("the file was cut short")
                 out.write(chunk)
                 left -= len(chunk)
-        self.raw_bytes += length
+        if name.lower().endswith(".zip"):
+            self._unzip(path)
+        else:
+            self.raw_bytes += length
+
+    def _unzip(self, archive: Path) -> None:
+        """Replace a copied ZIP by the trace files in it. Each is copied under
+        a name of its own, so a path in the ZIP can't place it elsewhere, and
+        counted as it is read, so what the ZIP says of its size isn't trusted."""
+        label = self.names.pop(archive)
+        try:
+            with zipfile.ZipFile(archive) as z:
+                inside = [m for m in z.infolist() if not m.is_dir() and m.filename.lower().endswith(TRACE_SUFFIXES)
+                          and not m.filename.startswith("__MACOSX/") and not m.filename.rsplit("/", 1)[-1].startswith(".")]
+                if not inside:
+                    raise ValueError(f"{label} has no .json or .jsonl file")
+                if len(inside) > MAX_ZIP_FILES:
+                    raise ValueError(f"{label} has more than {MAX_ZIP_FILES:,} trace files")
+                self.names[archive] = label  # keeps its number taken
+                for member in inside:
+                    with z.open(member) as source, open(self._new_raw(f"{label}/{member.filename}"), "xb") as out:
+                        while chunk := source.read(1024 * 1024):
+                            self.raw_bytes += len(chunk)
+                            if self.raw_bytes > MAX_RAW_BYTES:
+                                raise ValueError(f"the files chosen are larger than {MAX_RAW_BYTES // 1024**3} GB in all")
+                            out.write(chunk)
+        except (zipfile.BadZipFile, zlib.error, EOFError):
+            raise ValueError(f"{label} can't be read as a ZIP file") from None
+        except (NotImplementedError, RuntimeError):  # encrypted, or packed in a way Python can't read
+            raise ValueError(f"{label} is locked with a password or packed in an unusual way; unzip it first") from None
+        finally:
+            archive.unlink()
 
     def prepare(self, keep_names: bool, llm_inputs: bool) -> dict:
-        paths = sorted(p for p in self.raw.glob("*/*")) if self.raw.exists() else []
+        paths = [p for p in self.names if p.exists()]  # in the order they were added; an opened ZIP is gone
         if not paths:
             raise ValueError("choose at least one trace file")
         self.datasets += 1
         output = self.workdir / f"dataset-{self.datasets}"
         key = new_key() if self.prices else None  # held only to name the priced models as this dataset does
         options = {"key": key} if key else {}
+        intake, known = Intake(), dict(self.names)
         try:
-            manifest, events = prepare_dataset(paths, output, keep_names=keep_names, llm_inputs=llm_inputs, **options)
+            manifest, events = prepare_dataset(paths, output, keep_names=keep_names, llm_inputs=llm_inputs,
+                                               skip=SPARE | NOT_TRACES, intake=intake, **options)
+        except PrepareError as exc:  # name the file as the person knows it, not where it was copied
+            text = str(exc)
+            for path in paths:
+                text = text.replace(str(path), known[path])
+            raise ValueError(text) from None
         finally:
             self.clear_raw()
         self.dataset, self.changing = None, []  # nothing is sent until this dataset's tools are checked
@@ -215,7 +267,10 @@ class Session:
             output / EVENTS, changing, None, None, None)
         if self.prices:  # a model outside the public vocabulary is a pseudonym in the events, so its price is too
             self.prices_param = token_prices.as_param(token_prices.keyed(self.prices, Names(Pseudonymizer(key)).model))
-        return {"check": prepare_check(manifest, events, len(paths)), "events": manifest["events"],
+        return {"check": prepare_check(manifest, events, manifest["files"]), "events": manifest["events"],
+                "files": manifest["files"],
+                "left_out": [{"name": known[p], "why": LEFT_OUT[code]} for p, code, _ in intake.left_out],
+                "repeated": repeated_line(intake.repeated) if intake.repeated else None,
                 "sessions": manifest["sessions"], "kept_names": manifest["kept_names"],
                 "prices_file": sorted(self.prices) if self.prices else None,
                 "sent": what_is_sent(payload), "changing_tools": len(self.changing),

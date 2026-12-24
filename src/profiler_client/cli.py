@@ -25,13 +25,15 @@ from . import prices as token_prices
 from .contract import CONTRACT_VERSION, TraceEvent
 from .dataset import (
     EVENTS,
+    NOT_TRACES,
     SEAL_ROOM,
+    SPARE,
+    Intake,
     PrepareError,
-    convert_file,
+    convert_files,
     event_bytes,
     prepare,
     read_sealed,
-    subagents_across,
     summary,
     validate,
 )
@@ -52,22 +54,28 @@ MB = 1024 * 1024
 
 def prepare_dataset(paths: list[Path], output: Path, *, keep_names: bool = False, llm_inputs: bool = False,
                     key_file: str | None = None, name_list: bool = True,
-                    key: bytes | None = None, max_mb: float | None = None) -> tuple[dict, list[dict]]:
+                    key: bytes | None = None, max_mb: float | None = None, skip: frozenset[str] = SPARE,
+                    intake: Intake | None = None) -> tuple[dict, list[dict]]:
     """``prepare``: write the dataset to ``output`` and, unless
     ``name_list`` is False, keep its name list and event references on this
     machine. ``max_mb``: keep only the newest whole runs that fit (see
-    ``dataset.trim_runs``). Returns the manifest and the events. The key is ``key``, else
+    ``dataset.trim_runs``). ``skip`` and ``intake``: see ``dataset.convert_files``. Returns the manifest and the events. The key is ``key``, else
     the one kept in ``key_file``, else a fresh one."""
     if key is None:
         key = load_or_create_key(Path(key_file).expanduser()) if key_file else new_key()
     names = Names(Pseudonymizer(key), keep=keep_names, llm_inputs=llm_inputs)
     refs = {} if name_list else None
-    manifest = prepare(paths, output, names, refs, None if max_mb is None else int(max_mb * MB))
+    manifest = prepare(paths, output, names, refs, None if max_mb is None else int(max_mb * MB), skip, intake)
     seal, events = read_sealed((output / EVENTS).read_bytes())
     if refs is not None:
         write_name_list(seal["payload_sha256"], {**names.seen, **names.field_values()})
         write_refs(seal["payload_sha256"], refs)
     return manifest, events
+
+
+def repeated_line(repeated: int) -> str:
+    return (f"{repeated:,} event{' is' if repeated == 1 else 's are'} in more than one file and counted each time, so "
+            "the spend may be too high; check that the files don't cover the same runs")
 
 
 def prepare_check(manifest: dict, events: list[dict], files: int) -> str:
@@ -104,9 +112,14 @@ def _prepare(args: argparse.Namespace) -> int:
     print("reading:", file=sys.stderr)
     for p in paths:
         print(f"  {p}", file=sys.stderr)
+    intake = Intake()
     manifest, events = prepare_dataset(paths, Path(args.output), keep_names=args.keep_names,
                                        llm_inputs=args.llm_inputs, key=key,
-                                       name_list=not args.no_name_list, max_mb=args.max_mb)
+                                       name_list=not args.no_name_list, max_mb=args.max_mb, intake=intake)
+    for _, _, message in intake.left_out:
+        _note(f"left out: {message}")
+    if intake.repeated:
+        _warn(repeated_line(intake.repeated))
     print(f"wrote {manifest['events']} events from {manifest['sessions']} session(s) "
           f"({manifest['source_format']}) to {args.output}", file=sys.stderr)
     if "trimmed" in manifest:
@@ -117,7 +130,7 @@ def _prepare(args: argparse.Namespace) -> int:
     if manifest["sessions_without_cost"]:
         print(f"note: {manifest['sessions_without_cost']} session(s) recorded no cost; their cost shows as 0",
               file=sys.stderr)
-    print("\n" + prepare_check(manifest, events, len(paths)), file=sys.stderr)
+    print("\n" + prepare_check(manifest, events, manifest["files"]), file=sys.stderr)
     if key is None:
         print("note: a fresh key was used and not kept, so this dataset can't be linked to any other", file=sys.stderr)
     return 0
@@ -142,6 +155,8 @@ def _positive_mb(text: str) -> float:
 
 
 GRADE_ORDER = "ABCD"
+# ``check`` reads what it can and lists the rest
+ANY_PROBLEM = SPARE | NOT_TRACES | {"INPUT_SYMLINK", "INPUT_NOT_FILE", "INPUT_TOO_LARGE"}
 
 
 def _unpriced_models(events: list, prices: token_prices.Prices, names: Names) -> list[str]:
@@ -158,17 +173,15 @@ def _check(args: argparse.Namespace) -> int:
     keeps no key or name list, opens no connection."""
     prices = token_prices.parse(args.prices, args.prices_file)
     names = Names(Pseudonymizer(new_key()))
-    events, formats, skipped = [], Counter(), []
-    paths = [Path(p) for p in args.files]
-    subagents = subagents_across(paths)
-    for path in paths:
-        try:
-            source, conversion = convert_file(path, names, subagents)
-        except PrepareError as exc:
-            skipped.append({"file": path.name if args.names else None, "code": exc.code})
-            continue
-        formats[source] += 1
-        events.extend(TraceEvent.model_validate(e) for e in conversion.events)
+    events, formats, intake = [], Counter(), Intake()
+    try:
+        parts = convert_files([Path(p) for p in args.files], names, ANY_PROBLEM, intake)
+    except PrepareError:  # every file was left out
+        parts = []
+    for part in parts:
+        formats[part.source] += len(set(part.files))
+        events.extend(TraceEvent.model_validate(e) for e in part.conversion.events)
+    skipped = [{"file": path.name if args.names else None, "code": code} for path, code, _ in intake.left_out]
     readable = {"files": len(args.files), "read": sum(formats.values()), "formats": dict(formats),
                 "skipped": skipped}
     if not events:

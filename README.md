@@ -39,7 +39,8 @@ profiler-client version   # or profiler-client --version
 ```
 
 `app` opens a page in your browser that runs on this computer. On it you
-choose your trace files, set the options (names sent as they are, and "Include a
+choose your trace files (as many as you like, a folder, or a ZIP; they make
+one report), set the options (names sent as they are, and "Include a
 fingerprint of what the model read (no text is sent)"; both off by default), check the summary, paste
 a client token from the Openly7 site and send. The page prepares the files
 exactly like `prepare`, uploads only the sealed `events.jsonl`, waits for the
@@ -119,7 +120,13 @@ and your browser swaps the names in, so the page looks the same as `open`'s copy
 The map is read by your browser and never uploaded.
 
 `prepare` reads only the files you name: directories and symlinks are
-refused, and it prints the list before reading. It writes `events.jsonl` and
+refused, and it prints the list before reading. Several files make one
+dataset: an event log, OpenTelemetry, Langfuse or LangSmith trace that is cut
+across files is put back together. A file that is empty, has no LLM or tool
+calls, or has the same content as another is left out, and a note says so. Events whose id is in
+more than one file are counted each time, with a warning. In `app`, a file that isn't a
+supported trace is left out too, and the page lists every file left out
+before anything is sent. It writes `events.jsonl` and
 `manifest.json` into a new or empty directory. `events.jsonl` is the file you
 upload: the profiler accepts only a file prepared by this client.
 
