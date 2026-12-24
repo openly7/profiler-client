@@ -4,8 +4,9 @@ in clear text.
 
 Every name that becomes a pseudonym is also remembered in ``seen``
 (pseudonym -> name), so ``prepare`` can keep a name list on this machine
-and ``open`` can put the names back into a report. Inputs, outputs and
-ids are never remembered.
+and ``open`` can put the names back into a report. That includes the project
+folder's name, which is the workflow of a Claude Code or Codex session.
+Inputs, outputs and ids are never remembered.
 
 Only name-like strings are kept: one word of ``[A-Za-z0-9_./-]``, at most
 80 characters. A sentence, a command or anything with spaces stays a
@@ -82,8 +83,10 @@ class Names:
         self._values: dict[str, dict[str, str] | None] = {}
 
     def _named(self, domain: str, value: Any) -> str:
+        """The pseudonym of a name, remembered for ``open``. A project folder names
+        the workflow in the ``id`` domain and is remembered too."""
         token = self.ps.token(domain, value)
-        if domain in ("name", "model") and isinstance(value, str):
+        if isinstance(value, str):
             self.seen[token] = value
         return token
 

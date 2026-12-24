@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 from conftest import CANARIES, SYMLINKS, UNIX_MODES, canary_forms
+from test_formats import _codex_rows
 
 from profiler_client import cli
 from profiler_client.claude_code import convert_claude_code_transcript
@@ -154,12 +155,33 @@ def test_name_list_contains_names_but_never_inputs_outputs_or_ids(tmp_path):
     stored = json.loads(path.read_text(encoding="utf-8"))
     assert stored["names"] == names.seen
     assert set(stored["names"].values()) == {
-        "workflow-name", "agent-name", "tool-name", "private-model"
+        "workflow-name", "agent-name", "tool-name", "project-directory", "private-model"
     }
     assert os.stat(path).st_mode & 0o777 == 0o600
     os.chmod(path, 0o644)
     write_name_list("a" * 64, names.seen, tmp_path)
     assert os.stat(path).st_mode & 0o777 == 0o600
+
+
+@pytest.mark.parametrize("source", ["claude-code", "codex"])
+def test_the_project_folder_name_is_restored_locally_and_never_sent(tmp_path, transcript_rows, monkeypatch, source):
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    # Claude Code writes the working directory on every record; the fixture's user records leave it out
+    rows = _codex_rows() if source == "codex" else [
+        {**r, "cwd": "/home/alice/acme-secret-project"} for r in transcript_rows]
+    path = tmp_path / "session.jsonl"
+    path.write_text("\n".join(json.dumps(r) for r in rows), encoding="utf-8")
+    out = tmp_path / "ready"
+    assert cli.main(["prepare", str(path), "-o", str(out)]) == 0
+    sent = (out / EVENTS).read_text(encoding="utf-8")
+    assert "acme-secret-project" not in sent
+    seal, events = read_sealed((out / EVENTS).read_bytes())
+    workflow = events[0]["workflow"]
+    assert workflow.startswith(f"{source}/h:")
+
+    report, _, missing, _, _ = cli.restore_names({"payload_sha256": seal["payload_sha256"], "workflow": workflow})
+    assert report["workflow"] == f"{source}/acme-secret-project"  # the folder's name, not its path
+    assert not missing
 
 
 @UNIX_MODES
