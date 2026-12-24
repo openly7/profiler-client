@@ -76,8 +76,13 @@ replaced by pseudonyms, is sent to Openly7. The report comes back here and is sh
     <input type="file" id="files" multiple>
     <strong id="chosen">Choose your trace files, or drop them here</strong>
     <span>Claude Code or Codex CLI sessions, OpenTelemetry OTLP JSON, OpenAI chat trajectories, or your own event
-    log (JSON or JSONL). Choose a session's subagent files too.</span>
+    log (JSON or JSONL). Choose as many as you like, a folder or a ZIP: they make one report.</span>
   </label>
+  <div class="run" style="margin-top: 12px">
+    <button class="btn quiet" type="button" id="pickFolder">Choose a folder</button>
+    <button class="btn quiet" type="button" id="clear" hidden>Clear</button>
+    <input type="file" id="folder" webkitdirectory hidden aria-label="Choose a folder">
+  </div>
   <label class="check"><input type="checkbox" id="keepNames"> <span>Send workflow, agent, step and tool names as they are
     <span class="note">(single words only). Off: they are sent as pseudonyms.</span></span></label>
   <label class="check"><input type="checkbox" id="llmInputs"> <span>Include a fingerprint of what the model read (no text is sent)
@@ -90,6 +95,8 @@ replaced by pseudonyms, is sent to Openly7. The report comes back here and is sh
 
 <section class="pane" id="send" aria-label="Check and send" hidden>
   <h2 id="summary" tabindex="-1"></h2>
+  <details class="note" id="leftOut" hidden><summary></summary><ul></ul></details>
+  <p class="error" id="repeated" role="alert"></p>
   <pre id="check" hidden></pre>
   <p class="trust" id="trust">Your prompts, replies and code are not sent to us. We receive numbers, the order of calls, public names such as model ids, and pseudonyms made with a key only you hold.</p>
   <p class="note"><a href="https://github.com/openly7/profiler-client/blob/main/docs/what-is-sent.md" target="_blank" rel="noopener">Exactly what is sent</a></p>
@@ -145,19 +152,70 @@ replaced by pseudonyms, is sent to Openly7. The report comes back here and is sh
   }
   step('choose');
 
-  let chosen = [];
+  // files are added up over several choices; the first choice after a dataset was prepared starts over
+  let chosen = [], prepared = false;
+  const pathOf = f => f.fromFolder || f.webkitRelativePath || f.name;
+  const sameFile = f => JSON.stringify([pathOf(f), f.size, f.lastModified]);
+  const size = n => n < 1e6 ? `${Math.max(1, Math.round(n / 1e3)).toLocaleString()} KB` : `${(n / 1e6).toLocaleString(undefined, { maximumFractionDigits: 1 })} MB`;
+  function showChosen() {
+    const total = size(chosen.reduce((sum, f) => sum + f.size, 0));
+    say('chosen', !chosen.length ? 'Choose your trace files, or drop them here'
+      : `${chosen.length === 1 ? pathOf(chosen[0]) : `${chosen.length.toLocaleString()} files chosen`} (${total})`);
+    $('clear').hidden = !chosen.length;
+  }
   function choose(list) {
-    chosen = [...list];
-    say('chosen', chosen.length ? chosen.length === 1 ? chosen[0].name : `${chosen.length.toLocaleString()} files chosen` : 'Choose your trace files, or drop them here');
+    if (prepared) chosen = [];
+    prepared = false;
+    const have = new Set(chosen.map(sameFile));
+    chosen.push(...[...list].filter(f => !have.has(sameFile(f))));
+    showChosen();
     say('prepareError');
   }
-  $('files').addEventListener('change', e => choose(e.target.files));
+  function clear() { chosen = []; prepared = false; showChosen(); say('prepareError'); }
+  // of a folder, only what can be a trace: other files beside them are not read
+  const traces = list => list.filter(f => /\.(jsonl?|zip)$/i.test(f.name) && !f.name.startsWith('.'));
+  function chooseFolder(list) {
+    const found = traces([...list]);
+    if (!found.length) return say('prepareError', 'That folder has no .json, .jsonl or .zip file.');
+    choose(found);
+  }
+  // what was dropped, with every folder opened
+  async function dropped(entries) {
+    const loose = [], inFolders = [];
+    const file = e => new Promise((ok, no) => e.file(ok, no));
+    async function open(folder) {
+      const reader = folder.createReader();
+      for (;;) {  // a folder is read in parts
+        const part = await new Promise((ok, no) => reader.readEntries(ok, no));
+        if (!part.length) return;
+        for (const e of part) {
+          if (e.isDirectory) await open(e);
+          else inFolders.push(Object.assign(await file(e), { fromFolder: e.fullPath.replace(/^\//, '') }));
+        }
+      }
+    }
+    for (const e of entries) {
+      if (e.isDirectory) await open(e); else loose.push(await file(e));
+    }
+    if (loose.length) choose(loose);
+    if (inFolders.length || !loose.length) chooseFolder(inFolders);
+  }
+  for (const [id, take] of [['files', choose], ['folder', chooseFolder]]) $(id).addEventListener('change', e => {
+    if (e.target.files.length) take([...e.target.files]);
+    e.target.value = '';  // so choosing the same one again counts
+  });
+  $('pickFolder').addEventListener('click', () => $('folder').click());
+  $('clear').addEventListener('click', clear);
   for (const t of ['dragenter', 'dragover']) $('drop').addEventListener(t, e => { e.preventDefault(); $('drop').classList.add('over'); });
   for (const t of ['dragleave', 'drop']) $('drop').addEventListener(t, () => $('drop').classList.remove('over'));
-  $('drop').addEventListener('drop', e => { e.preventDefault(); if (e.dataTransfer.files.length && !$('prepare').disabled) choose(e.dataTransfer.files); });
+  $('drop').addEventListener('drop', e => { e.preventDefault(); 
+    if ($('prepare').disabled) return;
+    const entries = [...e.dataTransfer.items].filter(i => i.kind === 'file').map(i => i.webkitGetAsEntry());
+    if (entries.length) dropped(entries).catch(() => say('prepareError', 'A dropped file could not be read.'));
+  });
   $('again').addEventListener('click', () => step('choose'));
   $('newReport').addEventListener('click', () => {
-    if ($('wait').hidden) step('choose');  // a report being made stays on screen
+    if ($('wait').hidden) { step('choose'); if (prepared) clear(); }  // a report being made stays on screen
     OpenlyPage.close();
   });
 
@@ -202,17 +260,30 @@ replaced by pseudonyms, is sent to Openly7. The report comes back here and is sh
     $('prepare').disabled = true;
     $('submit').disabled = true;
     showSent(null);
-    $('files').disabled = true;
+    const picking = ['files', 'folder', 'pickFolder', 'clear'];
+    for (const id of picking) $(id).disabled = true;
     try {
       await call('POST', '/api/reset', {});
       for (const [i, f] of chosen.entries()) {
-        say('preparing', `Copying ${i + 1} of ${chosen.length}: ${f.name}`);
-        await call('PUT', `/api/raw?name=${encodeURIComponent(f.name)}`, f);
+        say('preparing', `Copying ${(i + 1).toLocaleString()} of ${chosen.length.toLocaleString()}: ${pathOf(f)}`);
+        await call('PUT', `/api/raw?name=${encodeURIComponent(pathOf(f))}`, f);
       }
       say('preparing', 'Preparing…');
       const options = { keep_names: $('keepNames').checked, llm_inputs: $('llmInputs').checked };
       const out = await call('POST', '/api/prepare', options);
-      say('summary', `Prepared ${out.sessions.toLocaleString()} session(s), ${out.events.toLocaleString()} events.`);
+      prepared = true;
+      say('summary', `Prepared ${out.sessions.toLocaleString()} session(s), ${out.events.toLocaleString()} events`
+        + `${out.files > 1 ? ` from ${out.files.toLocaleString()} files` : ''}.`);
+      const left = out.left_out;
+      $('leftOut').hidden = !left.length;
+      $('leftOut').open = left.length <= 5;
+      $('leftOut').querySelector('summary').textContent = `Left out ${left.length.toLocaleString()} ${left.length === 1 ? 'file' : 'files'}`;
+      $('leftOut').querySelector('ul').replaceChildren(...left.map(f => {
+        const li = document.createElement('li');
+        li.textContent = `${f.name}: ${f.why}`;
+        return li;
+      }));
+      say('repeated', out.repeated ? `${out.repeated}.` : '');
       showSent(out, options.llm_inputs);
       if (out.prices_file) {
         document.querySelector('.prices').hidden = true;
@@ -229,7 +300,8 @@ replaced by pseudonyms, is sent to Openly7. The report comes back here and is sh
       say('prepareError', e.message);
     } finally {
       say('preparing');
-      $('prepare').disabled = $('files').disabled = false;
+      $('prepare').disabled = false;
+      for (const id of picking) $(id).disabled = false;
     }
   });
 

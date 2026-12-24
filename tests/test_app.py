@@ -244,11 +244,12 @@ def test_names_are_pseudonyms_and_the_llm_prompt_is_left_out_by_default(local, t
     request(local, "PUT", f"/api/raw?name={transcript_file.name}", transcript_file.read_bytes())
     code, _, body = request(local, "POST", "/api/prepare", {})
     assert code == 200
-    assert used == {"keep_names": False, "llm_inputs": False}
+    assert {k: used.pop(k) for k in ("keep_names", "llm_inputs")} == {"keep_names": False, "llm_inputs": False}
+    assert used.keys() == {"skip", "intake"}  # which files to leave out, and which were: nothing about what is sent
     assert json.loads(body)["kept_names"] == []
     request(local, "PUT", f"/api/raw?name={transcript_file.name}", transcript_file.read_bytes())
     request(local, "POST", "/api/prepare", {"keep_names": True, "llm_inputs": True})
-    assert used == {"keep_names": True, "llm_inputs": True}
+    assert {k: used.pop(k) for k in ("keep_names", "llm_inputs")} == {"keep_names": True, "llm_inputs": True}
 
 
 @pytest.mark.parametrize("keep_names", [False, True])
