@@ -95,10 +95,11 @@ directory (`$XDG_DATA_HOME/profiler-client/names/`, `~/.local/share/...` by
 default), outside the dataset directory — so it is never uploaded. On Mac and
 Linux it is mode 0600; on Windows it has only the access of your user folder
 (see [`docs/what-is-sent.md`](docs/what-is-sent.md#kept-on-this-machine-only)).
-It holds names, plus the values of your event log's input fields that take at
-most 20 short values (a band, a status, a flag), so a report can say
-`defect_band=<1%`. Outputs, ids, prompts and every other input are never
-written. Use
+It holds names, including the project folder's name (the workflow of a Claude
+Code or Codex session, never its full path), plus the values of your event
+log's input fields that take at most 20 short values (a band, a status, a
+flag), so a report can say `defect_band=<1%`. Outputs, ids, prompts and every
+other input are never written. Use
 `--no-name-list` to skip saving it, and `profiler-client forget <report.json>`
 (or a dataset hash, or `--all`) to delete it.
 

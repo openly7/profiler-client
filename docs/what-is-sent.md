@@ -75,7 +75,7 @@ It never sends:
 
 | File | Where | What it holds |
 | --- | --- | --- |
-| name list | `~/.local/share/profiler-client/names/` | pseudonym → original name, so reports show your names |
+| name list | `~/.local/share/profiler-client/names/` | pseudonym → original name, so reports show your names; for Claude Code and Codex sessions that includes the project folder's name, not its path |
 | event references | `~/.local/share/profiler-client/refs/` | which trace file, record and place each event came from, for `show-event` |
 | `manifest.json` | the dataset directory | a summary of the dataset (counts, versions, options used) |
 | name map | where `names` writes it (by default beside the report JSON) | pseudonym → name for that report's datasets, loaded into your browser by the Openly7 page; never uploaded |
