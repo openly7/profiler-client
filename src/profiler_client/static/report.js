@@ -446,6 +446,28 @@ function renderMap(q, data, all = false) {
 const gapsOf = data => (data.data_quality?.gaps || []).filter(gap => gap.key !== 'user_input');  // the client drops it on purpose
 // cost filled in from tokens at the user's prices, not recorded: every dollar figure is an estimate
 const costEstimated = data => (data.data_quality?.gaps || []).some(gap => gap.key === 'cost' && gap.status === 'estimated');
+// LLM calls with no cost, recorded or priced: the spend leaves them out, so no saving can be given as a share of it.
+// null when every workflow's cost is complete. `all`: no LLM call has a cost, so what spend there is comes from tools;
+// `calls`: how many have tokens but no cost, null when an older result doesn't say; `priceable`: prices would help
+const costGap = report => gapsOf(report).find(gap => gap.key === 'cost' && (gap.status !== 'estimated' || gap.unpriced));
+function uncostedCalls(reports) {
+  const open = reports.filter(costGap);
+  if (!open.length) return null;
+  const counts = open.map(r => costGap(r).unpriced);
+  const noTokens = r => costGap(r).unpriced === 0 || gapsOf(r).some(gap => gap.key === 'tokens' && gap.status === 'missing');
+  return { all: reports.every(r => costGap(r) ? costGap(r).status === 'missing' : !r.summary?.totals?.llm_calls),
+           calls: counts.some(n => n == null) ? null : counts.reduce((a, b) => a + b, 0),
+           priceable: !open.every(noTokens), priced: reports.some(costEstimated) };
+}
+// what is left out, in one or two sentences, for beside the figures
+function uncostedText(u) {
+  const cant = 'the report can’t say what share you could save', one = u.calls === 1;
+  const some = u.calls ? `${plural(u.calls, 'LLM call')} ${one ? 'has' : 'have'}` : `${u.all ? 'Your' : 'Some'} LLM calls have`;
+  if (u.all && !u.priceable) return `Your LLM calls have no cost and no tokens, so ${cant}.`;
+  if (u.all) return `${some} tokens but no cost, so ${cant}. Give token prices and analyze again.`;
+  return `${some} ${u.calls ? 'tokens but ' : ''}no ${u.priced && u.priceable ? 'price' : 'cost'}, so the spend leaves ${one ? 'it' : 'them'} out and ${cant}.` +
+    (u.priceable && !u.priced ? ' Give token prices and analyze again.' : '');
+}
 // where a text sends the reader for the missing data: the same page when a workflow's report is drawn on its own, another
 // nested tab in the Workflows tab, another tab from the dataset's savings tab
 const SEE_GAPS = { page: 'see “What the report couldn’t see”', tabbed: 'see “What the report couldn’t see” under “Costs and findings”',
@@ -464,13 +486,14 @@ function markEstimate(q, estimated) {
 const MONEY_KINDS = {
   measured: 'the cost recorded in your traces',
   estimated: 'worked out from tokens at your prices, as the traces recorded no cost',
+  partial: 'only the cost the report has: LLM calls with no cost, recorded or priced, are left out',
   candidate: 'a cost a rule could replace, not yet replayed against past calls',
 };
 // with the held-out check, the candidate's words say where it was checked, so the note doesn't contradict the badges
 const CANDIDATE_CHECKED = 'a cost a rule could replace, not replayed on your own systems; findings are checked on held-out runs where the badge shows';
 const SKIP_LLM = '“Skip the LLM” counts the whole call as saved and assumes the step’s only output is the choice.';
 const kind = k => ` <span class="mkind" data-kind="${k}">${k}</span>`;
-const spendKind = reports => reports.some(costEstimated) ? 'estimated' : 'measured';
+const spendKind = reports => uncostedCalls(reports) ? 'partial' : reports.some(costEstimated) ? 'estimated' : 'measured';
 function renderMoneyKey(q, spent, checked) {
   const words = k => k === 'candidate' && checked ? CANDIDATE_CHECKED : MONEY_KINDS[k];
   q('moneyKey').innerHTML = `<ul>${[spent, 'candidate'].map(k => `<li><span class="mkind" data-kind="${k}">${k}</span> ${esc(words(k))}.</li>`).join('')}` +
@@ -634,15 +657,18 @@ function renderSteps(q, data, change = {}) {
   const runs = t.runs || 0, gaps = gapsOf(data).length, asked = listed.filter(s => !s.finds.length && needsTry(s));
   const toTry = listed.flatMap(tries).length - asked.length;
   const needRuns = asked.filter(s => unsure(s) === 'few').length, unrecorded = asked.length - needRuns;
+  // with LLM calls that have no cost, a run's cost, the biggest cost and any share of the spend aren't known
+  const uncosted = uncostedCalls([data]), ofSpend = v => uncosted ? '' : ` (${share(v, cost)})`;
   const says = [
-    runs && cost ? `One run costs about <b>${money(cost / runs)}</b>.` : '',
-    first && cost && listed.length > 1 ? `The biggest cost is ${stepName(first.node)}: <b>${money(first.total_cost)}</b>, ${share(first.total_cost, cost)} of the spend.` : '',
+    runs && cost && !uncosted ? `One run costs about <b>${money(cost / runs)}</b>.` : '',
+    first && cost && !uncosted && listed.length > 1 ? `The biggest cost is ${stepName(first.node)}: <b>${money(first.total_cost)}</b>, ${share(first.total_cost, cost)} of the spend.` : '',
     // the headline's figure, each call counted once; adding up the rows' repeats would count some calls twice
     replaceable?.cost && cost
-      ? `<b>${money(replaceable.cost)}</b> (${share(replaceable.cost, cost)}) went to calls a rule, a script or a cache could replace, from ${plural(replaceable.findings, 'finding')}, each call counted once.`
+      ? `<b>${money(replaceable.cost)}</b>${ofSpend(replaceable.cost)} went to calls a rule, a script or a cache could replace, from ${plural(replaceable.findings, 'finding')}, each call counted once.`
+      : replaceable && cost && uncosted ? uncostedText(uncosted)
       : replaceable && cost ? 'The report found no calls that a rule, a script or a cache could replace.'
       : repeated
-      ? `<b>${money(repeated)}</b> (${share(repeated, cost)}) went on repeated calls: the same input and the same result as an earlier call. Reusing those results instead of calling again would avoid that spend.`
+      ? `<b>${money(repeated)}</b>${ofSpend(repeated)} went on repeated calls: the same input and the same result as an earlier call. Reusing those results instead of calling again would avoid that spend.`
       : 'The report found no repeated calls.',
     data.mode === 'diagnose' ? ''
       : list.length ? 'The changes to try are under “Costs and findings”, each under its step.'
@@ -890,10 +916,10 @@ function wireCopy(q) {
 
 // the headline: how much of this workflow's spend went to calls the findings could remove, each call counted once
 function renderLead(q, data) {
-  const r = data.summary?.replaceable, cost = data.summary?.totals?.cost || 0, spent = spendKind([data]);
+  const r = data.summary?.replaceable, cost = data.summary?.totals?.cost || 0, spent = spendKind([data]), uncosted = uncostedCalls([data]);
   q('lead').hidden = !r;
   if (!r) return;
-  renderHeld(q('held'), data.summary?.held_unrecorded);
+  renderHeld(q('held'), data.summary?.held_unrecorded, uncosted);
   renderMoneyKey(q, spent, !!checkEntries(data));
   q('moneyKey').hidden = !cost;
   const what = 'a rule, a script or a cache could replace';
@@ -901,6 +927,10 @@ function renderLead(q, data) {
   if (!cost) {
     q('head').textContent = `No cost is recorded for this workflow, so the report can’t say how much of it went to calls ${what}.`;
     q('sub').textContent = '';
+  } else if (uncosted) {  // what the calls left out cost is unknown: no share, and no "found nothing"
+    q('head').innerHTML = r.cost ? `<b>${money(r.cost)}</b>${kind('candidate')} of this workflow’s spend went to calls ${what}.`
+      : `The cost of ${uncosted.all ? '' : 'some of '}this workflow’s LLM calls is missing.`;
+    q('sub').innerHTML = `${esc(uncostedText(uncosted))} The spend it can see is ${money(cost)}${kind(spent)}.`;
   } else if (!r.cost) {
     q('head').textContent = `The report found no calls in this workflow that ${what}.`;
     q('sub').innerHTML = `It cost ${money(cost)}${kind(spent)} in this dataset.`;
@@ -916,9 +946,11 @@ function renderLead(q, data) {
 
 // savings held out of the headline because the trace didn't record what the model chose (the server's
 // held_unrecorded): shown beside it, so a run that records no model output never reads as a bare 0%
-function renderHeld(el, held) {
+// With LLM calls that have no cost, the share of the spend in its text isn't known either.
+function renderHeld(el, held, uncosted) {
   el.hidden = !held?.text;
-  el.innerHTML = held?.text ? `<span class="pill review">Held for review</span> ${esc(held.text)}` : '';
+  const text = held?.text && uncosted ? held.text.replace(/ \([^()]*% of spend\)/, '') : held?.text;
+  el.innerHTML = text ? `<span class="pill review">Held for review</span> ${esc(text)}` : '';
 }
 
 // three tiles under the headline, one per risk, each with its label in text (never color alone). The
@@ -1791,7 +1823,7 @@ function flowModel(rep) {
     if (owners.length === 1) agents.get(owners[0]).save += f.saving; else unattributed += f.saving;
   }
   const total = rep.summary?.totals?.cost || 0, saved = rep.summary?.replaceable?.cost || 0;
-  return { ag, layout, box, runs, agents, decisions, router: ag.router && agents.get(ag.router), total, saved, unattributed,
+  return { ag, layout, box, runs, agents, decisions, router: ag.router && agents.get(ag.router), total, saved, unattributed, uncosted: uncostedCalls([rep]),
            links: ag.links || [], frames: layout.frames || [], findings: rep.summary?.findings || [],
            opps: rep.summary?.opportunities || [], ports: flowPorts(ag.links || [], box) };
 }
@@ -1819,7 +1851,7 @@ function flowRemarks(m) {
   const out = [], top = id => { const b = m.box.get(id); return b ? [b.x + b.w - 8, b.y + 8] : [16, 16]; };
   const r = m.router;
   // only the counted part of an agent's spend can go, so a remark says how much of it that is
-  const part = a => a.cost ? ` (${share(a.save, a.cost)})` : '';
+  const part = a => a.cost && !m.uncosted ? ` (${share(a.save, a.cost)})` : '';
   if (r) {
     if (r.save > 1e-9) out.push({ at: [m.box.get(r.id)?.x + m.box.get(r.id)?.w - 14 || 890, 28], on: [r.id], save: r.save,
       title: `The router takes ${share(r.cost, m.total) || '<1%'} of the spend`,
@@ -1990,7 +2022,7 @@ function renderFlow(q, data) {
       `<span><b>${esc(r.title)}</b> ${r.text(n)}<br>${r.save != null ? `<span class="fl-sv">${money(r.save)}</span> <span class="pill ${TIER.medium[0]}">counted</span>` : `<span class="fl-note">${esc(r.note || '')}</span>`}</span></li>`).join('');
     q('flowPins').innerHTML = s.remarks.map((r, i) => `<g class="fl-pin${r.save == null ? ' plain' : ''}${i === s.active ? ' on' : ''}"><circle cx="${r.at[0]}" cy="${r.at[1]}" r="11"></circle>` +
       `<text x="${r.at[0]}" y="${r.at[1] + 4}" text-anchor="middle">${i + 1}</text></g>`).join('');
-    q('flowSum').innerHTML = `<b>${money(m.total)}</b> spent · ${money(m.saved)} (${share(m.saved, m.total)}) could be saved` +
+    q('flowSum').innerHTML = `<b>${money(m.total)}</b> spent${m.uncosted ? ' (partial)' : ''} · ${m.uncosted ? m.saved ? `${money(m.saved)} could be saved` : `the cost of ${m.uncosted.all ? 'its' : 'some'} LLM calls is missing` : `${money(m.saved)} (${share(m.saved, m.total)}) could be saved`}` +
         (m.saved ? ` <span class="pill ${(m.findings.some(f => f.counted && f.risk === 'low') ? TIER.low : TIER.medium)[0]}">${m.findings.every(f => !f.counted || f.risk !== 'low') ? 'All review first' : 'Partly ready'}</span>` : '');
   };
   const load = wf => {
@@ -2085,7 +2117,7 @@ const LIVE_VIEW = `
         <div class="lv-v lv-amber" data-r="liveReps">0</div>
         <svg class="lv-spark amber" data-r="liveSparkReps" viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true"></svg><div class="lv-c lv-dim">calls a rule, lookup or cache could take</div></div>
     </div>
-    <div class="lv-hhead"><span>Workflows · tint = share of spend that’s saveable · ▲▼ = its last call’s cost against the one before</span><span>select a tile to chart it</span></div>
+    <div class="lv-hhead"><span data-r="liveHint">Workflows · tint = share of spend that’s saveable · ▲▼ = its last call’s cost against the one before</span><span>select a tile to chart it</span></div>
     <div class="lv-heat" data-r="liveHeat"></div>
     <div class="lv-grid">
       <div class="lv-panel"><h3><span data-r="liveChartTitle">All workflows · spend per minute</span><span>1 candle = 1 simulated minute</span></h3>
@@ -2162,7 +2194,11 @@ function renderLive(q, data, { visible = () => true } = {}) {
   const target = data.overview?.totals?.spend ? (data.overview.totals.replaceable || 0) / data.overview.totals.spend : 0;
   const scale = Math.max(0.1, Math.ceil(target * 2 * 10) / 10);  // the meter runs 0 to about twice the report's share
   q('liveMeterMark').style.left = `${Math.min(100, target / scale * 100)}%`;
-  q('liveMeterNote').textContent = `Scale 0–${Math.round(scale * 100)}% · mark: the report’s ${share(target, 1) || '0%'}`;
+  // with LLM calls that have no cost the report gives no share, so neither does its demo: money only, no meter
+  const uncosted = uncostedCalls(Object.values(data.reports || {}));
+  q('liveMeter').hidden = q('liveShare').hidden = !!uncosted;
+  if (uncosted) q('liveHint').textContent = 'Workflows · ▲▼ = its last call’s cost against the one before';
+  q('liveMeterNote').textContent = uncosted ? uncostedText(uncosted) : `Scale 0–${Math.round(scale * 100)}% · mark: the report’s ${share(target, 1) || '0%'}`;
   let s, rand, speed = 20, playing = true, timer = null, focus = 'all';
   const reset = () => {
     rand = seeded(7);
@@ -2222,14 +2258,15 @@ function renderLive(q, data, { visible = () => true } = {}) {
     for (const w of model) {
       const b = s.by[w.sym], t = tiles.get(w.sym), p = b.spend ? b.save / b.spend : 0, v = chg(b);
       if (!t) continue;
-      t.querySelector('.lv-tint').style.opacity = Math.min(0.4, 0.05 + p * 0.45).toFixed(3);
+      t.querySelector('.lv-tint').style.opacity = uncosted ? 0 : Math.min(0.4, 0.05 + p * 0.45).toFixed(3);
       t.classList.toggle('sel', focus === w.sym);
-      t.setAttribute('aria-label', `${plainName(w.name)}: ${Math.round(p * 100)}% saveable`);
+      const canSave = uncosted ? `$${b.save.toFixed(2)}` : `${Math.round(p * 100)}%`;
+      t.setAttribute('aria-label', `${plainName(w.name)}: ${canSave} saveable`);
       const e = t.querySelector('.lv-chg'); e.className = 'lv-chg ' + (v > 0 ? 'lv-up' : v < 0 ? 'lv-down' : 'lv-dim'); e.textContent = arrow(v);
-      t.querySelector('.lv-pct').textContent = `${Math.round(p * 100)}%`;
+      t.querySelector('.lv-pct').textContent = canSave;
       t.querySelector('svg').innerHTML = liveSpark((s.candles[w.sym] || []).slice(0, -1).slice(-20).map(x => x.cost));
       t.querySelector('.lv-sp').textContent = `$${b.spend.toFixed(2)} spent`;
-      t.querySelector('.lv-sv').textContent = `$${b.save.toFixed(2)}`;
+      t.querySelector('.lv-sv').textContent = uncosted ? '' : `$${b.save.toFixed(2)}`;
     }
     q('liveTape').innerHTML = tape.join('');
     drawChart();
@@ -2413,13 +2450,14 @@ const perRunMoney = v => v >= 0.01 ? money(v) : `$${v.toFixed(4)}`;
 
 // the answer first: one headline, one sentence, the spend as a bar and the figures behind it. What the figures rest
 // on (measured or candidate, what was left out) is one fold down, in "About these numbers"
-function renderSavingsHead(q, m, spent, recorded) {
+function renderSavingsHead(q, m, spent, recorded, uncosted) {
   const what = 'a rule, a script or a cache could replace';
-  q('svStack').hidden = q('svLegend').hidden = !m.spend || !m.saved;
+  q('svStack').hidden = q('svLegend').hidden = !m.spend || !m.saved || !!uncosted;
   const t = m.tiers, was = perRunMoney(m.spend / (m.runs || 1)), then = perRunMoney((m.spend - m.saved) / (m.runs || 1));
   const facts = [];
-  if (m.spend) facts.push(['Could be saved', money(m.saved)], [`Total spend${spent === 'estimated' ? ' (estimated)' : ''}`, money(m.spend)]);
-  if (m.spend && m.runs) facts.push(['Cost per run', m.saved && was !== then ? `${was} → ${then}` : was]);
+  if (m.spend && (m.saved || !uncosted)) facts.push(['Could be saved', money(m.saved)]);
+  if (m.spend) facts.push([`Total spend${spent === 'measured' ? '' : ` (${spent})`}`, money(m.spend)]);
+  if (m.spend && m.runs && !uncosted) facts.push(['Cost per run', m.saved && was !== then ? `${was} → ${then}` : was]);
   if (m.runs) facts.push([m.workflows > 1 ? `Runs in ${count(m.workflows)} workflows` : 'Runs analyzed', count(m.runs)]);
   q('svFacts').hidden = !facts.length;
   q('svFacts').innerHTML = facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
@@ -2433,6 +2471,14 @@ function renderSavingsHead(q, m, spent, recorded) {
     return;
   }
   renderMoneyKey(q, spent, m.checked);
+  q('svCounted').hidden = !m.saved;
+  q('svCounted').textContent = `Each call is counted once.${m.runs ? ` ${count(m.savingRuns)} of ${plural(m.runs, 'run')} are in a workflow with a saving.` : ''}`;
+  if (uncosted) {  // before "Nothing to cut here", which nobody can say without the cost of these calls
+    q('svBig').textContent = uncosted.all ? 'The cost of your LLM calls is missing'
+      : m.saved ? `You could save ${money(m.saved)}` : 'The cost of some of your LLM calls is missing';
+    q('svLead').textContent = uncostedText(uncosted);
+    return;
+  }
   if (!m.saved) {
     q('svBig').textContent = 'Nothing to cut here';
     q('svLead').textContent = `The report found no calls that ${what}.`;
@@ -2447,8 +2493,6 @@ function renderSavingsHead(q, m, spent, recorded) {
   q('svStack').innerHTML = on.map(([cls, v]) => `<i class="${cls}" style="width:${(100 * v / m.spend).toFixed(2)}%"></i>`).join('');
   q('svStack').setAttribute('aria-label', `Spend: ${on.map(([, v, name]) => `${money(v)} ${name.toLowerCase()}`).join(', ')}`);
   q('svLegend').innerHTML = `The bar: ${on.map(([cls, v, name]) => `<span><i class="${cls}"></i>${name} ${money(v)}</span>`).join('')}`;
-  q('svCounted').hidden = false;
-  q('svCounted').textContent = `Each call is counted once.${m.runs ? ` ${count(m.savingRuns)} of ${plural(m.runs, 'run')} are in a workflow with a saving.` : ''}`;
 }
 
 // the top actions as recommendations, in the order to take them, each with its steps folded inside.
@@ -2478,31 +2522,31 @@ function renderActions(q, m, n) {
 }
 
 // the projection: the observed saving per run times the reader's volume; nothing is replayed
-function renderProjection(q, m, n) {
+function renderProjection(q, m, n, uncosted) {
   const shown = renderActions(q, m, n);
   q('svProj').hidden = !m.runs || !m.saved;
   const perRun = m.runs ? m.saved / m.runs : 0;
   q('svNote').textContent = `A projection: the saving observed per run (${perRunMoney(perRun)}) times your volume. Not a forecast${m.checked
-    ? '. Nothing has been replayed on your own systems; findings are checked on held-out runs where the badge shows.' : ', and nothing has been replayed yet.'}`;
+    ? '. Nothing has been replayed on your own systems; findings are checked on held-out runs where the badge shows.' : ', and nothing has been replayed yet.'}${uncosted ? ` Partial: ${uncostedText(uncosted)}` : ''}`;
+  const partial = uncosted ? ' (partial)' : '';
   if (!n) {
-    q('svOut').textContent = `${perRunMoney(perRun)} per run`;
+    q('svOut').textContent = `${perRunMoney(perRun)} per run${partial}`;
     q('svOutReady').textContent = 'Type your runs per month to see a monthly figure.';
     return;
   }
   const p = projector(perRun, n);
   const ready = shown.allReady ? shown.monthly.reduce((s, v) => s + v, 0) : p.rnd(m.tiers ? m.tiers.ready / m.runs * n : 0);
   const rest = p.rnd((m.saved - (m.tiers ? m.tiers.ready : 0)) / m.runs * n);
-  q('svOut').textContent = `${p.usd(p.rnd(ready + rest))} / month`;
+  q('svOut').textContent = `${p.usd(p.rnd(ready + rest))} / month${partial}`;
   q('svOutReady').textContent = m.tiers ? `could be saved · ${p.usd(p.rnd(ready))} of it ready now` : 'could be saved';
 }
 
 // what 1M tokens cost across the dataset: its spend over its tokens, input and output together. Left out where some
 // calls have tokens but no cost, recorded or priced (too low), or a cost but no token count (too high)
-function renderTokenPrice(q, m, reports) {
+function renderTokenPrice(q, m, reports, uncosted) {
   const used = reports.reduce((n, r) => n + (r.summary?.totals?.tokens || 0), 0);
-  const uncosted = reports.some(r => gapsOf(r).some(gap => gap.key === 'cost' && (gap.status !== 'estimated' || gap.unpriced)));
   const uncounted = reports.some(r => gapsOf(r).some(gap => gap.key === 'tokens'));
-  q('svPrice').hidden = !m.spend || !used || uncosted || uncounted;
+  q('svPrice').hidden = !m.spend || !used || !!uncosted || uncounted;
   q('svPrice').textContent = q('svPrice').hidden ? ''
     : `1M tokens cost ${money(m.spend / used * 1e6)} on average here, input and output together (${tokens(used)} tokens in all).`;
 }
@@ -2522,18 +2566,18 @@ function renderWaiting(q, m) {
 
 function renderSavings(q, data) {
   const m = savingsModel(data);
-  const reports = Object.values(data.reports || {});
-  renderSavingsHead(q, m, spendKind(reports), { unrecorded: reports.filter(inputsUnrecorded).length, workflows: reports.length });
-  renderTokenPrice(q, m, reports);
+  const reports = Object.values(data.reports || {}), uncosted = uncostedCalls(reports);
+  renderSavingsHead(q, m, spendKind(reports), { unrecorded: reports.filter(inputsUnrecorded).length, workflows: reports.length }, uncosted);
+  renderTokenPrice(q, m, reports, uncosted);
   renderWaiting(q, m);
   // with no saving, what was held back is the answer, so it stands under the headline; else it's a note
-  renderHeld(q(m.saved ? 'svHeld' : 'svHeldTop'), data.overview?.held_unrecorded);
+  renderHeld(q(m.saved ? 'svHeld' : 'svHeldTop'), data.overview?.held_unrecorded, uncosted);
   const gaps = new Set(reports.flatMap(r => gapsOf(r).map(g => g.key))).size;
   q('svMissing').hidden = !gaps;
   q('svMissing').textContent = gaps ? `There may be more to find: your data is missing ${plural(gaps, 'kind')} of information (${SEE_GAPS.overview}).` : '';
   q('svCalc').hidden = !m.runs || !m.saved;
   const runs = q('svRuns');
-  const update = () => renderProjection(q, m, Math.max(0, +runs.value || 0));
+  const update = () => renderProjection(q, m, Math.max(0, +runs.value || 0), uncosted);
   runs.addEventListener('input', update);
   update();
   return m;
@@ -2635,7 +2679,7 @@ function renderOverview(root, data, { name = '', meta = [], showEvent = null, de
     const reports = Object.values(data.reports || {});
     if (reports.some(costEstimated)) {  // under the savings figure, where it's read
       // the spend leaves out calls with no price for their model; say how many
-      const unpriced = reports.reduce((n, r) => n + (gapsOf(r).find(g => g.key === 'cost')?.unpriced || 0), 0);
+      const unpriced = uncostedCalls(reports)?.calls;
       q('svEstimate').hidden = false;
       q('svEstimate').textContent = estimatedText('overview') + (unpriced ? ` ${plural(unpriced, 'call')} ${unpriced === 1 ? 'has' : 'have'} no price, so the spend leaves ${unpriced === 1 ? 'it' : 'them'} out.` : '');
     }

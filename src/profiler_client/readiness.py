@@ -115,6 +115,9 @@ def _estimate_effect(estimated: dict) -> str:
             "so treat it as an upper bound.")
 
 
+_PARTIAL_COST = "LLM calls with no cost are left out of the spend and the savings, so both are too low."
+
+
 def check_data_quality(events: list, estimated: dict | None = None) -> dict:
     """Coverage of each attribute the report relies on, and the gaps.
 
@@ -123,7 +126,8 @@ def check_data_quality(events: list, estimated: dict | None = None) -> dict:
     as filled in by an estimate rather than recorded: ``{"events",
     "input_per_mtok", "output_per_mtok"}`` for one price, or ``{"events",
     "by_model": [{"model", "input_per_mtok", "output_per_mtok", "events"}],
-    "unpriced"}`` for prices per model."""
+    "unpriced"}`` for prices per model. Without it, a missing or partial cost
+    gap has ``unpriced`` too: the LLM calls with tokens and no cost."""
     groups = {"llm": [e for e in events if is_llm(e)], "tool": [e for e in events if is_tool(e)], "all": events}
     attributes, gaps = [], []
     for key, label, group, present, effect in _ATTRIBUTES:
@@ -141,6 +145,10 @@ def check_data_quality(events: list, estimated: dict | None = None) -> dict:
             gaps.append(entry)
         elif status != "ok":
             entry["effect"] = effect
+            if key == "cost":  # LLM calls whose tokens could be priced; 0 when they have no tokens either
+                entry["unpriced"] = sum(1 for e in pool if e.cost <= 0 and e.tokens.input + e.tokens.output > 0)
+                if any(e.cost > 0 for e in events):  # some LLM or tool calls do have one
+                    entry["effect"] = _PARTIAL_COST
             gaps.append(entry)
         attributes.append(entry)
     keys = {g["key"]: g["status"] for g in gaps}
