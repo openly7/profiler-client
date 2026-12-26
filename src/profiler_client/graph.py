@@ -39,7 +39,8 @@ agent. Its links: "reads" (a decision read that agent's result), "handoff"
 and "direct" (one agent's step started another agent with no LLM step
 deciding). A handoff or direct link has a ``mode``: "both" (it mostly starts
 that agent together with another), "return" (it mostly re-enters an agent
-that already ran; ``loop`` as above) or "either" (anything else, a single
+that already ran; ``loop`` as above, plus what the repeated passes cost,
+``_loop_cost``) or "either" (anything else, a single
 route included), and its ``share`` of the runs that reach where it starts.
 A "reads" link's ``share`` is of all the workflow's runs.
 An agent's ``rank`` is its place from the start of the run, ignoring return
@@ -61,7 +62,7 @@ from .evidence import evidence_sample
 PROMPT, REPLY = "@prompt", "@reply"  # the run's start and end; real step names never start with "@"
 
 
-GRAPH_VERSION = 3  # 2: one node per agent and step; fork and loop on handoffs. 3: agent_graph
+GRAPH_VERSION = 4  # 2: one node per agent and step; fork and loop on handoffs. 3: agent_graph. 4: loop cost
 
 
 def _trigger_steps(trigger: str) -> list[str]:
@@ -230,6 +231,7 @@ def _agent_graph(events: list[TraceEvent], node: dict[int, str], by_id: dict[str
         pair["runs"].add(e.run_id)
         if h["reentries"][id(e)]:
             pair["again"].add(parent.event_id)
+    repeated = _repeated_passes(events, node, by_id, llm, h)
     decisions = sorted({start for start, _ in handed if start in llm})
     owner = {d: next(e.agent for e in events if node[id(e)] == d) for d in decisions}
     calls = Counter(node[id(e)] for e in events)
@@ -253,7 +255,8 @@ def _agent_graph(events: list[TraceEvent], node: dict[int, str], by_id: dict[str
             mode = "return"
             passes = sum(h["passes"].get((run, agent), 0) for run in x["runs"])
             link["loop"] = {"runs": len(x["runs"]), "share_of_runs": round(len(x["runs"]) / h["run_count"], 3),
-                            "passes": round(passes / len(x["runs"]), 2)}
+                            "passes": round(passes / len(x["runs"]), 2),
+                            **_loop_cost(repeated.get((start, agent)), total)}
         else:
             mode = "both" if len(targets) > 1 and 2 * together > len(x["calls"]) else "either"
         out_links.append({**link, "mode": mode, "runs": len(x["runs"]),
@@ -281,6 +284,49 @@ def _agent_graph(events: list[TraceEvent], node: dict[int, str], by_id: dict[str
     }
     out["layout"] = layout(out)
     return out
+
+
+def _repeated_passes(events: list[TraceEvent], node: dict[int, str], by_id: dict[str, TraceEvent], llm: set,
+                     h: dict) -> dict[tuple[str, str], dict]:
+    """What the repeated passes into each agent cost, per handoff link
+    ``(start, agent)``. A pass into an agent starts where another agent's
+    call hands it work and lasts until the next such handover; a pass that
+    re-enters the agent (``reentries``) is a repeat, and every event of the
+    agent in it is charged to the link that started it. So the first pass is
+    never counted, and each event is counted once, however loops nest. A
+    link's ``priced`` is False when a model call in its repeats has no cost."""
+    out: dict[tuple[str, str], dict] = defaultdict(lambda: {"cost": 0.0, "runs": set(), "priced": True})
+    current: dict[tuple, tuple[str, str] | None] = {}  # (run, agent) -> the link whose repeat is running
+    for e in events:
+        if e.agent is None:
+            continue
+        lane = (e.run_id, e.agent)
+        if _crosses(e, by_id):
+            parent = by_id[e.parent]
+            start = node[id(parent)] if node[id(parent)] in llm else parent.agent
+            current[lane] = (start, e.agent) if h["reentries"][id(e)] else None
+        key = current.get(lane)
+        if key is None:
+            continue
+        x = out[key]
+        x["cost"] += e.cost
+        x["runs"].add(e.run_id)
+        if e.model is not None and e.cost <= 0:
+            x["priced"] = False
+    return dict(out)
+
+
+def _loop_cost(repeated: dict | None, total: float) -> dict:
+    """``cost`` of a return link's repeated passes, ``cost_per_run`` over the
+    runs that repeat, and ``share_of_cost`` of the workflow's spend; all three
+    None when a model call in them has no cost or nothing in the workflow
+    has one, rather than a figure that is too low. Not a saving: some loops
+    are the work itself, such as fixing a test that failed."""
+    if not repeated or not repeated["priced"] or total <= 0:
+        return {"cost": None, "cost_per_run": None, "share_of_cost": None}
+    cost = repeated["cost"]
+    return {"cost": round(cost, 6), "cost_per_run": round(cost / len(repeated["runs"]), 6),
+            "share_of_cost": round(cost / total, 3)}
 
 
 def _crosses(child: TraceEvent, by_id: dict[str, TraceEvent]) -> bool:

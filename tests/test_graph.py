@@ -90,7 +90,7 @@ def test_each_agent_gets_its_own_box_and_handoffs_say_fork_branch_or_loop():
     events += [_agent_ev("r3", "k1", "kyc", "kyc_lookup"), _agent_ev("r3", "r", "sup", "route"),
                _agent_ev("r3", "d", "docs", "validate", "r"), _agent_ev("r3", "k2", "kyc", "kyc_lookup", "d")]
     graph = build_graph(events, "wf", "invokes")["graph"]
-    assert graph["version"] == 3
+    assert graph["version"] == 4
     nodes = {n["id"]: n for n in graph["nodes"]}
     # the balance lookup is one box per agent; a step only one agent uses keeps its name
     assert nodes["balance @ fraud"]["agent"] == "fraud" and nodes["balance @ fraud"]["step"] == "balance"
@@ -147,7 +147,9 @@ def test_the_agent_graph_has_one_link_per_agent_pair_and_ranks_from_the_start():
         "both", 1.0)
     assert links[("handoff", "route_kyc", "docs")]["mode"] == "either"
     assert links[("direct", "docs", "kyc")]["mode"] == "return"
-    assert links[("direct", "docs", "kyc")]["loop"] == {"runs": 1, "share_of_runs": 0.333, "passes": 1.0}
+    # kyc's repeated pass is one free lookup: it costs nothing, and that is a known amount
+    assert links[("direct", "docs", "kyc")]["loop"] == {"runs": 1, "share_of_runs": 0.333, "passes": 1.0,
+                                                        "cost": 0.0, "cost_per_run": 0.0, "share_of_cost": 0.0}
 
 
 def test_a_pipeline_with_no_llm_handoffs_has_no_router_and_ranks_in_order():
@@ -190,3 +192,54 @@ def test_the_same_parent_present_draws_the_edge_and_the_handoff():
     assert {("route", "lookup"), ("route", "llm_call ← lookup")} <= edges
     handoffs = [x for x in graph["agent_graph"]["links"] if x["kind"] != "reads"]
     assert [(x["kind"], x["from_agent"], x["to_agent"]) for x in handoffs] == [("direct", "router", "worker")]
+
+
+def _step(run, eid, agent, node, parent=None, cost=0.0, model=None):
+    return TraceEvent(trace_id="t", run_id=run, workflow="wf", agent=agent,
+                      event_type="decision" if model else "tool_call", node=node, event_id=eid, parent=parent,
+                      cost=cost, model=model)
+
+
+def _nested_loops(fix_cost=3.0):
+    # r1: code, then tests, which hand back to code (fix_cost), code hands to tests again; review reads the
+    # result and hands back to code (5), which hands to tests (1), and review looks again (4).
+    # r2: code alone. Spend: 2 + 1 + fix_cost + 1 + 4 + 5 + 1 + 4 + 2.
+    return [
+        _step("r1", "c1", "code", "write", cost=2.0, model="m"),
+        _step("r1", "t1", "tests", "run", "c1", cost=1.0),
+        _step("r1", "c2", "code", "write", "t1", cost=fix_cost, model="m"),
+        _step("r1", "t2", "tests", "run", "c2", cost=1.0),
+        _step("r1", "v1", "review", "check", "t2", cost=4.0, model="m"),
+        _step("r1", "c3", "code", "write", "v1", cost=5.0, model="m"),
+        _step("r1", "t3", "tests", "run", "c3", cost=1.0),
+        _step("r1", "v2", "review", "check", "t3", cost=4.0, model="m"),
+        _step("r2", "c4", "code", "write", cost=2.0, model="m"),
+    ]
+
+
+def _return_links(events):
+    ag = build_graph(events, "wf", "invokes")["graph"]["agent_graph"]
+    return {(x.get("from_agent") or x.get("decision"), x["to_agent"]): x["loop"]
+            for x in ag["links"] if x.get("mode") == "return"}
+
+
+def test_a_loop_costs_its_repeated_passes_and_nested_loops_count_each_step_once():
+    loops = _return_links(_nested_loops())
+    assert set(loops) == {("tests", "code"), ("write", "tests"), ("check", "code")}
+    cost = {k: (v["cost"], v["cost_per_run"], v["share_of_cost"]) for k, v in loops.items()}
+    # the first pass into each agent is never counted; t3 is the tests' repeat, not part of review's loop
+    assert cost == {("tests", "code"): (3.0, 3.0, 0.13), ("write", "tests"): (2.0, 2.0, 0.087),
+                    ("check", "code"): (5.0, 5.0, 0.217)}
+    assert sum(v["cost"] for v in loops.values()) <= 23.0
+
+
+def test_a_loop_with_an_unpriced_model_call_shows_no_amount():
+    loops = _return_links(_nested_loops(fix_cost=0.0))
+    assert {k for k, v in loops.items() if v["cost"] is None} == {("tests", "code")}
+    assert loops[("tests", "code")]["cost_per_run"] is None and loops[("tests", "code")]["share_of_cost"] is None
+    assert loops[("check", "code")]["cost"] == 5.0  # its own repeat is priced
+
+
+def test_a_loop_shows_no_amount_when_nothing_in_the_workflow_has_a_cost():
+    free = [e.model_copy(update={"cost": 0.0, "model": None}) for e in _nested_loops()]
+    assert all(v["cost"] is None for v in _return_links(free).values())

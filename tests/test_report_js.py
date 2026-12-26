@@ -132,6 +132,15 @@ def test_handoffs_are_listed_in_run_order():
     assert "back to an earlier agent, 1 pass each" in _render(_report())["handoffs"]
 
 
+def test_a_return_handoff_row_says_what_its_repeats_cost_only_when_the_graph_gives_an_amount():
+    report = _report()
+    loop = next(x for x in report["graph"]["agent_graph"]["links"] if x.get("mode") == "return")["loop"]
+    loop.update(cost=2.5, cost_per_run=2.5, share_of_cost=0.25)
+    assert ("Loop in 33% of runs, repeats cost $2.50: check why it goes back", None) == _todo(report)[("docs", "kyc")]
+    loop.update(cost=None, cost_per_run=None, share_of_cost=None)
+    assert ("Loop in 33% of runs: check why it goes back", None) == _todo(report)[("docs", "kyc")]
+
+
 def _todo(report: dict) -> dict:
     """The Handoffs table's "What to do", by (from, to): its text, and the finding it opens."""
     rows = re.findall(r'data-label="From">([^<]+)</td><td data-label="To">([^<]+)<.*?data-label="What to do">(?:<button[^>]*data-finding="(\d+)">)?([^<]+)<',
