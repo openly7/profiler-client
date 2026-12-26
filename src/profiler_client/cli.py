@@ -80,10 +80,18 @@ def repeated_line(repeated: int) -> str:
 
 def prepare_check(manifest: dict, events: list[dict], files: int) -> str:
     """The ``check`` text for a dataset just prepared from ``files`` files."""
+    return prepare_readiness(manifest, events, files)[0]
+
+
+def prepare_readiness(manifest: dict, events: list[dict], files: int) -> tuple[str, bool]:
+    """The ``check`` text for a dataset just prepared from ``files`` files, and
+    whether its cost is missing but its tokens are there, so token prices
+    would give it one."""
     report = readiness([TraceEvent.model_validate(e) for e in events])
-    return _check_text({"readable": {"files": files, "read": files, "skipped": [],
+    text = _check_text({"readable": {"files": files, "read": files, "skipped": [],
                                      "formats": dict.fromkeys(manifest["source_format"].split("+"), 1)},
                         **report, "remediation": remediation(report, prices=False)})
+    return text, report["dataset"]["grade"]["can_estimate_cost"]
 
 
 def _note(text: str) -> None:

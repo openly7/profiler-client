@@ -112,6 +112,7 @@ replaced by pseudonyms, is sent to Openly7. The report comes back here and is sh
     <label class="field">$ per 1M output tokens <input type="number" id="priceOut" min="0" step="any"></label>
   </div>
   <p class="note" id="pricesNote" style="margin-top: 6px">Optional: prices to cost model calls whose traces have no cost.</p>
+  <p class="error" id="pricesNeeded" role="status" hidden>These traces record tokens but no cost. Give both prices, or the report can't show cost or savings.</p>
   <div class="run">
     <button class="btn" type="button" id="submit" disabled>Send to Openly7</button>
     <button class="btn quiet" type="button" id="again">Choose other files</button>
@@ -154,6 +155,8 @@ replaced by pseudonyms, is sent to Openly7. The report comes back here and is sh
 
   // files are added up over several choices; the first choice after a dataset was prepared starts over
   let chosen = [], prepared = false;
+  // tokens but no cost: Send with the price boxes empty asks once before it sends
+  let needsPrices = false, sendWithoutCost = false;
   const pathOf = f => f.fromFolder || f.webkitRelativePath || f.name;
   const sameFile = f => JSON.stringify([pathOf(f), f.size, f.lastModified]);
   const size = n => n < 1e6 ? `${Math.max(1, Math.round(n / 1e3)).toLocaleString()} KB` : `${(n / 1e6).toLocaleString(undefined, { maximumFractionDigits: 1 })} MB`;
@@ -285,6 +288,9 @@ replaced by pseudonyms, is sent to Openly7. The report comes back here and is sh
       }));
       say('repeated', out.repeated ? `${out.repeated}.` : '');
       showSent(out, options.llm_inputs);
+      needsPrices = Boolean(out.needs_prices);
+      sendWithoutCost = false;
+      $('pricesNeeded').hidden = !needsPrices;
       if (out.prices_file) {
         document.querySelector('.prices').hidden = true;
         $('pricesNote').textContent = `Prices from --prices-file for: ${out.prices_file.join(', ')}.`;
@@ -309,6 +315,12 @@ replaced by pseudonyms, is sent to Openly7. The report comes back here and is sh
     say('sendError');
     const pin = $('priceIn').value, pout = $('priceOut').value;
     if ((pin === '') !== (pout === '')) return say('sendError', 'Give both prices, or leave both empty.');
+    if (needsPrices && pin === '' && !sendWithoutCost) {
+      sendWithoutCost = true;
+      $('priceIn').focus();
+      return say('sendError', 'No prices given, so the report will show no cost or savings. '
+        + 'Give both prices, or press Send again to send without them.');
+    }
     $('submit').disabled = true;
     say('progress', 'Sending the dataset…');
     step('wait');
