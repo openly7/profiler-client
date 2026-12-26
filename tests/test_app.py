@@ -359,6 +359,45 @@ def test_prices_file_prices_go_keyed_as_the_dataset_names_the_models(priced, ope
     assert b"acme-llm-v3" not in openly7.seen[0]["body"] and b"acme-llm-v3" not in json.dumps(openly7.job).encode()
 
 
+def _prepared(server, tmp_path, rows):
+    trace = tmp_path / "priced-or-not.jsonl"
+    trace.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+    assert request(server, "PUT", f"/api/raw?name={trace.name}", trace.read_bytes())[0] == 200
+    code, _, body = request(server, "POST", "/api/prepare", {})
+    assert code == 200, body
+    return json.loads(body)
+
+
+def _private_model(rows):
+    """The transcript with every call on a model the client has no price for: tokens, no cost."""
+    return [{**r, "message": {**r["message"], "model": "acme-llm-v3"}} if r["type"] == "assistant" else r
+            for r in rows]
+
+
+def test_tokens_with_no_cost_ask_the_page_for_prices(local, tmp_path, transcript_rows):
+    # without prices the report on these calls shows no cost and no savings
+    assert _prepared(local, tmp_path, _private_model(transcript_rows))["needs_prices"] is True
+
+
+def test_calls_with_a_cost_ask_for_no_prices(local, tmp_path, transcript_rows):
+    # the fixture's public Claude models get a cost on the machine, so nothing is missing
+    assert _prepared(local, tmp_path, transcript_rows)["needs_prices"] is False
+
+
+def test_a_prices_file_asks_for_no_prices(priced, tmp_path, transcript_rows):
+    assert _prepared(priced, tmp_path, _private_model(transcript_rows))["needs_prices"] is False
+
+
+def test_the_page_warns_and_asks_once_before_sending_without_prices():
+    page = app.app_page()
+    assert 'id="pricesNeeded" role="status" hidden>These traces record tokens but no cost.' in page
+    assert "$('pricesNeeded').hidden = !needsPrices;" in page
+    # Send with both boxes empty stops once, says why, and the next press sends
+    assert "if (needsPrices && pin === '' && !sendWithoutCost) {" in page
+    assert "press Send again to send without them" in page
+    assert "sendWithoutCost = false;" in page  # a new dataset asks again
+
+
 def test_a_bad_prices_file_stops_the_app_before_it_opens(tmp_path, capsys):
     from profiler_client import cli
     bad = tmp_path / "p.json"

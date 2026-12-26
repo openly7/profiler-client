@@ -34,7 +34,7 @@ from pathlib import Path
 
 from . import declare, workdirs
 from . import prices as token_prices
-from .cli import parse_report, prepare_check, prepare_dataset, repeated_line, report_title, restore_names
+from .cli import parse_report, prepare_dataset, prepare_readiness, repeated_line, report_title, restore_names
 from .dataset import EVENTS, NOT_TRACES, SPARE, Intake, PrepareError, read_sealed, what_is_sent
 from .names import Names
 from .page import app_page
@@ -267,12 +267,15 @@ class Session:
             output / EVENTS, changing, None, None, None)
         if self.prices:  # a model outside the public vocabulary is a pseudonym in the events, so its price is too
             self.prices_param = token_prices.as_param(token_prices.keyed(self.prices, Names(Pseudonymizer(key)).model))
-        return {"check": prepare_check(manifest, events, manifest["files"]), "events": manifest["events"],
+        check, can_estimate_cost = prepare_readiness(manifest, events, manifest["files"])
+        return {"check": check, "events": manifest["events"],
                 "files": manifest["files"],
                 "left_out": [{"name": known[p], "why": LEFT_OUT[code]} for p, code, _ in intake.left_out],
                 "repeated": repeated_line(intake.repeated) if intake.repeated else None,
                 "sessions": manifest["sessions"], "kept_names": manifest["kept_names"],
                 "prices_file": sorted(self.prices) if self.prices else None,
+                # tokens but no cost, and no --prices-file: the page asks for the two prices
+                "needs_prices": can_estimate_cost and not self.prices,
                 "sent": what_is_sent(payload), "changing_tools": len(self.changing),
                 "trust": trust_line(keep_names, llm_inputs)}
 
