@@ -1283,7 +1283,8 @@ function agentMapModel(data) {
     const on = rows.filter(f => CHOICE_TYPES.has(f.type) && rowOf(f) === step && mine(f));
     return rows.indexOf(on.find(f => f.counted) || on[0]);
   };
-  return { ag, byId, marks, items, hot, hosted, rows, choiceFinding, agentName, decisionName: id => items.get(id)?.name || stepTitle(id), where, display };
+  return { ag, byId, marks, items, hot, hosted, rows, choiceFinding, agentName, decisionName: id => items.get(id)?.name || stepTitle(id), where, display,
+           uncosted: uncostedCalls([data]) };
 }
 
 function renderAgentMap(q, data, m) {
@@ -1378,6 +1379,14 @@ function renderAgentMap(q, data, m) {
     'Links come from the trace: which result a decision read, and which agent it started. A % on a link is the share of runs reaching where it starts that take it.';
 }
 
+// what a return link's repeated passes cost ({ zero, total, perRun, share }: a free loop says nothing), or null when the graph gives no amount (an
+// older graph, or a model call in them has no cost) or the report's costs are partial: never a figure that is too low
+function loopCost(l, uncosted) {
+  const c = l.loop;
+  if (!c || c.cost == null || uncosted) return null;
+  return { zero: c.cost <= 0, total: money(c.cost), perRun: money(c.cost_per_run), share: runPct(c.share_of_cost) };
+}
+
 // every handoff on the agent map, the routes too rare to draw among them: from, to, kind, runs, share
 const passes = n => `${count(n)} pass${n === 1 ? '' : 'es'}`;
 const HANDOFF_KIND = { both: 'together with another', either: 'one of several', return: 'back to an earlier agent' };
@@ -1385,7 +1394,8 @@ const CHOICE_TYPES = new Set(['CONDITIONAL_LLM_BYPASS', 'PARTIAL_LLM_BYPASS', 'D
 // what a handoff's row says to do: { text, finding }, the finding's row where one backs it. It never suggests a
 // rule on the shares alone: a finding must back it, and one the headline leaves out says it needs a look first
 function handoffAct(m, x) {
-  if (x.mode === 'return') return { text: `Loop${x.loop ? ` in ${runPct(x.loop.share_of_runs)} of runs` : ''}: check why it goes back` };
+  if (x.mode === 'return') { const c = loopCost(x, m.uncosted);
+    return { text: `Loop${x.loop ? ` in ${runPct(x.loop.share_of_runs)} of runs` : ''}${c && !c.zero ? `, repeats cost ${c.total}` : ''}: check why it goes back` }; }
   if (x.kind !== 'handoff') return { text: 'Nothing to do: no LLM decision here' };
   const always = m.ag.links.filter(l => l.kind === 'handoff' && l.decision === x.decision).every(l => l.share === 1);
   const finding = m.choiceFinding(x.decision), f = m.rows[finding];
@@ -1403,7 +1413,8 @@ function renderHandoffs(q, m) {
   q('handoffs').querySelector('tbody').innerHTML = rows.map(x => {
     const from = x.kind === 'handoff' ? m.decisionName(x.decision) : m.agentName(x.from_agent);
     const kind = (x.kind === 'direct' && x.mode !== 'return' ? 'direct, no LLM decision' : HANDOFF_KIND[x.mode] || x.mode) +
-      (x.loop ? `, ${passes(x.loop.passes)} each` : '') + ((x.share || 0) < 0.1 ? ' · not drawn' : ''), act = handoffAct(m, x);
+      (x.loop ? `, ${passes(x.loop.passes)} each` : '') +
+      ((x.share || 0) < 0.1 ? ' · not drawn' : ''), act = handoffAct(m, x);
     return `<tr><td data-label="From">${esc(from)}</td><td data-label="To">${esc(m.agentName(x.to_agent))}</td><td data-label="Kind">${esc(kind)}</td>` +
       `<td class="num" data-label="Runs">${count(x.runs)}</td><td class="num" data-label="Share">${amPct(x.share)}</td><td data-label="What to do">${act.finding == null ? esc(act.text)
         : `<button type="button" class="link" data-finding="${act.finding}">${esc(act.text)}</button>`}</td></tr>`;
@@ -1885,9 +1896,14 @@ function flowRemarks(m) {
       out.push({ at: top(a.id), on: [a.id], save: null, note: 'No saving: shown for context', title: 'Rare but costly',
         text: n => `${n(a.id)} ran in ${a.runs} of ${m.runs} runs, at about ${money(perRun(a))} a run: ${Math.round(perRun(a) / median)}× the typical agent’s.` });
   }
-  for (const l of m.links.filter(l => l.kind === 'direct' && l.mode === 'return'))
-    out.push({ at: top(l.from_agent), on: [l.from_agent, l.to_agent], save: null, note: 'No saving: shown for context', title: 'A loop back',
-      text: n => `${n(l.from_agent)} handed work back to ${n(l.to_agent)} in ${plural(l.loop?.runs ?? l.runs, 'run')}.` });
+  for (const l of m.links.filter(l => l.mode === 'return' && (l.kind === 'direct' || l.kind === 'handoff'))) {
+    const from = l.kind === 'direct' ? l.from_agent : l.decision, cost = loopCost(l, m.uncosted);
+    out.push({ at: top(from), on: [l.kind === 'direct' ? l.from_agent : m.decisions.get(l.decision)?.agent, l.to_agent].filter(a => a && m.box.has(a)),
+      save: null, note: 'No saving: shown for context', title: 'A loop back',
+      text: n => `${n(from)} handed work back to ${n(l.to_agent)} in ${plural(l.loop?.runs ?? l.runs, 'run')}.` +
+        (cost?.zero ? '' : cost ? ` The repeated passes of ${n(l.to_agent)} cost ${cost.total}, ${cost.perRun} a run that repeats, ${cost.share} of the spend.`
+          : l.loop && 'cost' in l.loop ? ' No amount: some of its model calls have no cost.' : '') });
+  }
   return out;
 }
 

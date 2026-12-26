@@ -271,3 +271,37 @@ def test_tabs_switch_views_by_click_and_by_arrow_keys(loan):
     assert out["tabState"] == {"savings": {"selected": "false", "tabIndex": -1}, "flow": {"selected": "true", "tabIndex": 0}}
     home = _render(loan, [{"tab": "flow"}, {"key": "Home", "from": "flow"}])
     assert not home["viewSavings"]["hidden"] and home["tabState"]["savings"]["selected"] == "true"
+
+
+# --- a loop's cost (the repeated passes): shown in its remark and its handoff row, never as a saving ----
+
+def _with_loop_cost(loan, **cost):
+    data = copy.deepcopy(loan)
+    link = next(x for x in _report(data)["graph"]["agent_graph"]["links"] if x.get("mode") == "return")
+    link["loop"].update(cost)
+    return data
+
+
+def _loop_remark(out):
+    items = {re.search(r"<b>(.*?)</b>", i).group(1): i for i in out["flowRemarks"]["text"].split("<li ")[1:]}
+    return _plain(items["A loop back"])
+
+
+def test_a_loop_remark_says_what_the_repeated_passes_cost(loan, flow):
+    out = _render(_with_loop_cost(loan, cost=0.0425, cost_per_run=0.0425, share_of_cost=0.077), [{"tab": "flow"}])
+    remark = _loop_remark(out)
+    assert "The repeated passes of kyc-verification cost $0.043, $0.043 a run that repeats, 8% of the spend." in remark
+    assert "No saving: shown for context" in remark
+    # a cost, not a saving: the priced remarks and the headline are the same as without it
+    assert _priced(out) == _priced(flow) and out["flowSum"]["text"] == flow["flowSum"]["text"]
+
+
+def test_a_loop_with_no_amount_says_so_and_shows_no_figure(loan):
+    out = _render(_with_loop_cost(loan, cost=None, cost_per_run=None, share_of_cost=None), [{"tab": "flow"}])
+    remark = _loop_remark(out)
+    assert "No amount: some of its model calls have no cost." in remark and "$" not in remark
+
+
+def test_a_graph_from_before_loop_costs_keeps_the_old_remark(flow):
+    remark = _loop_remark(flow)
+    assert "repeated passes" not in remark and "No amount" not in remark
