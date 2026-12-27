@@ -48,7 +48,8 @@ another agent that starts MCP servers, **Set up by hand** on the page shows the
 settings to paste.
 
 If you already added `openly7` to one project of Claude Code by hand, that
-entry is used there instead. Remove it, in that project's folder, with
+entry is used there instead, with its own folders and names setting. The page
+says so and shows the line that removes it: in that project's folder,
 `claude mcp remove openly7 --scope local`.
 
 ## What to ask

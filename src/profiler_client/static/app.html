@@ -147,6 +147,11 @@ replaced by pseudonyms, is sent to Openly7. The report comes back here and is sh
     <pre id="agentCommand"></pre>
     <div class="run"><button class="btn" type="button" id="agentInstall">Install it</button></div>
   </div>
+  <div id="agentOlder" hidden>
+    <p class="note"><b>An older connection is used instead in some folders.</b> Claude Code has an <code>openly7</code> server
+    added by hand there, with its own files and name setting. To use this one, run this in a terminal and start Claude Code again:</p>
+    <pre id="agentOlderCommands"></pre>
+  </div>
   <div class="run" id="agentConnect">
     <button class="btn" type="button" data-agent="claude" hidden>Connect Claude Code</button>
     <button class="btn" type="button" data-agent="codex" hidden>Connect Codex</button>
@@ -437,6 +442,8 @@ replaced by pseudonyms, is sent to Openly7. The report comes back here and is sh
     $('agentMissing').hidden = !s.missing;
     $('agentConnect').hidden = !!s.missing;
     say('agentCommand', s.missing || '');
+    $('agentOlder').hidden = !s.older.length;
+    say('agentOlderCommands', s.older.map(o => o.command).join('\n'));
     const found = Object.keys(s.agents);
     for (const b of $('agent').querySelectorAll('[data-agent]')) b.hidden = b.dataset.agent !== '' && !found.includes(b.dataset.agent);
     $('disconnect').hidden = !found.length;

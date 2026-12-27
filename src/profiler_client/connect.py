@@ -1,7 +1,8 @@
 """Connect ``profiler-client mcp`` to the user's coding agent, for the Connect buttons of ``profiler-client app``.
 
 Claude Code and Codex each keep their own list of MCP servers. A button runs the agent's own command, ``claude mcp add``
-or ``codex mcp add``, so this client never edits another program's settings file. The server is added for the user, in
+or ``codex mcp add``, so this client never edits another program's settings file. It reads one, Claude Code's, to say
+when a project has an ``openly7`` server of its own, which Claude Code uses there instead of the one added here. The server is added for the user, in
 every project, under one name; connecting again replaces it. Any other agent gets the settings to paste.
 
 The server needs the ``mcp`` package, which a plain install of the client leaves out. **Install it** on the page adds it
@@ -35,6 +36,7 @@ WINDOWS = os.name == "nt"
 SYSTEM_FOLDERS = [] if WINDOWS else [Path("/opt/homebrew/bin"), Path("/usr/local/bin")]
 START_SECONDS = 60  # the server's first start on a slow disk
 ADD_SECONDS = 60
+MAX_OLDER = 5
 MCP_PACKAGE = "mcp>=2,<3"  # as the ``mcp`` extra in pyproject.toml
 INSTALL_SECONDS = 300  # a dozen small packages, on a slow line
 # cmd.exe reads these inside a .cmd file's arguments, even in quotes
@@ -117,7 +119,23 @@ def _line(command: list[str]) -> str:
 
 def state() -> dict:
     """What the page shows before anything is connected."""
-    return {"agents": {a: AGENTS[a][0] for a in AGENTS if program(a)}, "missing": missing()}
+    return {"agents": {a: AGENTS[a][0] for a in AGENTS if program(a)}, "missing": missing(), "older": older()}
+
+
+def older() -> list[dict]:
+    """The projects where Claude Code uses an ``openly7`` server added by hand for that project alone, instead of the
+    one added here, each with the line that removes it."""
+    if program("claude") is None:
+        return []
+    settings = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home()) / ".claude.json"
+    try:
+        projects = json.loads(settings.read_text(encoding="utf-8")).get("projects")
+        folders = [f for f, p in projects.items() if NAME in (p.get("mcpServers") or {}) and Path(f).is_dir()]
+    except (OSError, ValueError, AttributeError, TypeError, RecursionError):  # not there, or not as known
+        return []
+    remove = f"claude mcp remove {NAME} --scope local"
+    return [{"folder": f, "command": f"cd /d {_line([f])} && {remove}" if WINDOWS else f"cd {_line([f])} && {remove}"}
+            for f in folders[:MAX_OLDER]]
 
 
 def connect(agent: object, real_names: bool) -> dict:
