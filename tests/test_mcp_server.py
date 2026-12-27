@@ -249,9 +249,48 @@ def test_the_flow_shows_who_hands_over_and_the_loops(tmp_path):
     graph["links"] = []
     out = Tools([tmp_path]).show_flow(_write(tmp_path, report))
     assert mcp_server.NO_HANDOFFS in out["notes"] and not any("place" in a for a in out["agents"])
+    assert "steps" in out  # see the next test
     path, _ = _report(tmp_path, "savings")
     out = Tools([tmp_path]).show_flow(path)
-    assert out["flow_known"] is False and mcp_server.NO_FLOW["NO_PARENT_LINKS"] in out["notes"]
+    assert "steps" not in out and out["flow_known"] is False and mcp_server.NO_FLOW["NO_PARENT_LINKS"] in out["notes"]
+
+
+def test_without_links_between_agents_the_flow_gives_each_agents_steps_in_order(tmp_path):
+    path, report = _report(tmp_path, "kept")
+    [r] = report["reports"].values()
+    graph = r["graph"]
+    assert "steps" not in Tools([tmp_path]).show_flow(path)  # the links already tell the order
+    # what a report holds when no trace says which agent started which: each agent's own chain
+    graph["agent_graph"]["links"] = []
+    nodes = [("ask", "llm_call", "b", 4), ("read", "step", "b", 4), ("answer", "llm_call", "b", 2), ("plan", "llm_call", "a", 2)]
+    graph["nodes"] = [{"id": "@prompt", "kind": "start"}, {"id": "@reply", "kind": "end"},
+                      *({"id": f"{n} @ {a}", "step": n, "kind": k, "agent": a, "occurrences": c, "cost": 0} for n, k, a, c in nodes[::-1])]
+    edges = [("read", "answer", "reads_result", 2, 2), ("ask", "read", "invokes", 4, 2), ("answer", "@reply", "ends", 2, 2),
+             ("@prompt", "ask", "starts", 4, 2), ("read", "ask", "planted text", 1, 1)]
+    graph["edges"] = [{"from": f if f[0] == "@" else f"{f} @ b", "to": t if t[0] == "@" else f"{t} @ b", "kind": k,
+                       "transition_count": n, "distinct_run_count": runs} for f, t, k, n, runs in edges]
+    graph["agent_graph"]["agents"] = [{"id": "b", "runs": 2}, {"id": "a", "runs": 2}]
+    path = _write(tmp_path, report)
+    out = Tools([tmp_path], "real").show_flow(path)
+    assert out["steps"] == [
+        {"step": "ask", "agent": "b", "kind": "model call", "calls": 4, "after": [{"kind": "starts", "times": 4, "runs": 2}]},
+        {"step": "read", "agent": "b", "kind": "step", "calls": 4,
+         "after": [{"step": "ask", "kind": "invokes", "times": 4, "runs": 2}]},
+        {"step": "answer", "agent": "b", "kind": "model call", "calls": 2,
+         "after": [{"step": "read", "kind": "reads_result", "times": 2, "runs": 2}]},
+        {"step": "plan", "agent": "a", "kind": "model call", "calls": 2, "after": []}]  # nothing leads to it: still listed
+    assert out["steps_total"] == 4 and {mcp_server.STEPS_NOTE, mcp_server.AGENT_ORDER} <= set(out["notes"])
+    hidden = Tools([tmp_path]).show_flow(path)["steps"]
+    assert [s["calls"] for s in hidden] == [4, 4, 2, 2] and hidden[1]["after"][0]["step"] == hidden[0]["step"]
+    assert not {"ask", "plan", "answer"} & set(_texts(hidden))
+
+
+def test_an_agent_that_is_not_a_name_does_not_stop_the_answers(tmp_path):
+    _, report = _report(tmp_path, "kept")
+    [r] = report["reports"].values()
+    r["graph"]["nodes"][2]["agent"] = ["x"]
+    r["summary"]["findings"][0]["agent"] = {"x": 1}
+    assert _every_answer(Tools([tmp_path]), _write(tmp_path, report))
 
 
 def _between(out: dict) -> tuple[float, float]:
@@ -352,13 +391,20 @@ def test_the_quality_says_what_is_missing_and_what_to_record(tmp_path):
     [w] = out["workflows"]
     [r] = report["reports"].values()
     assert (out["grade"], w["grade"], w["score"]) == (report["grade"]["grade"], r["grade"]["grade"], r["grade"]["score"])
-    assert [g["what"] for g in w["missing"]] == ["real tool inputs", "tool outputs"]  # not the user's request
-    assert all(g["hides"] and g["to_get_more"] and g["recorded_share"] == 0 for g in w["missing"])
+    assert [g["what"] for g in w["missing"]] == ["real tool inputs", "tool outputs", "workflow version"]
+    assert mcp_server.REQUEST_LEFT_OUT in out["notes"]  # left out on purpose, so never asked for
+    assert all(g["hides"] and g["to_get_more"] for g in w["missing"])
+    assert [g["recorded_share"] for g in w["missing"][:2]] == [0, 0]
     assert [p["what"] for p in w["weak_points"]] == ["tool inputs", "tool outputs"]
     held = [f["held_out"] for f in r["summary"]["findings"]]
     assert w["left_out_of_the_headline"][mcp_server.LEFT_OUT["unrecorded"]] == held.count("unrecorded") > 0
     assert w["replay_check"] == "not in this report"
     assert Tools([tmp_path]).report_quality(_report(tmp_path, "passed")[0])["workflows"][0]["replay_check"] == "in this report"
+
+    for f in r["summary"]["findings"]:  # no finding lacks the version: it isn't asked for
+        f["risk_reasons"] = [x for x in f.get("risk_reasons") or [] if x != "workflow_version not recorded"]
+    [w] = Tools([tmp_path]).report_quality(_write(tmp_path, report))["workflows"]
+    assert [g["what"] for g in w["missing"]] == ["real tool inputs", "tool outputs"]
 
     r["data_quality"]["gaps"] = [{"key": "cost", "status": "estimated", "coverage": 0.0, "effect": "planted"}]
     path = _write(tmp_path, report)
