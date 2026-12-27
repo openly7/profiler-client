@@ -1,6 +1,7 @@
 """``profiler-client app``: the local page, its gate and its round trip to a
 stand-in Openly7 server."""
 
+import errno
 import json
 import os
 import re
@@ -241,6 +242,26 @@ def test_a_tab_closed_before_its_answer_prints_no_traceback(local, monkeypatch, 
     assert handled.wait(10)
     assert isinstance(seen[0], ConnectionError)
     assert capsys.readouterr().err == ""
+
+
+@pytest.mark.parametrize("where, error", [
+    ("AppServer", PermissionError(errno.EPERM, "Operation not permitted")),  # Codex's sandbox: no port
+    ("workdirs.sweep", FileNotFoundError(errno.ENOENT, "No usable temporary directory found")),  # its read-only one
+    ("workdirs.make", OSError(errno.EROFS, "Read-only file system")),
+])
+def test_a_sandbox_that_blocks_the_page_is_named_with_what_to_do(where, error, tmp_path, monkeypatch, capsys):
+    def refuse(*args):
+        raise error
+    monkeypatch.setattr(app.workdirs, "make", lambda: tmp_path / "work")
+    monkeypatch.setattr(f"profiler_client.app.{where}", refuse)
+    assert cli.main(["app", "--no-browser"]) == 1
+    err = capsys.readouterr().err
+    assert error.strerror in err and "outside the sandbox" in err and "run it yourself in a terminal" in err
+
+
+def test_a_port_in_use_is_not_blamed_on_a_sandbox(local, capsys):
+    assert cli.main(["app", "--no-browser", "--port", str(local.server_port)]) == 1
+    assert "sandbox" not in capsys.readouterr().err
 
 
 def test_any_other_error_while_answering_is_still_printed(local, capsys):

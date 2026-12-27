@@ -14,6 +14,7 @@ kept in memory only.
 
 from __future__ import annotations
 
+import errno
 import hmac
 import json
 import os
@@ -551,6 +552,16 @@ def delete_on_console_close(workdir: Path):
     return handler
 
 
+def _blocked(exc: OSError) -> ValueError | None:
+    """What to say when this program may not write its working folder or open its page's port: a coding agent's
+    sandbox refuses both, with nothing but "Operation not permitted". None for any other error."""
+    if not (isinstance(exc, PermissionError) or exc.errno in (errno.ENOENT, errno.EROFS)):
+        return None
+    return ValueError(f"profiler-client app was not allowed to start its page on this computer ({exc.strerror}). If a "
+                      "coding agent ran it, the agent's sandbox blocks this: approve running the same command outside "
+                      "the sandbox, or run it yourself in a terminal. Nothing was sent")
+
+
 def serve(server: str, port: int = 0, open_browser: bool = True, prices: token_prices.Prices | None = None,
           files: list[str] | None = None) -> None:
     origin = server_origin(server)
@@ -558,11 +569,17 @@ def serve(server: str, port: int = 0, open_browser: bool = True, prices: token_p
     signal.signal(signal.SIGTERM, _stop)
     if hasattr(signal, "SIGBREAK"):  # Windows: Ctrl-Break
         signal.signal(signal.SIGBREAK, _stop)
-    workdirs.sweep()  # folders left by an app that was killed
-    workdir = workdirs.make()  # mode 0700
+    try:
+        workdirs.sweep()  # folders left by an app that was killed
+        workdir = workdirs.make()  # mode 0700
+    except OSError as exc:
+        raise _blocked(exc) or exc from None
     _on_close = delete_on_console_close(workdir) if os.name == "nt" else None  # kept alive while serving
     try:
-        httpd = AppServer(port, Session(workdir, origin, prices, given))
+        try:
+            httpd = AppServer(port, Session(workdir, origin, prices, given))
+        except OSError as exc:
+            raise _blocked(exc) or exc from None
         print(f"profiler-client app, sending to {origin}\n\n  {httpd.url}\n\n"
               "Open that address in your browser. Ctrl-C stops the app and deletes the files it copied.", flush=True)
         if open_browser:
