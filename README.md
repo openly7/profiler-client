@@ -10,7 +10,8 @@ is sent.
 
 ## Install
 
-Python 3.10 or later; the only dependency is pydantic. Install a release from
+Python 3.10 or later; the only dependency is pydantic (and `mcp`, only if you
+use the [`mcp` command](#ask-your-coding-agent-about-a-report)). Install a release from
 GitHub and check the version:
 
 ```
@@ -35,6 +36,7 @@ profiler-client validate analysis-ready
 profiler-client open report.json
 profiler-client names report.json    # a name map, to see your names on the Openly7 page; never uploaded
 profiler-client forget report.json   # delete the local name list for that dataset
+profiler-client mcp --allow ~/reports   # for a coding agent to start, see below
 profiler-client version   # or profiler-client --version
 ```
 
@@ -119,6 +121,44 @@ the page). Printing and PDFs always use the light theme.
 Mac and Linux) for that report's datasets only. Load it in the Openly7 report page
 and your browser swaps the names in, so the page looks the same as `open`'s copy.
 The map is read by your browser and never uploaded.
+
+### Ask your coding agent about a report
+
+`mcp` lets a coding agent on your machine, such as Claude Code, read a report
+you downloaded and tell you what to fix first. It is an MCP server that the
+agent starts itself and talks to over stdin and stdout; it opens no connection.
+It needs the optional `mcp` package, which nothing else in the client uses:
+
+```
+pip install 'profiler-client[mcp] @ https://github.com/openly7/profiler-client/archive/refs/tags/<version>.tar.gz'
+claude mcp add openly7 -- profiler-client mcp --allow ~/reports
+```
+
+Use a release that has the command (`profiler-client mcp --help`). Then ask, for
+example, "what should I fix first in ~/reports/report.json?".
+
+| Tool | What it answers |
+| --- | --- |
+| `check_traces` | the grade of raw trace files and what the analysis can find in them, as counts only, like `check` |
+| `list_findings` | what to fix first in a report, then its findings: kind, steps, amount, evidence and replay result |
+| `get_finding` | one finding in full, with its rule or decision table |
+| `forget` | deletes the name list and event references of one report's datasets, like `forget` |
+
+What a tool answers is read by the coding agent and **goes to the model behind
+it**, under your agreement with that model's provider. So you decide two things
+when you add the server, and the agent can't change them:
+
+- **Which folders it may read:** only files in a folder given with `--allow DIR`
+  (repeat it for each). Folders and symlinks are refused.
+- **Whether it sees your names:** by default workflow, agent, step, tool and
+  field names are pseudonyms, even in a report prepared with `--keep-names`.
+  With `--names real` they are your own names, from the name list on this
+  machine.
+
+Prompts, replies and input values are never in an answer: a value is always a
+pseudonym, in both modes. This covers only what these tools answer. A coding
+agent that can open files itself may still read the report or your traces
+without them.
 
 `prepare` reads only the files you name: directories and symlinks are
 refused, and it prints the list before reading. Several files make one

@@ -10,14 +10,36 @@ A short list for the privacy notice. It covers profiler-client v0.57.1
 
 `profiler-client app` is the only command that opens a network connection. The
 others work on this machine only: `prepare`, `check`, `validate`, `inspect`,
-`open`, `show-event`, `forget` and `version`. `prepare` writes a dataset
-directory, and nothing leaves until you send it, either with `app` or by
-uploading `events.jsonl` on the site yourself.
+`open`, `show-event`, `names`, `forget`, `mcp` and `version`. `prepare` writes
+a dataset directory, and nothing leaves until you send it, either with `app` or
+by uploading `events.jsonl` on the site yourself. `mcp` answers a coding agent
+on this machine, which passes the answers on to its model: see
+[what your coding agent gets](#mcp-what-your-coding-agent-gets).
 
 `prepare --max-mb N` sends less, never more: it leaves out whole older runs so
 the file fits N MB (see the README). It adds nothing to an event or the seal;
 the kept and total run counts are only printed here and noted in the local
 manifest, which is not uploaded.
+
+### `mcp`: what your coding agent gets
+
+`profiler-client mcp` opens no connection. It answers a coding agent that you
+connect to it on this machine, and that agent passes the answers to the model
+behind it, which usually runs at a provider such as Anthropic or OpenAI. Your
+agreement with that provider covers what happens there, not this client. This
+is what an answer can hold:
+
+| | By default (`--names pseudonyms`) | With `--names real` |
+| --- | --- | --- |
+| Workflow, agent, step, tool and field names | Public vocabulary words as they are; every other name as a short pseudonym, also when the report was prepared with `--keep-names` | Your own names, from the name list on this machine, cut to 80 characters. For Claude Code and Codex sessions that includes the project folder's name |
+| Input values and results of a step | Short pseudonyms, or a fixed word such as `success` or `tool_calls` | The same: never the value |
+| Counts, amounts, the kind of finding, its risk and replay result, public model ids | As they are | As they are |
+| Prompts, replies, tool output, file names and paths | Never | Never |
+
+It reads only files in the folders you give with `--allow`, and never through a
+symlink. The agent can't change the folders or the name setting. This covers
+only what these tools answer: a coding agent that can open files itself may
+still read a report or a trace file without them.
 
 ## What a dataset holds: `events.jsonl`
 
