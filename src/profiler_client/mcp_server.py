@@ -505,11 +505,17 @@ class Tools:
         readable["skipped"] = [code for _, code in readable["skipped"]]
         if report is None:
             return {"readable": readable, "grade": None}
-        dataset = report["dataset"]
+        dataset, flows = report["dataset"], report["workflows"]
+        runs, grade = sum(w["runs"] for w in flows), dataset["grade"]
+        if len(flows) > 1:  # its count is one workflow's, and reads as the whole folder's
+            grade = {**grade, "checks": [
+                {**c, "detail": f"{runs} runs in {len(flows)} workflows. The grade goes by workflow 1, which has the most "
+                                f"events: {c['detail']}"} if c["key"] == "runs" else c for c in grade["checks"]]}
         return {
             "readable": readable,
             "events": dataset["events"],
-            "grade": dataset["grade"],
+            "runs": runs,
+            "grade": grade,
             "findings_possible": report["findings_possible"],
             "workflows": [{"workflow": w["index"], "runs": w["runs"], "events": w["events"],
                            "grade": w["grade"]["grade"], "score": w["grade"]["score"]} for w in report["workflows"]],

@@ -1,6 +1,7 @@
 """``profiler-client app``: the local page, its gate and its round trip to a
 stand-in Openly7 server."""
 
+import errno
 import json
 import os
 import re
@@ -241,6 +242,32 @@ def test_a_tab_closed_before_its_answer_prints_no_traceback(local, monkeypatch, 
     assert handled.wait(10)
     assert isinstance(seen[0], ConnectionError)
     assert capsys.readouterr().err == ""
+
+
+@pytest.mark.parametrize("where, error", [
+    ("AppServer", PermissionError(errno.EPERM, "Operation not permitted")),  # Codex's sandbox: no port
+    ("workdirs.sweep", FileNotFoundError(errno.ENOENT, "No usable temporary directory found")),  # its read-only one
+    ("workdirs.make", OSError(errno.EROFS, "Read-only file system")),
+])
+def test_a_sandbox_that_blocks_the_page_is_named_with_what_to_do(where, error, tmp_path, monkeypatch, capsys):
+    def refuse(*args):
+        raise error
+    monkeypatch.setattr(app.workdirs, "make", lambda: tmp_path / "work")
+    monkeypatch.setattr(f"profiler_client.app.{where}", refuse)
+    assert cli.main(["app", "--no-browser"]) == 1
+    err = capsys.readouterr().err
+    assert error.strerror in err and "outside the sandbox" in err and "run it yourself in a terminal" in err
+
+
+def test_a_port_in_use_is_not_blamed_on_a_sandbox(tmp_path, monkeypatch, capsys):
+    # raised here, not by taking a port twice: Windows allows that, and the second app would then serve for good
+    def in_use(*args):
+        raise OSError(errno.EADDRINUSE, "Address already in use")
+    monkeypatch.setattr(app.workdirs, "make", lambda: tmp_path / "work")
+    monkeypatch.setattr(app, "AppServer", in_use)
+    assert cli.main(["app", "--no-browser"]) == 1
+    err = capsys.readouterr().err
+    assert "Address already in use" in err and "sandbox" not in err
 
 
 def test_any_other_error_while_answering_is_still_printed(local, capsys):
