@@ -144,9 +144,9 @@ money go?" or "what do I save if I fix 1-3 and 2-1 together?".
 | `list_findings` | what to fix first in a report, then its findings: kind, steps, amount, evidence and replay result. It can filter by agent, kind, risk and smallest saving |
 | `get_finding` | one finding in full, with its rule or decision table |
 | `explain_costs` | where the money goes in a workflow: spend and possible saving per agent, and per step |
-| `show_flow` | which agent hands work to which, and what each loop back costs |
+| `show_flow` | which agent hands work to which, and what each loop back costs. When the traces have no links between agents: the steps of each agent in order, and how often each ran |
 | `plan_fixes` | what several findings save together, with each call counted once, the order to try them, and what to check before each. When the report can't tell how much they overlap, it gives a range |
-| `report_quality` | the report's grade, what your traces lack, what that hides and what to record next time |
+| `report_quality` | the report's grade, what your traces lack, what that hides and what to record next time, and what the client leaves out on purpose |
 | `forget` | deletes the name list and event references of one report's datasets, like `forget` |
 
 What a tool answers is read by the coding agent and **goes to the model behind
