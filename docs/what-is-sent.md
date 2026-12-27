@@ -34,6 +34,7 @@ is what an answer can hold:
 | Workflow, agent, step, tool and field names | Public vocabulary words as they are; every other name as a short pseudonym, also when the report was prepared with `--keep-names` | Your own names, from the name list on this machine, cut to 80 characters. For Claude Code and Codex sessions that includes the project folder's name |
 | Input values and results of a step | Short pseudonyms, or a fixed word such as `success` or `tool_calls` | The same: never the value |
 | Counts, amounts, the kind of finding, its risk and replay result, public model ids | As they are | As they are |
+| How a workflow runs: spend per agent and step, which agent hands work to which, how often it loops back, and what the traces lack | As counts, amounts and our own words, with the names above | The same |
 | Prompts, replies, tool output, file names and paths | Never | Never |
 
 It reads only files in the folders you give with `--allow`, and never through a

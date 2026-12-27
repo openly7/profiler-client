@@ -135,13 +135,18 @@ claude mcp add openly7 -- profiler-client mcp --allow ~/reports
 ```
 
 Use a release that has the command (`profiler-client mcp --help`). Then ask, for
-example, "what should I fix first in ~/reports/report.json?".
+example, "what should I fix first in ~/reports/report.json?", "where does the
+money go?" or "what do I save if I fix 1-3 and 2-1 together?".
 
 | Tool | What it answers |
 | --- | --- |
 | `check_traces` | the grade of raw trace files and what the analysis can find in them, as counts only, like `check` |
-| `list_findings` | what to fix first in a report, then its findings: kind, steps, amount, evidence and replay result |
+| `list_findings` | what to fix first in a report, then its findings: kind, steps, amount, evidence and replay result. It can filter by agent, kind, risk and smallest saving |
 | `get_finding` | one finding in full, with its rule or decision table |
+| `explain_costs` | where the money goes in a workflow: spend and possible saving per agent, and per step |
+| `show_flow` | which agent hands work to which, and what each loop back costs |
+| `plan_fixes` | what several findings save together, with each call counted once, the order to try them, and what to check before each. When the report can't tell how much they overlap, it gives a range |
+| `report_quality` | the report's grade, what your traces lack, what that hides and what to record next time |
 | `forget` | deletes the name list and event references of one report's datasets, like `forget` |
 
 What a tool answers is read by the coding agent and **goes to the model behind
