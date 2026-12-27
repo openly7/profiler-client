@@ -192,6 +192,14 @@ const MAP_MIN_SCALE = 0.8;  // a map never shrinks below this to fit its box: a 
 const MAP_END = { '@prompt': 'Prompt', '@reply': 'Reply' };
 const shortId = n => String(n).replace(HASH, 'h:$1');  // the pseudonym's first 7 characters, never its display name
 const plainName = n => String(n).replace(HASH, (m, s) => DISPLAY.get(m) || `h:${s}`);
+// workflow names without the start they share ("sdlc-bugfix", "sdlc-feature": "bugfix", "feature"), where several stand
+// side by side; pseudonyms, and names that would be left empty, stay whole. Returns a name's short form
+function shortNames(names) {
+  const at = names.length < 2 || names.some(n => HAS_HASH.test(n)) ? 0
+    : names.reduce((k, n) => { let i = 0; while (i < k && n[i] === names[0][i]) i += 1; return i; }, names[0].length);
+  const cut = Math.max(...['-', '_', '/', ':', '.', ' '].map(s => names[0]?.slice(0, at).lastIndexOf(s) ?? -1)) + 1;
+  return n => names.every(x => x.length > cut) ? n.slice(cut) : n;
+}
 const runPct = x => share(x, 1);
 // a handoff's label: started together with another agent ("both"), one way of several ("either"), or back to an earlier agent
 const handoffTag = e => e.loop ? `return · ${runPct(e.loop.share_of_runs)} of runs, ${e.loop.passes} passes`
@@ -825,8 +833,9 @@ const HANDOFFS_INTRO = `<div class="intro">
   <p><b>Which agent hands work to which, and where you can save.</b> If the LLM always picks the same agent, a rule may do the job. If work goes back to an earlier agent, you pay for those steps again.</p></div>`;
 const CAPACITY_INTRO = `<div class="intro">
   <p><b>How many LLM calls should you allow for one run?</b> <span data-r="capCover"></span> To set a rate limit, multiply this number by how many runs you expect per minute.</p></div>`;
-// the nested tabs of the Workflows tab, in order: id, label
-const WF_TABS = [['first', 'Do these first'], ['map', 'How your workflow runs'], ['handoffs', 'Handoffs'], ['money', 'Costs and findings'],
+// the nested tabs of the Workflows tab, in order: id, label. The heat map covers every workflow, so it is there only
+// when there are several to compare (heatHtml)
+const WF_TABS = [['first', 'Do these first'], ['map', 'How your workflow runs'], ['handoffs', 'Handoffs'], ['money', 'Costs and findings'], ['heat', 'Heat map'],
   ['capacity', 'Capacity']];
 const NOTHING = label => `<p class="why nothing"><b class="on-paper">${label}: </b>Nothing to show here for this workflow.</p>`;  // on paper no tab names it
 // `uid` starts the ids that tie each tab to its panel, so the copies drawn for paper have ids of their own.
@@ -860,6 +869,7 @@ const WF_SHEET = uid => `
     <section data-r="gapsSection">` + S_GAPS + `
     </section>
   </div>
+  <div role="tabpanel" id="${uid}-heat" aria-labelledby="${uid}-tab-heat" class="nest none" data-r="nest-heat" hidden></div>
   <div role="tabpanel" id="${uid}-capacity" aria-labelledby="${uid}-tab-capacity" class="nest" data-r="nest-capacity" hidden>
     <section class="capacity" data-r="capacity" hidden>
       <h3>Capacity</h3>` + CAPACITY_INTRO + `
@@ -1659,7 +1669,7 @@ function wireNested(q, onShow = () => {}) {
 }
 
 // With `tabbed` (the start of its ids), the report is drawn for the dataset's Workflows tab: its parts in nested tabs (WF_SHEET)
-function renderReport(root, data, { name = '', meta = [], showEvent = null, declareReadOnly = null, restored = false, brand = false, tabbed = '', onPart } = {}) {
+function renderReport(root, data, { name = '', meta = [], showEvent = null, declareReadOnly = null, restored = false, brand = false, tabbed = '', heat = '', onPart } = {}) {
   root.innerHTML = tabbed ? WF_SHEET(tabbed) : SHEET;
   const q = k => root.querySelector(`[data-r="${k}"]`);
   const nest = tabbed ? wireNested(q, onPart) : null;
@@ -1755,6 +1765,8 @@ function renderReport(root, data, { name = '', meta = [], showEvent = null, decl
     const cap = q('wfTabs').querySelector('[data-nest="capacity"]');
     cap.hidden = q('capacity').hidden;
     q('nest-capacity').classList.toggle('none', cap.hidden);
+    q('wfTabs').querySelector('[data-nest="heat"]').hidden = !heat;
+    q('nest-heat').innerHTML = heat;  // never printed with a workflow: on paper it has a place of its own (drawPaper)
   }
   const gaps = gapsOf(data);
   q('gaps').innerHTML = gaps.map(gap => `<dt>${esc(gap.label.charAt(0).toUpperCase() + gap.label.slice(1))}</dt><dd>${esc(gap.effect || '')}</dd>`).join('');
@@ -2369,6 +2381,7 @@ const OVERVIEW = HEAD + FLOW_TABS + `
     <p class="sv-legend" data-r="svLegend" hidden></p>
     <p class="sv-price" data-r="svPrice" hidden></p>
     <button class="link" type="button" data-go="workflows" data-r="svAll">See all findings</button>
+    <button class="link" type="button" data-go="heat" data-r="svHeat" hidden>Heat map</button>
     <button class="link" type="button" data-go="calc" data-r="svCalc">Monthly calculator</button>
     <details class="sv-about"><summary>About these numbers</summary>
       <p class="why" data-r="svCounted" hidden></p>
@@ -2386,7 +2399,8 @@ const OVERVIEW = HEAD + FLOW_TABS + `
   <div id="view-live" role="tabpanel" aria-labelledby="tab-live" data-r="viewLive" hidden>` + LIVE_VIEW + `
   </div>
   <div id="view-workflows" role="tabpanel" aria-labelledby="tab-workflows" data-r="viewWorkflows" hidden>
-    <p class="wf-pick"><label data-r="wfPickWrap" hidden>Workflow <select data-r="wfPick"></select></label><span data-r="wfOne" hidden></span> <span class="wf-note" data-r="wfNote"></span></p>
+    <p class="wf-pick" data-r="wfPickRow"><label data-r="wfPickWrap" hidden>Workflow <select data-r="wfPick"></select></label><span data-r="wfOne" hidden></span> <span class="wf-note" data-r="wfNote"></span></p>
+    <div class="on-paper" data-r="wfHeat"></div>
     <div class="on-paper" data-r="wfBefore"></div>
     <div class="on-paper" data-r="wfName"></div>
     <div class="wf-report" data-r="wfReport"></div>
@@ -2427,19 +2441,70 @@ function actionWhy(a) {
     `${lo === hi ? count(lo) : `${count(lo)} to ${count(hi)}`} in each`;
   return [all, ...reasons.filter(r => !/\d/.test(r)).slice(0, 1)].join('; ');
 }
+// how many calls a finding's step has in its workflow, null when the report doesn't list the step
+function stepCalls(rep, f) {
+  const step = (f.nodes || [])[0] ?? f.title;
+  const on = Object.values(rep?.mine?.by_agent || {}).flatMap(a => a.actions || []).filter(x => x.node === step);
+  return on.length ? on.reduce((n, x) => n + (x.occurrences || 0), 0) : null;
+}
+// The rule itself, for a decision the model never needed to make. A finding is about a group of its step's calls, so
+// "always" is said only when the findings cover every call of the step in each of the card's workflows (with the
+// held-out runs a check matched, where there is one) and give one answer. Else null: the card names the kind of change
+const RULE_NAME = /^[\w.-]{1,60}$/;
+function ruleOf(a, short) {
+  if (a.type !== 'CONDITIONAL_LLM_BYPASS' || !a.title || HAS_HASH.test(a.title) || !RULE_NAME.test(a.title)) return null;
+  const answers = [], sizes = [];
+  for (const p of a.parts) {
+    const seen = p.finds.reduce((n, f) => n + f.calls + (f.check?.matched || 0), 0);
+    if (!p.calls || seen < p.calls || p.finds.some(f => f.check?.mismatched || f.check?.result === 'failed')) return null;
+    const size = p.finds.length === 1 && /\((\d+) entr(?:y|ies)\)/.exec(p.finds[0].action)?.[1];
+    if (size) { sizes.push(+size); continue; }
+    const own = new Set(p.finds.map(f => /returns (.+)\/[^/]*$/.exec(f.action)?.[1]));
+    const [answer] = own;
+    if (own.size !== 1 || !answer || answer.length > 40 || HAS_HASH.test(answer)) return null;
+    answers.push(answer);
+  }
+  if (sizes.length && answers.length) return null;
+  const words = a.title.replace(/^(choose|select|decide|pick)_(?=\w)/, '').replace(/[_.-]+/g, ' ').trim(), name = words.charAt(0).toUpperCase() + words.slice(1);
+  const v = words.replace(/ /g, '_'), test = HOW.CONDITIONAL_LLM_BYPASS[1];
+  if (sizes.length) {
+    const lo = Math.min(...sizes), hi = Math.max(...sizes);
+    return { title: `${name} follows from its input`, code: `${v} = lookup[input]`,
+             how: [`Build the table from your past calls: each input and the answer it always got (${lo === hi ? lo : `${lo} to ${hi}`} ${hi === 1 ? 'entry' : 'entries'}${a.parts.length > 1 ? ' in each workflow' : ''}).`, test] };
+  }
+  const how = ['Replace the model call with the rule above.', test];
+  if (new Set(answers).size === 1) return { title: `${name} is always “${answers[0]}”`, code: `${v} = ${JSON.stringify(answers[0])}`, how };
+  return { title: `${name} never changes within a workflow`, code: a.parts.map((p, i) => `${short(p.wf)}: ${JSON.stringify(answers[i])}`).join('\n'), how };
+}
+// the held-out check of a whole card: passed only when each finding behind it passed. '' when the report has no check
+function cardCheck(a) {
+  if (!a.checked) return '';
+  const all = a.parts.flatMap(p => p.finds.map(f => ({ ...f.check, result: checkState(f.check?.result) })));
+  if (all.length === 1) return checkBadge(all[0]);
+  const n = k => all.filter(e => e.result === k).length, sum = k => all.reduce((s, e) => s + (e[k] || 0), 0);
+  if (n('passed') === all.length)  // the findings of one workflow share its held-out runs
+    return checkBadge({ result: 'passed', matched: sum('matched'), mismatched: sum('mismatched'),
+      held_out_runs: a.parts.reduce((s, p) => s + Math.max(...p.finds.map(f => f.check.held_out_runs || 0)), 0) });
+  const result = ['failed', 'insufficient_evidence', 'not_checkable'].find(n), why = new Set(all.map(checkLine));
+  const line = result === 'failed' ? `${count(n('failed'))} of ${plural(all.length, 'finding')} failed`
+    : n('passed') ? `only ${count(n('passed'))} of ${plural(all.length, 'finding')} passed` : why.size === 1 ? [...why][0] : '';
+  return `<b class="ck" data-result="${result}">${esc(CHECK_HEAD[result])}</b>${line ? ` <span>${esc(line)}</span>` : ''}`;
+}
+const VERSION_WHY = 'The workflow version isn’t recorded, so check that this step hasn’t changed.';
 const andList = xs => xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`;
 const TOP_ACTIONS = 3, ORDER = ['Start here', 'Next', 'After that'];
 
 // The overview's figures from the result: totals and risk tiers from `overview`, actions from each workflow's
-// counted findings. One step's LLM calls, split by what came before them (llm_call ← X), are one action.
+// counted findings. One step's LLM calls, split by what came before them (llm_call ← X), are one action, and so is one
+// decision (the same step, kind of change and risk) made in several workflows: its `parts` are what each workflow adds.
 function savingsModel(data) {
   const o = data.overview || {}, t = o.totals || {}, rt = o.risk_totals;
   const runs = (o.workflows || []).reduce((n, r) => n + (r.runs || 0), 0);
   const groups = new Map(), waiting = new Map();
   for (const [wf, rep] of Object.entries(data.reports || {})) {
-    const fs = rep?.summary?.findings || [];
+    const fs = rep?.summary?.findings || [], checks = checkEntries(rep);
     const countedSteps = new Set(fs.filter(f => f.counted).flatMap(f => f.nodes || []));
-    for (const f of fs) {
+    for (const [row, f] of fs.entries()) {
       if (!f.saving) continue;
       // held out only until its step is declared read-only, on steps no counted finding touches: a counted rule
       // on the same step may already save these calls (covered_by misses one that saves less), so only there is
@@ -2453,10 +2518,16 @@ function savingsModel(data) {
       }
       if (!f.counted) continue;  // other findings already count its calls: each workflow's Costs and findings lists it
       const at = LLM_AT.exec(f.title || '');
-      const key = [wf, f.type, f.risk, at ? '@llm' : f.title].join('\u0000');
+      // every agent has an llm_call, so only a step with a name of its own is the same decision in another workflow
+      const key = at ? [wf, f.type, f.risk, '@llm'].join('\u0000') : ['', f.type, f.risk, f.title].join('\u0000');
       if (!groups.has(key)) groups.set(key, { wf, type: f.type, risk: f.risk, action: f.action, title: at ? null : f.title,
-                                              places: [], saving: 0, observations: 0, counts: [], reasons: [] });
+                                              places: [], saving: 0, observations: 0, counts: [], reasons: [], parts: [], checked: false });
       const g = groups.get(key);
+      if (g.parts[g.parts.length - 1]?.wf !== wf) g.parts.push({ wf, saving: 0, calls: stepCalls(rep, f), finds: [] });
+      const part = g.parts[g.parts.length - 1];
+      part.saving += f.saving;
+      part.finds.push({ action: f.action || '', calls: f.observations || 0, check: checks?.find(e => e.row === row) || null });
+      if (checks) g.checked = true;
       g.saving += f.saving;
       g.observations += f.observations || 0;
       g.counts.push(f.observations || 0);
@@ -2468,6 +2539,7 @@ function savingsModel(data) {
   const rank = r => ({ low: 0, medium: 1, high: 2 }[r] ?? 1);
   const actions = [...groups.values()].sort((a, b) => rank(a.risk) - rank(b.risk) || b.saving - a.saving || a.wf.localeCompare(b.wf));
   return { spend: t.spend || 0, saved: t.replaceable || 0, runs, workflows: (o.workflows || []).length,
+           short: shortNames(Object.keys(data.reports || {})),
            savingRuns: (o.workflows || []).filter(w => w.replaceable > 0).reduce((n, w) => n + (w.runs || 0), 0), actions,
            waiting: [...waiting.values()].sort((a, b) => b.saving - a.saving),
            checked: Object.values(data.reports || {}).some(r => checkEntries(r)),
@@ -2541,15 +2613,22 @@ function renderActions(q, m, n) {
   q('svActions').innerHTML = top.map((a, i) => {
     const [cls, word] = TIER[a.risk] || TIER.medium;
     const places = a.places.map(x => x === 'user_prompt' ? 'the prompt' : `<code>${stepName(x)}</code>`);
+    const many = a.parts.length > 1, rule = ruleOf(a, m.short), check = cardCheck(a);
     const where = places.length ? `the LLM call after ${andList(places)}${places.length > 1 ? ` (${places.length} places)` : ''}`
-      : `step <code>${stepName(a.title)}</code>`;
+      : `step <code>${stepName(a.title)}</code>${many ? ` in ${andList(a.parts.map(p => stepName(m.short(p.wf))))}` : ''}`;
     // tells apart two actions of the same kind without listing every step
     const at = places.length > 1 ? `${places.length} places` : places.length ? `after ${places[0]}` : a.title.includes('→') ? '' : stepName(a.title);
-    return `<li class="sv-act"><p class="k">${ORDER[i]}</p><h4>${esc(TITLE[a.type] || plainName(a.action || ''))}</h4>
+    const line = many ? [at, plural(a.parts.length, 'workflow'), plural(a.observations, UNIT[a.type] || 'call')] : [m.workflows > 1 && stepName(a.wf), at];
+    const by = many ? `<table class="sv-by"><tbody>${[...a.parts].sort((x, y) => y.saving - x.saving).map(p =>
+      `<tr><th scope="row">${stepName(m.short(p.wf))}</th><td>${money(p.saving)}</td></tr>`).join('')}</tbody></table>` : '';
+    return `<li class="sv-act"><p class="k">${ORDER[i]}</p><h4>${esc(rule?.title || TITLE[a.type] || plainName(a.action || ''))}</h4>
       <p class="fig">Saves ${money(a.saving)}${monthly[i] != null ? ` <span>about ${p.usd(monthly[i])} a month</span>` : ''}</p>
-      <p class="where">${[m.workflows > 1 && stepName(a.wf), at].filter(Boolean).join(' · ')}</p>
-      <span class="pill ${cls}">${word}</span>
-      <details><summary>Show me how</summary><ol>${(HOW[a.type] || [a.action]).map(s => `<li>${esc(s)}</li>`).join('')}</ol>
+      <p class="where">${line.filter(Boolean).join(' · ')}</p>${rule ? `
+      <pre class="sv-rule">${esc(rule.code)}</pre>` : ''}
+      <span class="pill ${cls}">${word}</span>${check ? `
+      <p class="sv-check">${check}</p>` : ''}${a.risk === 'medium' && a.reasons.includes('workflow_version not recorded') ? `
+      <p class="sv-why">${VERSION_WHY}</p>` : ''}
+      <details><summary>Show me how</summary><ol>${(rule?.how || HOW[a.type] || [a.action]).map(s => `<li>${esc(s)}</li>`).join('')}</ol>${by}
         <p class="where">Where: ${where}.</p><p class="where">Why: ${esc(actionWhy(a))}.</p></details></li>`;
   }).join('');
   const sum = top.reduce((s, a) => s + a.saving, 0);
@@ -2622,6 +2701,67 @@ function renderSavings(q, data) {
 // the workflows in the order the dataset lists them (most spend a rule could replace first), each with a report
 const workflowNames = data => (data.overview?.workflows || []).map(r => r.name).filter(n => data.reports?.[n]);
 
+// The heat map: what each agent spends in each workflow, darker for more, outlined where some of it can be saved. ''
+// unless several workflows have agents and a cost to compare; one alone is what Agent flow shows
+const HEAT_STEPS = 3;
+function heatHtml(data) {
+  const names = workflowNames(data);
+  const flows = names.filter(wf => data.reports[wf].graph?.agent_graph?.layout).map(wf => [wf, flowModel(data.reports[wf])]).sort((a, b) => b[1].total - a[1].total);
+  const agents = new Map(), steps = [];
+  for (const [wf, m] of flows) for (const a of m.agents.values()) {
+    if (!agents.has(a.id)) agents.set(a.id, { id: a.id, cost: 0, save: 0, by: new Map() });
+    const g = agents.get(a.id);
+    g.cost += a.cost || 0; g.save += a.save; g.by.set(wf, a);
+  }
+  const rows = [...agents.values()].sort((a, b) => b.cost - a.cost), total = rows.reduce((n, a) => n + a.cost, 0);
+  if (flows.length < 2 || rows.length < 2 || !total) return '';
+  const byStep = new Map();
+  for (const [wf] of flows) for (const [agent, a] of Object.entries(data.reports[wf].mine?.by_agent || {})) for (const x of a.actions || []) {
+    if (!(x.total_cost > 0)) continue;
+    const key = `${agent}\u0000${x.node}`;
+    if (!byStep.has(key)) { byStep.set(key, { agent, step: x.node, cost: 0 }); steps.push(byStep.get(key)); }
+    byStep.get(key).cost += x.total_cost;
+  }
+  const reports = flows.map(([wf]) => data.reports[wf]), uncosted = uncostedCalls(reports), loose = flows.reduce((n, [, m]) => n + m.unattributed, 0);
+  const max = Math.max(...rows.flatMap(a => [...a.by.values()].map(x => x.cost || 0))), short = shortNames(names);
+  const usd = v => total < 100 ? money(v) : v > 0 && v < 1 ? '<$1' : `$${Math.round(v).toLocaleString('en-US')}`;
+  const saves = v => v > 1e-9;
+  // a pseudonym keeps its own short form here: "Agent 3" is a name one workflow's report gives
+  const display = DISPLAY;
+  DISPLAY = new Map();
+  const cell = (a, wf) => {
+    const x = a.by.get(wf);
+    if (!x) return '<td class="hm-no">not used</td>';
+    if (x.cost == null) return '<td class="hm-no">no cost</td>';
+    const tip = `${plainName(a.id)} in ${plainName(wf)}: ${money(x.cost)}, ${share(x.cost, total) || '0%'} of all spend. ${saves(x.save) ? `Could save ${money(x.save)}` : 'No saving found'}`;
+    return `<td><button type="button" data-heat="${esc(wf)}" class="hm-c${saves(x.save) ? ' has' : ''}" style="--m:${(4 + 50 * x.cost / max).toFixed(1)}%" title="${esc(tip)}" aria-label="${esc(tip)}">` +
+      `<b>${esc(usd(x.cost))}</b>${saves(x.save) ? `<span>save ${esc(usd(x.save))}</span>` : ''}</button></td>`;
+  };
+  // the line above the map: the agent that costs most, and the one with the largest part to save (of those that hold a
+  // real part of the savings). Said only when every call has a cost and every saving an agent
+  const top = rows[0], saved = rows.reduce((n, a) => n + a.save, 0), sure = !uncosted && !saves(loose);
+  const best = rows.filter(a => a.save > saved / 10).sort((a, b) => b.save / b.cost - a.save / a.cost)[0];
+  const name = a => `<b>${stepName(a.id)}</b>`, part = a => a.save / a.cost > 0.95 ? 'nearly all of it' : `${share(a.save, a.cost)} of it`;
+  const apart = sure && best && !saves(top.save);
+  const lead = !sure ? '' : `${name(top)} is ${share(top.cost, total)} of the spend${saves(top.save) ? `, and ${part(top)} can be saved` : saves(saved) ? ', and the report found nothing to save in it' : ''}.` +
+    (best && best !== top ? ` ${name(best)} is ${share(best.cost, total)}, and ${part(best)} can be saved.` : '');
+  const left = names.length - flows.length, spent = spendKind(reports);
+  const notes = [uncosted && uncostedText(uncosted), spent === 'estimated' && 'The spend is estimated from tokens at your prices.',
+    saves(loose) && `${money(loose)} more could be saved in steps that several agents share, so it isn’t on the map.`,
+    left && `${plural(left, 'workflow')} ${left === 1 ? 'isn’t' : 'aren’t'} on the map: the report has no agents for ${left === 1 ? 'it' : 'them'}.`].filter(Boolean);
+  const html = `<h3>${apart ? 'The most expensive agent isn’t where the savings are' : 'Where the money goes, by agent and workflow'}</h3>
+    ${lead ? `<p class="hm-lead">${lead}</p>` : ''}
+    <div class="hm-box"><table class="hm"><thead><tr><th scope="col"><span class="sr">Agent</span></th>${flows.map(([wf]) => `<th scope="col">${stepName(short(wf))}</th>`).join('')}<th scope="col">All</th></tr></thead>
+      <tbody>${rows.map(a => `<tr><th scope="row">${stepName(a.id)}</th>${flows.map(([wf]) => cell(a, wf)).join('')}<td class="hm-all"><b>${esc(usd(a.cost))}</b><span>${share(a.cost, total)}</span></td></tr>`).join('')}</tbody></table></div>
+    <p class="hm-key"><span>Low spend <i class="hm-ramp"></i> High</span><span><i class="hm-out"></i> Has savings</span><span class="hm-hint">Pick a cell to see that workflow’s costs and findings.</span></p>
+    ${notes.map(n => `<p class="why">${esc(n)}</p>`).join('')}
+    ${steps.length ? `<h3 class="hm-h">Most expensive steps</h3>
+    <ol class="hm-steps">${steps.sort((a, b) => b.cost - a.cost).slice(0, HEAT_STEPS).map(s => `<li><span class="hm-step"><code>${stepName(s.step)}</code><span>${stepName(s.agent)}</span></span>` +
+      `<span class="hm-bar"><i style="width:${(100 * s.cost / total).toFixed(1)}%"></i></span><b>${esc(usd(s.cost))}</b><span class="hm-of">${share(s.cost, total)} of spend</span></li>`).join('')}</ol>` : ''}`;
+  DISPLAY = display;
+  return html;
+}
+
 // run `before` and `after` around a print of the page, until `root` is drawn again: a host draws one report after
 // another into the same element, and an earlier report must not print into a later one
 const PRINTS = new WeakMap();
@@ -2636,11 +2776,11 @@ function onPrint(root, before, after) {
 }
 
 function renderOverview(root, data, { name = '', meta = [], showEvent = null, declareReadOnly = null, workflow = null, restored = false, brand = false, onNav = null } = {}) {
-  const o = data.overview, names = workflowNames(data);
+  const o = data.overview, names = workflowNames(data), heat = heatHtml(data);
   let q = null, tab = null, current = null;
   // the open view, the open part of the workflow's report and what opens another; told to a host with its own menu
   let view = 'savings', part = null, nest = null;
-  const partsOf = wf => WF_TABS.filter(([id]) => id !== 'capacity' || data.reports[wf]?.profile?.x);
+  const partsOf = wf => WF_TABS.filter(([id]) => id === 'heat' ? heat : id !== 'capacity' || data.reports[wf]?.profile?.x);
   const tellNav = () => {
     if (!onNav) return;
     q('viewTitle').hidden = false;
@@ -2661,8 +2801,9 @@ function renderOverview(root, data, { name = '', meta = [], showEvent = null, de
     current = wf;
     q('wfPick').value = wf;
     q('wfNote').textContent = note(wf);
-    nest = renderReport(q('wfReport'), data.reports[wf], { name: wf, meta: metaOf(), showEvent, declareReadOnly, restored, tabbed: 'wf',
-      onPart: id => { part = id; tellNav(); } });
+    nest = renderReport(q('wfReport'), data.reports[wf], { name: wf, meta: metaOf(), showEvent, declareReadOnly, restored, tabbed: 'wf', heat,
+      // the heat map is about every workflow, so the picker steps aside while it is open
+      onPart: id => { part = id; q('wfPickRow').hidden = id === 'heat'; tellNav(); } });
   };
   // on paper there is no picker and no tab to open: every workflow prints, each under its name, in the picker's order.
   // The picked one prints as it is on screen (the first, when none was opened); the others are drawn around it for
@@ -2676,13 +2817,14 @@ function renderOverview(root, data, { name = '', meta = [], showEvent = null, de
     return html;
   };
   let folds = [];
-  const clearPaper = () => { folds.forEach(d => { d.open = false; }); folds = []; q('wfBefore').innerHTML = q('wfAfter').innerHTML = ''; };
+  const clearPaper = () => { folds.forEach(d => { d.open = false; }); folds = []; q('wfHeat').innerHTML = q('wfBefore').innerHTML = q('wfAfter').innerHTML = ''; };
   const drawPaper = () => {
     if (!names.length) return;
     if (current == null) drawWorkflow(names[0]);
     const display = DISPLAY, at = names.indexOf(current);  // each report drawn sets DISPLAY: put the open one's back
     q('wfName').innerHTML = paperName(current);
     clearPaper();
+    q('wfHeat').innerHTML = heat;  // once, before the workflows
     folds = [...q('viewSavings').querySelectorAll('details:not([open])')];  // on paper nothing can be opened: print the folded notes open, and fold them again after
     folds.forEach(d => { d.open = true; });
     for (const [slot, list] of [['wfBefore', names.slice(0, at)], ['wfAfter', names.slice(at + 1)]]) {
@@ -2737,9 +2879,18 @@ function renderOverview(root, data, { name = '', meta = [], showEvent = null, de
       tellNav();
     });
     q('svAll').hidden = !names.length;
+    q('svHeat').hidden = !heat;
+    q('viewWorkflows').addEventListener('click', e => {
+      const wf = e.target.closest('[data-heat]')?.dataset.heat;
+      if (wf == null) return;
+      drawWorkflow(wf);
+      go('workflows', 'money');
+      q('wfPick').focus();  // the cell is gone: go on from the workflow it opened
+    });
     q('viewSavings').addEventListener('click', e => {
       const to = e.target.closest('[data-go]')?.dataset.go;
       if (!to) return;
+      if (to === 'heat') return go('workflows', 'heat');
       go(to, 'money');
       if (to === 'workflows') renderSteps(q, data.reports[current], { saves: true });  // "See all findings"
     });
