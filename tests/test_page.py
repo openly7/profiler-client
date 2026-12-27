@@ -29,6 +29,7 @@ def test_the_menu_offers_only_what_its_page_can_do(pages):
     app, shown, saved = (_menu(pages[k]) for k in ("app", "in the app", "saved"))
     assert 'id="newReport"' in app and 'id="lastReport"' in app and "Print" not in app
     assert 'href="/"' in shown and 'href="/report.json"' in shown and 'id="parts"' in shown and 'id="print"' in shown
+    assert 'href="/#agent">' in shown and 'id="agent"' in pages["app"]  # connecting is on the app's first page
     # a saved copy has no app behind it to make a report or send its JSON
     assert 'id="parts"' in saved and 'id="print"' in saved and 'href="/' not in saved
 

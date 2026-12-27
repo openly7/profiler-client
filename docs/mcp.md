@@ -21,7 +21,7 @@ In Command Prompt on Windows, use double quotes instead of single ones.
 ## Connect it
 
 1. Run `profiler-client app`. A page opens in your browser.
-2. Choose **Connect your coding agent** in the menu.
+2. Choose **Connect your coding agent** in the menu, on this page or on a report.
 3. Leave **Show the agent your real names** off, or turn it on: see
    [what the agent sees](#what-the-agent-sees).
 4. Press **Connect Claude Code** or **Connect Codex**. The page shows a button
