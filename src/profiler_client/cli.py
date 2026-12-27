@@ -7,6 +7,7 @@ sent anywhere.
     profiler-client inspect analysis-ready
     profiler-client validate analysis-ready
     profiler-client show-event report.json h:<event id>
+    profiler-client mcp --allow ~/reports   # started by a coding agent, not by hand
     profiler-client app   # a page on 127.0.0.1: choose files, prepare, send, see the report
 """
 from __future__ import annotations
@@ -176,22 +177,40 @@ def _unpriced_models(events: list, prices: token_prices.Prices, names: Names) ->
                   if token_prices.price_for(keyed, m) is None)
 
 
-def _check(args: argparse.Namespace) -> int:
-    """Convert in memory and say what the analysis can find. Writes nothing,
-    keeps no key or name list, opens no connection."""
-    prices = token_prices.parse(args.prices, args.prices_file)
-    names = Names(Pseudonymizer(new_key()))
+def _read_traces(paths: list[Path], names: Names) -> tuple[list[TraceEvent], dict]:
+    """The events of raw trace files, converted in memory, and what could be
+    read: ``skipped`` holds each file left out with why, ``(path, code)``."""
     events, formats, intake = [], Counter(), Intake()
     try:
-        parts = convert_files([Path(p) for p in args.files], names, ANY_PROBLEM, intake)
+        parts = convert_files(paths, names, ANY_PROBLEM, intake)
     except PrepareError:  # every file was left out
         parts = []
     for part in parts:
         formats[part.source] += len(set(part.files))
         events.extend(TraceEvent.model_validate(e) for e in part.conversion.events)
-    skipped = [{"file": path.name if args.names else None, "code": code} for path, code, _ in intake.left_out]
-    readable = {"files": len(args.files), "read": sum(formats.values()), "formats": dict(formats),
-                "skipped": skipped}
+    return events, {"files": len(paths), "read": sum(formats.values()), "formats": dict(formats),
+                    "skipped": [(path, code) for path, code, _ in intake.left_out]}
+
+
+def check_files(paths: list[Path]) -> tuple[dict | None, dict]:
+    """``check`` for the MCP server: the readiness report with its remediation
+    (None when no file could be read) and what could be read. Nothing is
+    named or written."""
+    events, readable = _read_traces(paths, Names(Pseudonymizer(new_key())))
+    if not events:
+        return None, readable
+    report = readiness(events)
+    return {**report, "remediation": remediation(report, prices=False)}, readable
+
+
+def _check(args: argparse.Namespace) -> int:
+    """Convert in memory and say what the analysis can find. Writes nothing,
+    keeps no key or name list, opens no connection."""
+    prices = token_prices.parse(args.prices, args.prices_file)
+    names = Names(Pseudonymizer(new_key()))
+    events, readable = _read_traces([Path(p) for p in args.files], names)
+    skipped = [{"file": path.name if args.names else None, "code": code} for path, code in readable["skipped"]]
+    readable["skipped"] = skipped
     if not events:
         out = {"readable": readable}
         print(json.dumps(out, indent=2) if args.json else
@@ -413,6 +432,15 @@ def _app(args: argparse.Namespace) -> int:
     return 0
 
 
+def _mcp(args: argparse.Namespace) -> int:
+    from .mcp_server import serve  # the mcp package is an optional extra: only this command needs it
+    try:
+        serve([Path(folder).expanduser() for folder in args.allow], args.names)
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
 def _version(_: argparse.Namespace) -> int:
     print(f"profiler-client {__version__}")
     print(f"contract v{CONTRACT_VERSION}, policy v{policy.POLICY_VERSION}")
@@ -530,6 +558,16 @@ def main(argv: list[str] | None = None) -> int:
                     help='JSON prices per model to cost calls whose traces have no cost, e.g. '
                          '{"gpt-5": [1.25, 10], "*": [3, 15]}; "*" is every other model. The page then asks for none')
     ap.set_defaults(run=_app)
+
+    mc = sub.add_parser("mcp", help="answer a coding agent (such as Claude Code) about your traces and downloaded "
+                                    "reports, over MCP on stdin and stdout; needs the mcp extra, opens no connection")
+    mc.add_argument("--allow", action="append", required=True, metavar="DIR",
+                    help="a folder whose files the agent may ask about (repeat it for each); nothing else is read, "
+                         "and symlinks are refused")
+    mc.add_argument("--names", choices=("pseudonyms", "real"), default="pseudonyms",
+                    help="real: put your own names back in the answers, from the name list on this machine. The coding "
+                         "agent, and the model behind it, then see them (default: pseudonyms)")
+    mc.set_defaults(run=_mcp)
     sub.add_parser("version", help="print client, contract and policy versions").set_defaults(run=_version)
 
     args = parser.parse_args(argv)
