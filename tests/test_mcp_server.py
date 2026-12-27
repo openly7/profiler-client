@@ -736,6 +736,20 @@ def test_check_traces_gives_a_grade_and_counts_only(tmp_path, transcript_file, c
     assert Tools([tmp_path]).check_traces([str(bad)])["grade"] is None
 
 
+def test_check_traces_counts_the_runs_of_every_workflow(tmp_path):
+    """Codex read the grade's own count, one workflow's, as the whole folder's."""
+    log = tmp_path / "events.jsonl"
+    log.write_text("".join(json.dumps({
+        "trace_id": f"{flow}-{run}", "run_id": f"{flow}-{run}", "workflow": flow, "agent": "a", "event_type": "tool_call", "node": f"step{step}",
+        "timestamp": f"2026-10-01T07:{run:02}:0{step}+00:00", "result": "ok"}) + "\n"
+        for flow, runs in (("big", 7), ("small", 4)) for run in range(runs) for step in range(2)), encoding="utf-8")
+    out = Tools([tmp_path]).check_traces([str(log)])
+    assert out["readable"]["read"] == 1, out
+    assert out["runs"] == 11 and [w["runs"] for w in out["workflows"]] == [7, 4]
+    [detail] = [c["detail"] for c in out["grade"]["checks"] if c["key"] == "runs"]
+    assert detail.startswith("11 runs in 2 workflows. The grade goes by workflow 1, which has the most events: 7 runs.")
+
+
 def test_forget_deletes_one_reports_name_list_and_references(tmp_path):
     path, report = _report(tmp_path, "savings")
     kept = write_name_list("b" * 64, {"h:" + "1" * 64: "other"})

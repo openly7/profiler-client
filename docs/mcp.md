@@ -100,6 +100,10 @@ My traces: ~/traces
    profiler-client can be an older copy. Run it in the background and leave it
    running, with my path in quotes:
    <that program> app "<my traces>"
+   It opens a page on this computer, which your sandbox may block. If you have a
+   sandbox, ask me to approve running this one command outside it. If you can't,
+   give me the full command to run in my own terminal, and go on when I say that
+   the report is open.
    It opens a page in my browser with the files prepared. Tell me to read what
    will be sent, give the token prices if the page asks for them, paste my client
    token on that page and press Send. Never ask me for the token, and don't send
@@ -166,5 +170,6 @@ lists it in full.
 | The agent doesn't have the tools | Start it again. Then `/mcp` in the agent, or `claude mcp list` or `codex mcp list` in a terminal, shows the servers |
 | "This file is outside the folders this server may read" | The file is not in your home folder. Move it there, or add its folder with **Set up by hand** |
 | "No report was opened on this computer yet" | Open one in `profiler-client app` or with `profiler-client open`, or name the file |
+| "Operation not permitted" or "was not allowed to start its page" | The agent's sandbox blocks it, as Codex's does by default. Approve running the command outside the sandbox, or run it yourself in a terminal and tell the agent when the report is open |
 | The agent stops the command, or waits for it to end | Ask it to run the command in the background, or run it yourself in a terminal |
 | Names look like `h:1a2b3c4d5e6f` or `name:fc05c42a5bd6` | Real names are off. Connect again with them on |
