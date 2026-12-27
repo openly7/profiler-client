@@ -2,6 +2,7 @@
 
 The reports are the real overview results the other tests draw (names are pseudonyms in ``holdout-check`` and
 ``savings-overview``, and kept as they are in ``agent-flow``)."""
+import ast
 import asyncio
 import gzip
 import json
@@ -15,7 +16,7 @@ from pathlib import Path
 import pytest
 from conftest import CANARIES, SYMLINKS
 
-from profiler_client import cli, mcp_server
+from profiler_client import cli, mcp_server, readiness
 from profiler_client.dataset import EVENTS, read_sealed
 from profiler_client.mcp_server import MAX_NAME, NAMES_NOTE, Shown, ToolProblem, Tools
 from profiler_client.pseudonym import TOKEN
@@ -50,7 +51,23 @@ def _every_answer(tools: Tools, path: str) -> list[dict]:
     listed = tools.list_findings(path, limit=100)
     ids = [f"{w['workflow']}-{i}" for w in listed["workflows"] for i in range(1, w["findings"] + 1)]
     assert ids
-    return [listed, *(tools.get_finding(path, i) for i in ids)]
+    return [listed, *(tools.get_finding(path, i) for i in ids), *_analysis(tools, path, listed)]
+
+
+def _analysis(tools: Tools, path: str, listed: dict) -> list[dict]:
+    """The answers about the whole report: costs and flow of every workflow, the plans, and the quality."""
+    plans = [tools.plan_fixes(path, [f"{w['workflow']}-{i}" for i in range(first, min(first + 20, w["findings"] + 1))])
+             for w in listed["workflows"] for first in range(1, w["findings"] + 1, 20)]
+    numbers = [w["workflow"] for w in listed["workflows"]]
+    return [*plans, *(tools.explain_costs(path, n, limit=100) for n in numbers),
+            *(tools.show_flow(path, n) for n in numbers), tools.report_quality(path)]
+
+
+def _texts(value) -> list[str]:
+    """Every text in an answer. Its keys are the client's own, never a report's."""
+    if isinstance(value, (dict, list)):
+        return [t for v in (value.values() if isinstance(value, dict) else value) for t in _texts(v)]
+    return [value] if isinstance(value, str) else []
 
 
 def _names_in(report: dict) -> set[str]:
@@ -173,6 +190,204 @@ def test_every_slice_in_a_downloaded_report_has_its_rule(tmp_path):
         assert bool(out["rule"]) is rule and (mcp_server.NO_RULE in out["notes"]) is not rule
 
 
+# --- questions about the whole report: costs, flow, several fixes together, quality ---
+
+@pytest.mark.parametrize("which", REPORTS)
+def test_costs_add_up_to_the_reports_own_totals(tmp_path, which):
+    path, report = _report(tmp_path, which)
+    tools, with_steps = Tools([tmp_path]), 0
+    for n, r in enumerate(report["reports"].values(), start=1):
+        out, summary = tools.explain_costs(path, n, limit=3), r["summary"]
+        assert out["spend_usd"] == pytest.approx(summary["totals"]["cost"], abs=1e-4)
+        saved = sum(a["replaceable_usd"] for a in out["agents"]) + out["replaceable_shared_usd"]
+        assert saved == pytest.approx(summary["replaceable"]["cost"], abs=1e-3)  # each counted finding once
+        if not out["steps_total"]:
+            assert mcp_server.NO_STEP_COSTS in out["notes"] and out["agents"] == []
+            continue
+        with_steps += 1
+        shown = [s["spend_usd"] for s in out["steps"]]
+        assert shown == sorted(shown, reverse=True) and len(shown) == 3
+        for total in (sum(shown) + out["other_steps_spend_usd"], sum(a["spend_usd"] for a in out["agents"])):
+            assert total == pytest.approx(summary["totals"]["cost"], rel=1e-3)
+    assert with_steps
+    spends = [r["summary"]["totals"]["cost"] for r in report["reports"].values()]
+    assert tools.explain_costs(path)["workflow"] == tools.show_flow(path)["workflow"] == spends.index(max(spends)) + 1
+
+
+def test_a_step_without_a_cost_of_its_own_is_said_not_guessed(tmp_path):
+    path, report = _report(tmp_path, "savings")  # no graph: its second workflow counts model calls on two steps
+    actions = [a for g in list(report["reports"].values())[1]["mine"]["by_agent"].values() for a in g["actions"]]
+    assert sum(a["total_cost"] for a in actions) > 1.1 * list(report["reports"].values())[1]["summary"]["totals"]["cost"]
+    out = Tools([tmp_path]).explain_costs(path, 2)
+    assert out["steps"] == out["agents"] == [] and mcp_server.NO_STEP_COSTS in out["notes"]
+
+
+def test_the_flow_shows_who_hands_over_and_the_loops(tmp_path):
+    path, report = _report(tmp_path, "kept")
+    [r] = report["reports"].values()
+    graph = r["graph"]["agent_graph"]
+    out = Tools([tmp_path], "real").show_flow(path)
+    assert [a["agent"] for a in out["agents"]] == [a["id"] for a in graph["agents"]]
+    assert out["links_total"] == len(out["links"]) == len(graph["links"]) and out["loops"] == 1
+    loop = out["links"][0]  # loops first
+    assert (loop["from_agent"], loop["to_agent"], loop["mode"]) == ("document-collection", "kyc-verification", "return")
+    assert loop["loop"] == {"runs": 1, "share_of_runs": 0.062, "passes_per_run": 1.0}
+    assert mcp_server.LOOP_COST_OLD in out["notes"]  # this report is from before loop costs
+    assert all(("from_decision" in x) == (x["kind"] == "handoff") for x in out["links"])
+
+    real = next(x for x in graph["links"] if x.get("loop"))["loop"]
+    real.update(cost=0.0312, cost_per_run=0.0312, share_of_cost=0.057)
+    out = Tools([tmp_path]).show_flow(_write(tmp_path, report))
+    assert out["links"][0]["loop"]["repeats_cost_usd"] == 0.0312 and mcp_server.LOOP_NOTE in out["notes"]
+    assert not {mcp_server.LOOP_COST_OLD, mcp_server.LOOP_COST_UNKNOWN} & set(out["notes"])
+    # some calls have no cost: the loop's figure would be too low
+    r["data_quality"]["gaps"].append({"key": "cost", "status": "partial", "coverage": 0.5})
+    out = Tools([tmp_path]).show_flow(_write(tmp_path, report))
+    assert "repeats_cost_usd" not in out["links"][0]["loop"]
+    assert {mcp_server.LOOP_COST_UNKNOWN, mcp_server.COSTS_PARTIAL} <= set(out["notes"])
+
+    graph["links"] = []
+    out = Tools([tmp_path]).show_flow(_write(tmp_path, report))
+    assert mcp_server.NO_HANDOFFS in out["notes"] and not any("place" in a for a in out["agents"])
+    path, _ = _report(tmp_path, "savings")
+    out = Tools([tmp_path]).show_flow(path)
+    assert out["flow_known"] is False and mcp_server.NO_FLOW["NO_PARENT_LINKS"] in out["notes"]
+
+
+def _between(out: dict) -> tuple[float, float]:
+    saving = out["saving_together_usd"]
+    return (saving["exactly"],) * 2 if "exactly" in saving else (saving["at_least"], saving["at_most"])
+
+
+@pytest.mark.parametrize("which", REPORTS)
+def test_fixes_together_never_count_a_call_twice(tmp_path, which):
+    path, report = _report(tmp_path, which)
+    tools = Tools([tmp_path])
+    for n, r in enumerate(report["reports"].values(), start=1):
+        findings, headline = r["summary"]["findings"], r["summary"]["replaceable"]["cost"]
+        counted = [f"{n}-{i}" for i, f in enumerate(findings, 1) if f["counted"]]
+        either = [f"{n}-{i}" for i, f in enumerate(findings, 1) if f["counted"] or f["held_out"] == "overlap"]
+        if counted and len(counted) <= 20:  # the headline's own findings: exactly the headline
+            assert tools.plan_fixes(path, counted)["saving_together_usd"] == {"exactly": pytest.approx(headline, abs=1e-3)}
+        for ids in (either[:20], either[-20:], [f"{n}-{i}" for i in range(1, min(20, len(findings)) + 1)]):
+            if not ids:
+                continue
+            out = tools.plan_fixes(path, ids)
+            low, high = _between(out)
+            savings = [findings[int(i.split("-")[1]) - 1]["saving"] or 0 for i in ids]
+            assert max(savings) - 1e-3 <= low <= high <= sum(savings) + 1e-3
+            assert high <= r["summary"]["totals"]["cost"] + 1e-3
+            if set(ids) <= set(either):
+                assert high <= headline + 1e-3
+            assert {s["id"] for s in out["plan"]} == set(ids)
+            assert (mcp_server.PLAN_RANGE in out["notes"]) is ("exactly" not in out["saving_together_usd"])
+
+
+def test_a_plan_says_what_is_covered_what_may_overlap_and_what_to_check(tmp_path):
+    _, report = _report(tmp_path, "kept")
+    [r] = report["reports"].values()
+    base = {"observations": 40, "risk": "medium", "risk_reasons": ["side effects not declared"], "covered_by": None,
+            "held_out": None, "counted": True, "evidence": "e"}
+    rule = {**base, "type": "CONDITIONAL_LLM_BYPASS", "risk_reasons": ["workflow_version not recorded", "planted"]}
+    r["summary"]["findings"] = [
+        {**base, "type": "EXTRACT_DETERMINISTIC_SUBSTEP", "nodes": ["a", "b"], "saving": 10.0},
+        {**rule, "nodes": ["llm_call ← a"], "saving": 9.0, "counted": False, "held_out": "overlap", "covered_by": 0},
+        {**rule, "nodes": ["choose"], "saving": 5.0, "risk": "low"},
+        {**base, "type": "CACHE_RESULT", "nodes": ["c"], "saving": 2.0, "counted": False, "held_out": "declaration"},
+        {**base, "type": "REVIEW_HIDDEN_STATE", "nodes": ["d"], "saving": None, "counted": False, "held_out": "no_saving"},
+        {**rule, "nodes": ["choose2"], "saving": 3.0, "counted": False, "held_out": "low_evidence"},
+    ]
+    r["summary"]["replaceable"]["cost"], r["summary"]["totals"]["cost"] = 15.0, 100.0
+    path = _write(tmp_path, report)
+    out = Tools([tmp_path]).plan_fixes(path, ["1-2", "1-1", "1-3", "1-1"])
+    assert [s["id"] for s in out["plan"]] == ["1-3", "1-1", "1-2"]  # low risk, then larger; the covered one last
+    assert out["saving_together_usd"] == {"exactly": 15.0}
+    assert out["plan"][2]["covered_by"] == "1-1" and out["plan"][2]["check_first"] == [mcp_server.COVERED]
+    assert not any("may_share_calls_with" in s for s in out["plan"])
+    checks = mcp_server.CHECK_FIRST
+    assert out["plan"][0]["check_first"] == [checks["workflow_version not recorded"], checks["not replayed"]]
+    assert out["plan"][1]["check_first"] == [checks["side effects not declared"], checks["not replayed"]]
+    # a script and a cache each save model calls that chose steps: the report doesn't say whether the same ones
+    out = Tools([tmp_path]).plan_fixes(path, ["1-1", "1-4"])
+    assert out["saving_together_usd"] == {"at_least": 10.0, "at_most": 12.0}
+    assert [s["may_share_calls_with"] for s in out["plan"]] == [["1-4"], ["1-1"]]
+    assert checks["declaration"] in out["plan"][1]["check_first"]
+    # two rules on different steps never share a call
+    assert Tools([tmp_path]).plan_fixes(path, ["1-3", "1-6"])["saving_together_usd"] == {"exactly": 8.0}
+    out = Tools([tmp_path]).plan_fixes(path, ["1-5"])
+    assert out["saving_together_usd"] == {"exactly": 0}
+    assert out["plan"][0]["check_first"] == [checks["REVIEW_HIDDEN_STATE"], checks["side effects not declared"]]
+
+
+def test_a_plan_uses_the_replay_result(tmp_path):
+    seen = set()
+    for which in ("passed", "failed"):
+        path, report = _report(tmp_path, which)
+        for n, r in enumerate(report["reports"].values(), start=1):
+            for e in r["holdout_replay"]["entries"].values():
+                finding = r["summary"]["findings"][e["row"]]
+                [step] = Tools([tmp_path]).plan_fixes(path, [f"{n}-{e['row'] + 1}"])["plan"]
+                assert step["replay"] == e["result"]
+                if e["result"] in ("passed", "failed") and finding["type"] != "REVIEW_HIDDEN_STATE":
+                    assert mcp_server.CHECK_FIRST[e["result"]] in step["check_first"]
+                    seen.add(e["result"])
+    assert seen == {"passed", "failed"}
+
+
+@pytest.mark.parametrize("which", REPORTS)
+def test_a_next_step_of_several_turns_leads_to_all_their_findings(tmp_path, which):
+    path, _ = _report(tmp_path, which)
+    tools = Tools([tmp_path])
+    several = [s for s in tools.list_findings(path)["fix_first"] if "all_its_findings" in s]
+    for step in several:
+        together = [tools.get_finding(path, i)["saving_usd"] for i in step["all_its_findings"]]
+        assert sum(together) == pytest.approx(step["saving_usd"], abs=1e-3)
+        assert len(together) == step["saving_covers_llm_turns"] and step["finding"] in step["all_its_findings"]
+    assert several or which not in ("savings", "kept")
+
+
+def test_the_quality_says_what_is_missing_and_what_to_record(tmp_path):
+    path, report = _report(tmp_path, "unrecorded")
+    out = Tools([tmp_path]).report_quality(path)
+    [w] = out["workflows"]
+    [r] = report["reports"].values()
+    assert (out["grade"], w["grade"], w["score"]) == (report["grade"]["grade"], r["grade"]["grade"], r["grade"]["score"])
+    assert [g["what"] for g in w["missing"]] == ["real tool inputs", "tool outputs"]  # not the user's request
+    assert all(g["hides"] and g["to_get_more"] and g["recorded_share"] == 0 for g in w["missing"])
+    assert [p["what"] for p in w["weak_points"]] == ["tool inputs", "tool outputs"]
+    held = [f["held_out"] for f in r["summary"]["findings"]]
+    assert w["left_out_of_the_headline"][mcp_server.LEFT_OUT["unrecorded"]] == held.count("unrecorded") > 0
+    assert w["replay_check"] == "not in this report"
+    assert Tools([tmp_path]).report_quality(_report(tmp_path, "passed")[0])["workflows"][0]["replay_check"] == "in this report"
+
+    r["data_quality"]["gaps"] = [{"key": "cost", "status": "estimated", "coverage": 0.0, "effect": "planted"}]
+    path = _write(tmp_path, report)
+    [gap] = Tools([tmp_path]).report_quality(path)["workflows"][0]["missing"]
+    assert gap["status"] == "estimated" and gap["hides"] == mcp_server.COSTS_ESTIMATED
+    for out in (Tools([tmp_path]).explain_costs(path), Tools([tmp_path]).plan_fixes(path, ["1-1"])):
+        assert mcp_server.COSTS_ESTIMATED in out["notes"]
+
+
+def test_findings_can_be_filtered(tmp_path):
+    path, report = _report(tmp_path, "kept")
+    [r] = report["reports"].values()
+    findings, tools = r["summary"]["findings"], Tools([tmp_path])
+    findings[0]["risk"] = "high"
+    path = _write(tmp_path, report)
+    every = tools.list_findings(path, limit=100)
+    assert "fix_first" in every
+    for asked, wanted in (({"kind": "CACHE_RESULT"}, [f["type"] == "CACHE_RESULT" for f in findings]),
+                          ({"risk": "medium"}, [f["risk"] == "medium" for f in findings]),
+                          ({"min_saving_usd": 0.02}, [(f["saving"] or 0) >= 0.02 for f in findings])):
+        out = tools.list_findings(path, limit=100, **asked)
+        assert out["findings_total"] == len(out["findings"]) == sum(wanted) and 0 < sum(wanted) < len(findings)
+        assert "fix_first" not in out  # the report's own list isn't filtered
+    agent = next(f["agent"] for f in every["findings"] if "agent" in f)
+    mine = tools.list_findings(path, limit=100, agent=agent)["findings"]
+    assert mine == [f for f in every["findings"] if f.get("agent") == agent]
+    assert tools.list_findings(path, agent="nobody")["findings"] == []
+
+
 # --- names and text ---
 
 @pytest.mark.parametrize("which", REPORTS)
@@ -183,10 +398,14 @@ def test_pseudonyms_mode_shows_no_real_name(tmp_path, which):
     write_name_list(report["payload_sha256"], {t: f"realname{i}x" for i, t in enumerate(tokens)})
     names = _names_in(report)
     assert which not in ("kept", "unrecorded") or len(names) > 10  # reports made with the names kept
-    text = json.dumps(_every_answer(Tools([tmp_path]), path), ensure_ascii=False)
+    answers = _every_answer(Tools([tmp_path]), path)
+    text = json.dumps(answers, ensure_ascii=False)
     assert "realname" not in text
-    words = set(re.findall(r'[^\s"\\]+', text))
-    assert not names & words
+    # a field named like a word of ours ("from", "missing") is no leak in a sentence written in the client
+    ours = {c.value for m in (mcp_server, readiness) for c in ast.walk(ast.parse(Path(m.__file__).read_text("utf-8")))
+            if isinstance(c, ast.Constant)}
+    words = {w for value in _texts(answers) if value not in ours for w in re.findall(r"[^\s:+]+", value)}
+    assert len(words) > 10 and names & words == set()
     assert not TOKEN.search(text)  # pseudonyms are shortened
 
 
@@ -266,7 +485,8 @@ def test_reads_only_files_in_the_allowed_folders(tmp_path):
                "/etc/passwd", "\0", ""]
     problems = set()
     for path in refused:
-        for call in (tools.list_findings, tools.forget, lambda p: tools.get_finding(p, "1-1"),
+        for call in (tools.list_findings, tools.forget, lambda p: tools.get_finding(p, "1-1"), tools.explain_costs,
+                     tools.show_flow, lambda p: tools.plan_fixes(p, ["1-1"]), tools.report_quality,
                      lambda p: tools.check_traces([p])):
             with pytest.raises(ToolProblem) as error:
                 call(path)
@@ -308,8 +528,19 @@ def test_other_files_and_ids_are_refused_without_quoting_them(tmp_path):
     for finding in ("", "1", "0-1", "1-0", "1-9999", "9-1", "1-1; ls", "h:1"):
         with pytest.raises(ToolProblem, match="no such finding"):
             tools.get_finding(path, finding)
-    with pytest.raises(ToolProblem, match="workflows 1 to 1"):
-        tools.list_findings(path, workflow=2)
+        with pytest.raises(ToolProblem, match="no such finding"):
+            tools.plan_fixes(path, ["1-1", finding])
+    for call in (tools.list_findings, tools.explain_costs, tools.show_flow):
+        for number in (0, 2, -1):
+            with pytest.raises(ToolProblem, match="workflows 1 to 1"):
+                call(path, workflow=number)
+    for ids in ([], [f"1-{i}" for i in range(1, 22)]):
+        with pytest.raises(ToolProblem, match="1 to 20"):
+            tools.plan_fixes(path, ids)
+    for asked, why in (({"kind": "acme"}, "kind must be"), ({"risk": "acme"}, "risk must be")):
+        with pytest.raises(ToolProblem, match=why) as error:
+            tools.list_findings(path, **asked)
+        assert "acme" not in str(error.value)
 
 
 # --- raw traces, forget, no network ---
@@ -354,7 +585,8 @@ def test_every_tool_runs_with_the_network_disabled(tmp_path, transcript_file, mo
     _, report = _report(tmp_path, "savings")
     path = _write(tmp_path, {**report, "payload_sha256": seal["payload_sha256"]})
     calls = {"check_traces": [[str(transcript_file)]], "list_findings": [path], "get_finding": [path, "1-1"],
-             "forget": [path]}
+             "explain_costs": [path], "show_flow": [path], "plan_fixes": [path, ["1-1", "1-2"]],
+             "report_quality": [path], "forget": [path]}
     assert tuple(calls) == Tools.ORDER  # a new tool must be added here
     for names in mcp_server.NAME_MODES:
         tools = Tools([tmp_path], names)
@@ -381,7 +613,7 @@ def test_the_server_offers_the_tools_and_answers_over_stdio(tmp_path, transcript
             tools = (await client.list_tools()).tools
             again = (await client.list_tools()).tools
             assert [t.name for t in tools] == [t.name for t in again] == list(Tools.ORDER)
-            assert [t.annotations.read_only_hint for t in tools] == [True, True, True, False]
+            assert [t.annotations.read_only_hint for t in tools] == [True] * 7 + [False]
             assert all(t.annotations.open_world_hint is False for t in tools)
             assert all(t.description and "names" not in t.input_schema["properties"] for t in tools)
             listed = await client.call_tool("list_findings", {"report": path})
