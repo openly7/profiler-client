@@ -990,11 +990,11 @@ class Tools:
                     same = (n, f"turns of {r.agent(n, f)}") if unnamed else (None, steps)
                     fixes.setdefault((str(f.get("type")), str(f.get("risk")), *same), []).append((n, row, f))
         out = [self._fix(r, found) for found in fixes.values()]
-        out.sort(key=lambda s: (RISKS.index(s["risk"]) if "risk" in s else 1, -s["saving_usd"]))
+        out.sort(key=lambda s: (RISKS.index(s["risk"]) if "risk" in s else 1, -(s.get("saving_usd") or 0)))
         covered = {(n, str(x)) for found in fixes.values() for n, _, f in found for x in _list(f.get("nodes"))}
         later = [(n, s) for n in numbers for s in _dicts(r.summary(n).get("next_steps"))
-                 if not fixes or s.get("step") in ("declare", "investigate")
-                 and not any((n, str(x)) in covered for x in _list(s.get("nodes")))]
+                 if not fixes or (s.get("step") in ("declare", "investigate")
+                                   and not any((n, str(x)) in covered for x in _list(s.get("nodes"))))]
         later.sort(key=lambda x: -(_number(x[1].get("saving")) or 0))
         for n, s in later:
             same = ("type", "nodes", "title", "observations")
