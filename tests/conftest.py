@@ -12,6 +12,13 @@ UNIX_MODES = pytest.mark.skipif(os.name == "nt", reason="Windows has no Unix fil
 # creating a symlink on Windows needs administrator rights or Developer Mode
 SYMLINKS = pytest.mark.skipif(os.name == "nt", reason="creating a symlink on Windows needs administrator rights")
 
+
+@pytest.fixture(autouse=True)
+def data_home(tmp_path_factory, monkeypatch):
+    """``open`` and ``app`` keep the last report: never in the data folder of whoever runs the tests."""
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path_factory.mktemp("data-home")))
+
+
 # Strings that must never appear in a prepared dataset, in any form.
 CANARIES = [
     "acme-secret-project",

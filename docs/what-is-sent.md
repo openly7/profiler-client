@@ -37,9 +37,15 @@ is what an answer can hold:
 | How a workflow runs: spend per agent and step, which agent hands work to which, how often it loops back, the order of an agent's steps and how often each ran, and what the traces lack | As counts, amounts and our own words, with the names above | The same |
 | Prompts, replies, tool output, file names and paths | Never | Never |
 
-It reads only files in the folders you give with `--allow`, and never through a
-symlink. The agent can't change the folders or the name setting. It can call
-`forget`, which deletes one report's name list and event references from this
+You add it to the agent yourself: with a command, or with the Connect button of
+`profiler-client app`, which runs the agent's own `mcp add` command and
+sends nothing. Real names are off there until you tick the box.
+
+It reads the report you opened last in `app` or with `open`, from the copy
+[kept on this machine](#kept-on-this-machine-only). When you name another file,
+it reads it only from the folders given with `--allow`, and never through a
+symlink. The Connect button gives your home folder. The agent can't change the folders or the name setting. It can call
+`forget`, which deletes one report's name list, event references and kept copy from this
 machine, so refuse that call if you didn't ask for it. This covers
 only what these tools answer: a coding agent that can open files itself may
 still read a report or a trace file without them.
@@ -102,22 +108,24 @@ It never sends:
 | --- | --- | --- |
 | name list | `~/.local/share/profiler-client/names/` | pseudonym → original name, so reports show your names; for Claude Code and Codex sessions that includes the project folder's name, not its path |
 | event references | `~/.local/share/profiler-client/refs/` | which trace file, record and place each event came from, for `show-event` |
+| last report | `~/.local/share/profiler-client/last-report.json` | the report JSON you opened last in `app` or with `open`, as it came from Openly7, with pseudonyms unless you kept names, for `mcp`. The next report replaces it |
 | `manifest.json` | the dataset directory | a summary of the dataset (counts, versions, options used) |
 | name map | where `names` writes it (by default beside the report JSON) | pseudonym → name for that report's datasets, loaded into your browser by the Openly7 page; never uploaded |
 | report page | where `open` writes it (by default beside the report JSON) | the report with your names restored |
 | key file | where you put it, if you use `--key-file` | the secret key, protected as [below](#how-the-key-is-protected) |
 
-On Mac and Linux, the name list, the event references and the report page
+On Mac and Linux, the name list, the event references, the last report and the report page
 are readable only by you (mode 0600). **On Windows
 they are not protected by the client.** Windows has no such file modes, so
-each file gets the access of the folder it is in. For the name list and the
-event references, that is your user profile folder, which by default you, the
+each file gets the access of the folder it is in. For the name list, the
+event references and the last report, that is your user profile folder, which by default you, the
 machine's administrators and Windows itself can read. The report page gets the
 access of the folder you write it to, which may be a shared folder. Protecting
 these files on Windows as the key is protected is planned.
 
 `--no-name-list` skips the name list and the event references.
-`profiler-client forget` deletes them.
+`profiler-client forget` deletes them, and the last report if it is about the
+same dataset.
 
 ## How the key is protected
 

@@ -33,6 +33,30 @@ def name_list_dir() -> Path:
     return Path(base) / "profiler-client" / "names"
 
 
+def last_report_path() -> Path:
+    """The copy of the report the client showed last, which ``mcp`` reads when the user names no file."""
+    return name_list_dir().parent / "last-report.json"
+
+
+def keep_last_report(raw: bytes) -> None:
+    """Keep ``raw``, the report JSON as downloaded, in place of the last one, owner-only (0600). Its names stay
+    pseudonyms unless the dataset kept them. A disk that can't be written doesn't stop the report being shown."""
+    path = last_report_path()
+    part = path.with_name(f"{path.name}.{os.getpid()}.part")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        part.unlink(missing_ok=True)
+        with os.fdopen(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600), "wb") as f:
+            f.write(raw)
+        os.replace(part, path)  # an agent reading it never sees half a report
+    except OSError:
+        for old in (part, path):  # the report before this one would be taken for the last
+            try:
+                old.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
 def write_private(directory: Path, payload_sha256: str, data: dict) -> Path:
     """Write ``<payload_sha256>.json`` in ``directory``, owner-only (0600)."""
     if not re.fullmatch(r"[a-f0-9]{64}", payload_sha256):
@@ -305,7 +329,7 @@ def _names_shown(value: Any, key: str = "") -> set[str]:
 def render_html(report: dict, title: str, restored: int | None = None, source: str | None = None,
                 app: bool = False) -> str:
     """The report as one self-contained page. ``app``: the running app shows it, so its menu also has
-    New report and Download JSON, which a saved copy has no app to answer."""
+    New report, Connect your coding agent and Download JSON, which a saved copy has no app to answer."""
     # say in the header what is on screen: your names, names as they were sent, or pseudonyms. Don't claim
     # "your own names" with nothing restored, and don't claim pseudonyms are shown when the names were sent as
     # they are (prepare --keep-names): count only the names the page draws, not ids or output values
@@ -320,7 +344,8 @@ def render_html(report: dict, title: str, restored: int | None = None, source: s
                 f'report.json shows it with your names">{shared.DOWNLOAD}Download JSON</a>')
     top = shared.top(
         new=f'<a class="tool" href="/">{shared.NEW}New report</a>' if app else "",
-        rows='<div id="partsWrap" hidden><h2>This report</h2><div id="parts"></div></div>',
+        rows=(f'<a class="tool row" href="/#agent">{shared.AGENT}Connect your coding agent</a>' if app else "")
+        + '<div id="partsWrap" hidden><h2>This report</h2><div id="parts"></div></div>',
         foot=(download if app else "") + f'<button class="tool" id="print" type="button">{shared.PRINT}Print or save as PDF</button>')
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">

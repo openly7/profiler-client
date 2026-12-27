@@ -124,46 +124,19 @@ The map is read by your browser and never uploaded.
 
 ### Ask your coding agent about a report
 
-`mcp` lets a coding agent on your machine, such as Claude Code, read a report
-you downloaded and tell you what to fix first. It is an MCP server that the
-agent starts itself and talks to over stdin and stdout; it opens no connection.
-It needs the optional `mcp` package, which nothing else in the client uses:
+`mcp` lets Claude Code, Codex or another coding agent on your machine read a
+report and tell you what to fix first and where the money goes. It uses the
+report you opened last in `app` or with `open`, unless you name another file.
+It is an MCP server that the agent starts itself; it opens no connection, and it needs the optional `mcp` package:
 
 ```
 pip install 'profiler-client[mcp] @ https://github.com/openly7/profiler-client/archive/refs/tags/<version>.tar.gz'
-claude mcp add openly7 -- profiler-client mcp --allow ~/reports
+profiler-client app   # then choose "Connect your coding agent" in the menu
 ```
 
-Use a release that has the command (`profiler-client mcp --help`). Then ask, for
-example, "what should I fix first in ~/reports/report.json?", "where does the
-money go?" or "what do I save if I fix 1-3 and 2-1 together?".
-
-| Tool | What it answers |
-| --- | --- |
-| `check_traces` | the grade of raw trace files and what the analysis can find in them, as counts only, like `check` |
-| `list_findings` | what to fix first in a report, then its findings: kind, steps, amount, evidence and replay result. It can filter by agent, kind, risk and smallest saving |
-| `get_finding` | one finding in full, with its rule or decision table |
-| `explain_costs` | where the money goes in a workflow: spend and possible saving per agent, and per step |
-| `show_flow` | which agent hands work to which, and what each loop back costs. When the traces have no links between agents: the steps of each agent in order, and how often each ran |
-| `plan_fixes` | what several findings save together, with each call counted once, the order to try them, and what to check before each. When the report can't tell how much they overlap, it gives a range |
-| `report_quality` | the report's grade, what your traces lack, what that hides and what to record next time, and what the client leaves out on purpose |
-| `forget` | deletes the name list and event references of one report's datasets, like `forget` |
-
-What a tool answers is read by the coding agent and **goes to the model behind
-it**, under your agreement with that model's provider. So you decide two things
-when you add the server, and the agent can't change them:
-
-- **Which folders it may read:** only files in a folder given with `--allow DIR`
-  (repeat it for each). Folders and symlinks are refused.
-- **Whether it sees your names:** by default workflow, agent, step, tool and
-  field names are pseudonyms, even in a report prepared with `--keep-names`.
-  With `--names real` they are your own names, from the name list on this
-  machine.
-
-Prompts, replies and input values are never in an answer: a value is always a
-pseudonym, in both modes. This covers only what these tools answer. A coding
-agent that can open files itself may still read the report or your traces
-without them.
+What it answers **goes to the model behind the agent**. It shows
+pseudonyms instead of your names unless you choose otherwise. **[The guide](docs/mcp.md)** has the steps for Linux, Windows and
+Mac, the commands to connect it by hand, what to ask, and what the agent sees.
 
 `prepare` reads only the files you name: directories and symlinks are
 refused, and it prints the list before reading. Several files make one
