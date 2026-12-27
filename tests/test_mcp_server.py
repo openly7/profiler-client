@@ -358,6 +358,36 @@ def test_a_plan_says_what_is_covered_what_may_overlap_and_what_to_check(tmp_path
     assert out["plan"][0]["check_first"] == [checks["REVIEW_HIDDEN_STATE"], checks["side effects not declared"]]
 
 
+def test_findings_on_one_model_call_never_save_more_than_it_cost(tmp_path):
+    """Reusing a decision's result and replacing the decision with a rule both remove the same model calls."""
+    _, report = _report(tmp_path, "kept")
+    [r] = report["reports"].values()
+    base = {"observations": 100, "risk": "medium", "risk_reasons": [], "covered_by": None, "evidence": "e"}
+    cache = {**base, "type": "CACHE_RESULT", "counted": False, "held_out": "declaration", "nodes": ["choose"], "saving": 99.0}
+    rule = {**base, "type": "CONDITIONAL_LLM_BYPASS", "counted": True, "held_out": None, "nodes": ["choose"], "saving": 98.0}
+    r["summary"]["findings"] = [cache, rule, {**rule, "nodes": ["other"], "saving": 5.0}]
+    r["summary"]["replaceable"]["cost"], r["summary"]["totals"]["cost"] = 103.0, 1000.0
+    node = {"id": "choose @ a", "step": "choose", "kind": "llm_call", "agent": "a", "occurrences": 100, "cost": 100.0}
+    r["graph"]["nodes"] = [node]
+
+    def plan(*ids):
+        out = Tools([tmp_path]).plan_fixes(list(ids), _write(tmp_path, report))
+        return *_between(out), mcp_server.SAME_CALLS in out["notes"]
+    assert plan("1-1", "1-2") == (99, 100, True)
+    assert plan("1-1", "1-2", "1-3") == (103, 105, True)
+    assert plan("1-2", "1-3") == (103, 103, False)
+    # the cached result's saving also holds an earlier call, or is for some of the calls only: the sum stays possible
+    cache["saving"] = 120.0
+    assert plan("1-1", "1-2") == (120, 218, False)
+    cache.update(saving=59.0, observations=60)
+    assert plan("1-1", "1-2") == (98, 157, False)
+    # without the step's own cost, or on a step that is no model call, nothing is surely the same
+    cache.update(saving=99.0, observations=100)
+    for nodes in ([], [{**node, "cost": None}], [{**node, "kind": "step"}]):
+        r["graph"]["nodes"] = nodes
+        assert plan("1-1", "1-2") == (99, 197, False)
+
+
 def test_a_plan_uses_the_replay_result(tmp_path):
     seen = set()
     for which in ("passed", "failed"):
@@ -605,9 +635,9 @@ def test_without_a_path_it_reads_the_report_opened_last(tmp_path):
     assert last_report_path().read_bytes() == Path(last).read_bytes()  # as downloaded, no name put back
     for name, args in asked.items():
         named, out = getattr(Tools([tmp_path]), name)(*args, report=last), getattr(tools, name)(*args)
-        [said] = [n for n in out["notes"] if n not in named["notes"]]
-        assert "showed last, on 20" in said
-        assert {**out, "notes": None} == {**named, "notes": None}
+        assert "showed last, on 20" in out["report"]
+        assert named["report"].startswith("the file given as report, saved on 20")
+        assert {**out, "report": None} == {**named, "report": None}
     with pytest.raises(ToolProblem, match="outside"):  # a file the user names still needs a folder
         tools.list_findings(first)
     # what isn't a report is not kept in its place
