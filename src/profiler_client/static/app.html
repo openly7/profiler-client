@@ -141,8 +141,18 @@ replaced by pseudonyms, is sent to Openly7. The report comes back here and is sh
   <label class="check"><input type="checkbox" id="agentNames"> <span>Show the agent your real names
     <span class="note">Off: it sees pseudonyms of your workflow, agent, step and tool names. Either way its answers go to
     the model behind it, and never hold prompts, replies or input values.</span></span></label>
-  <p class="error" id="agentMissing" role="status"></p>
-  <div class="run">
+  <div id="agentMissing" hidden>
+    <p class="note">One package is missing: <code>mcp</code>, which coding agents connect through. Install it here, once.
+    It is downloaded with pip, and nothing of yours is sent. Or run this in a terminal and reload this page:</p>
+    <pre id="agentCommand"></pre>
+    <div class="run"><button class="btn" type="button" id="agentInstall">Install it</button></div>
+  </div>
+  <div id="agentOlder" hidden>
+    <p class="note"><b>An older connection is used instead in some folders.</b> Claude Code has an <code>openly7</code> server
+    added by hand there, with its own files and name setting. To use this one, run this in a terminal and start Claude Code again:</p>
+    <pre id="agentOlderCommands"></pre>
+  </div>
+  <div class="run" id="agentConnect">
     <button class="btn" type="button" data-agent="claude" hidden>Connect Claude Code</button>
     <button class="btn" type="button" data-agent="codex" hidden>Connect Codex</button>
     <button class="btn quiet" type="button" data-agent="">Set up by hand</button>
@@ -428,13 +438,21 @@ replaced by pseudonyms, is sent to Openly7. The report comes back here and is sh
     $('agent').scrollIntoView();
     $('agent-h').focus({ preventScroll: true });
   });
-  call('GET', '/api/connect').then(s => {
-    if (s.missing) say('agentMissing', `One package is missing. Run this once in a terminal, then start this app again: ${s.missing}`);
+  function agentState(s) {
+    $('agentMissing').hidden = !s.missing;
+    $('agentConnect').hidden = !!s.missing;
+    say('agentCommand', s.missing || '');
+    $('agentOlder').hidden = !s.older.length;
+    say('agentOlderCommands', s.older.map(o => o.command).join('\n'));
     const found = Object.keys(s.agents);
     for (const b of $('agent').querySelectorAll('[data-agent]')) b.hidden = b.dataset.agent !== '' && !found.includes(b.dataset.agent);
     $('disconnect').hidden = !found.length;
     if (!found.length) say('agentStatus', 'Claude Code and Codex were not found on this computer. You can still add the server by hand.');
-  }).catch(() => {});
+    return found.length;
+  }
+  $('agentInstall').addEventListener('click', () => agent('/api/connect/install', {}, 'Installing, this can take a minute…', s =>
+    (agentState(s) ? 'Installed. Now connect your coding agent.' : 'Installed. Claude Code and Codex were not found on this computer. You can still add the server by hand.')));
+  call('GET', '/api/connect').then(agentState).catch(() => {});
 
   // coming back to this page: a report already made is in the menu, and one being made is waited for
   async function resume() {
