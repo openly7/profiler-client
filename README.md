@@ -125,8 +125,7 @@ The map is read by your browser and never uploaded.
 ### Ask your coding agent about a report
 
 `mcp` lets Claude Code, Codex or another coding agent on your machine read a
-report you downloaded and tell you what to fix first, where the money goes and
-how far to trust the report. It is an MCP server that the agent starts itself;
+report you downloaded and tell you what to fix first and where the money goes. It is an MCP server that the agent starts itself;
 it opens no connection, and it needs the optional `mcp` package:
 
 ```

@@ -36,6 +36,10 @@
     border: 1px solid var(--rule); border-radius: 6px; resize: vertical; }
   #agent h2 { margin: 0; }
   #agent > p { margin-top: 8px; }
+  .asks { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 4px 28px; margin-top: 8px; }
+  .asks p { margin: 0; }
+  .asks ul { margin: 6px 0 0; padding-left: 20px; }
+  .asks li + li { margin-top: 4px; }
   #agent details { margin-top: 18px; }
   #agent details[open] summary { margin-bottom: 10px; }
   .prices { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
@@ -133,8 +137,7 @@ replaced by pseudonyms, is sent to Openly7. The report comes back here and is sh
 
 <section class="flow pane" id="agent" aria-labelledby="agent-h">
   <h2 id="agent-h" tabindex="-1">Ask your coding agent about a report</h2>
-  <p class="note">Connect Claude Code or Codex on this computer, then ask it what to fix first, where the money goes or how far to
-  trust a report. It can also check trace files before you send them. It reads only the folders you give here.
+  <p class="note">Connect Claude Code or Codex on this computer, then ask it what to fix first or where the money goes. It can also check trace files before you send them. It reads only the folders you give here.
   <a href="https://github.com/openly7/profiler-client/blob/main/docs/mcp.md" target="_blank" rel="noopener">How it works</a></p>
   <label class="field">Folders with your reports and traces, one on each line
     <textarea id="agentFolders" rows="2" spellcheck="false" autocomplete="off"></textarea></label>
@@ -150,6 +153,17 @@ replaced by pseudonyms, is sent to Openly7. The report comes back here and is sh
   </div>
   <p class="status" id="agentStatus" role="status"></p>
   <p class="error" id="agentError" role="alert"></p>
+  <h3>What to ask</h3>
+  <div class="asks">
+    <div><p class="note">About a report</p><ul>
+      <li>What should I fix first, and how much does it save?</li>
+      <li>Where does the money go, by agent and by step?</li>
+      <li>What do I save if I do the first three fixes together?</li></ul></div>
+    <div><p class="note">About trace files, before you send them</p><ul>
+      <li>What can the analysis find in these traces?</li>
+      <li>Do they have enough runs to find savings?</li>
+      <li>What should I record to get more out of them?</li></ul></div>
+  </div>
   <details id="agentOther" hidden>
     <summary>Another coding agent, or by hand</summary>
     <p class="note">For Claude Code or Codex, run its line in a terminal (Command Prompt on Windows):</p>

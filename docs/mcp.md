@@ -50,12 +50,21 @@ entry is used there instead. Remove it, in that project's folder, with
 
 ## What to ask
 
-- "What should I fix first in ~/reports/report.json?"
-- "Where does the money go in this report?"
-- "What do I save if I fix 1-3 and 2-1 together?"
-- "How does this workflow run, and what do its loops cost?"
-- "How far can I trust this report?"
-- "Check ~/traces/events.jsonl: what can the analysis find in it?"
+Say which file you mean, by its full path.
+
+About a report:
+
+- "What should I fix first in ~/reports/report.json, and how much does it save?"
+- "Where does the money go, by agent and by step?"
+- "What do I save if I do the first three fixes together?"
+
+About trace files, before you send them:
+
+- "What can the analysis find in ~/traces/events.jsonl?"
+- "Do these traces have enough runs to find savings?"
+- "What should I record to get more out of them?"
+
+The agent picks from these tools:
 
 | Tool | What it answers |
 | --- | --- |
