@@ -128,7 +128,8 @@ The map is read by your browser and never uploaded.
 `mcp` lets Claude Code, Codex or another coding agent on your machine read a
 report and tell you what to fix first and where the money goes. It uses the
 report you opened last in `app` or with `open`, unless you name another file.
-It is an MCP server that the agent starts itself; it opens no connection, and it needs the optional `mcp` package:
+It is an MCP server that the agent starts itself; it opens no connection, and it needs the optional `mcp` package,
+which the page of `profiler-client app` can install for you:
 
 ```
 pip install 'profiler-client[mcp] @ https://github.com/openly7/profiler-client/archive/refs/tags/<version>.tar.gz'

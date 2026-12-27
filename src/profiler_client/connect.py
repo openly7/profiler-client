@@ -1,10 +1,14 @@
 """Connect ``profiler-client mcp`` to the user's coding agent, for the Connect buttons of ``profiler-client app``.
 
 Claude Code and Codex each keep their own list of MCP servers. A button runs the agent's own command, ``claude mcp add``
-or ``codex mcp add``, so this client never edits another program's settings file. The server is added for the user, in
+or ``codex mcp add``, so this client never edits another program's settings file. It reads one, Claude Code's, to say
+when a project has an ``openly7`` server of its own, which Claude Code uses there instead of the one added here. The server is added for the user, in
 every project, under one name; connecting again replaces it. Any other agent gets the settings to paste.
 
-Nothing here opens a connection. Every program is started from its full path with a list of arguments, never through
+The server needs the ``mcp`` package, which a plain install of the client leaves out. **Install it** on the page adds it
+with this Python's own pip. That download is the only connection made here, and only that button starts it.
+
+Every program is started from its full path with a list of arguments, never through
 a shell line, and from the user's home folder, so a project folder can't put its own program or settings in the way.
 """
 from __future__ import annotations
@@ -32,6 +36,9 @@ WINDOWS = os.name == "nt"
 SYSTEM_FOLDERS = [] if WINDOWS else [Path("/opt/homebrew/bin"), Path("/usr/local/bin")]
 START_SECONDS = 60  # the server's first start on a slow disk
 ADD_SECONDS = 60
+MAX_OLDER = 5
+MCP_PACKAGE = "mcp>=2,<3"  # as the ``mcp`` extra in pyproject.toml
+INSTALL_SECONDS = 300  # a dozen small packages, on a slow line
 # cmd.exe reads these inside a .cmd file's arguments, even in quotes
 CMD_SPECIAL = set('%&|<>^"!')
 HELLO = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
@@ -79,9 +86,30 @@ def client() -> Path:
 
 def missing() -> str | None:
     """The command that adds the ``mcp`` package, when it isn't installed."""
+    importlib.invalidate_caches()  # it may have been installed after the app started
     if importlib.util.find_spec("mcp"):
         return None
-    return _line([sys.executable, "-m", "pip", "install", "mcp>=2,<3"])
+    return _line([sys.executable, "-m", "pip", "install", MCP_PACKAGE])
+
+
+def install() -> dict:
+    """Add the ``mcp`` package to the Python this client runs in, with its pip. What is installed never comes from
+    the page."""
+    need = missing()
+    if need is None:
+        return state()
+    if importlib.util.find_spec("pip") is None:
+        raise ValueError("this Python has no pip; install the client again with its mcp extra, as How it works shows")
+    try:
+        done = _run([sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "--no-input", MCP_PACKAGE],
+                    INSTALL_SECONDS, stdin=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        raise ValueError(f"the download took too long. Try again, or run this in a terminal: {need}") from None
+    if done.returncode or missing():
+        errors = [x for x in done.stderr.splitlines() if x.startswith("ERROR:")]
+        why = errors[-1].removeprefix("ERROR:").strip()[:300] if errors else _last(done)
+        raise ValueError(f"it was not installed: {why}. To see more, run this in a terminal: {need}")
+    return state()
 
 
 def _line(command: list[str]) -> str:
@@ -91,7 +119,23 @@ def _line(command: list[str]) -> str:
 
 def state() -> dict:
     """What the page shows before anything is connected."""
-    return {"agents": {a: AGENTS[a][0] for a in AGENTS if program(a)}, "missing": missing()}
+    return {"agents": {a: AGENTS[a][0] for a in AGENTS if program(a)}, "missing": missing(), "older": older()}
+
+
+def older() -> list[dict]:
+    """The projects where Claude Code uses an ``openly7`` server added by hand for that project alone, instead of the
+    one added here, each with the line that removes it."""
+    if program("claude") is None:
+        return []
+    settings = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home()) / ".claude.json"
+    try:
+        projects = json.loads(settings.read_text(encoding="utf-8")).get("projects")
+        folders = [f for f, p in projects.items() if NAME in (p.get("mcpServers") or {}) and Path(f).is_dir()]
+    except (OSError, ValueError, AttributeError, TypeError, RecursionError):  # not there, or not as known
+        return []
+    remove = f"claude mcp remove {NAME} --scope local"
+    return [{"folder": f, "command": f"cd /d {_line([f])} && {remove}" if WINDOWS else f"cd {_line([f])} && {remove}"}
+            for f in folders[:MAX_OLDER]]
 
 
 def connect(agent: object, real_names: bool) -> dict:
@@ -103,7 +147,7 @@ def connect(agent: object, real_names: bool) -> dict:
         raise ValueError(f"the agent must be one of {', '.join(AGENTS)}")
     names = REAL if real_names else PSEUDONYMS
     if need := missing():
-        raise ValueError(f"one package is missing. Run this once in a terminal, then start this app again: {need}")
+        raise ValueError(f"one package is missing. Press Install it, or run this in a terminal: {need}")
     server = [str(client()), "mcp", "--allow", str(Path.home()), "--names", names]
     _check(server)
     out = {"connected": False, "has_report": last_report_path().is_file(), "names": names,
