@@ -305,3 +305,55 @@ def test_a_loop_with_no_amount_says_so_and_shows_no_figure(loan):
 def test_a_graph_from_before_loop_costs_keeps_the_old_remark(flow):
     remark = _loop_remark(flow)
     assert "repeated passes" not in remark and "No amount" not in remark
+
+
+# --- a decision an agent makes itself, which the layout puts inside that agent's box ----------------
+
+def _with_chip(loan):
+    """The loan report with its first decision handed to an agent: a chip in the box of one agent, handing
+    work to another agent in the same row."""
+    data = copy.deepcopy(loan)
+    ag = _report(data)["graph"]["agent_graph"]
+    boxes = {b["id"]: b for b in ag["layout"]["boxes"]}
+    host, target = sorted((b for b in boxes.values() if b["kind"] == "agent"), key=lambda b: (b["y"], b["x"]))[:2]
+    assert host["y"] == target["y"]
+    d = ag["decisions"][0]
+    d["agent"], host["h"] = host["id"], host["h"] + 32
+    boxes[d["id"]].update(kind="chip", agent=host["id"], x=host["x"] + 8, y=host["y"] + host["h"] - 32, w=host["w"] - 16, h=20)
+    ag["links"] = [link for link in ag["links"] if link.get("decision") != d["id"]] + [
+        {"kind": "reads", "from_agent": host["id"], "decision": d["id"]},
+        {"kind": "handoff", "decision": d["id"], "to_agent": target["id"], "share": 1, "mode": "either"}]
+    return data, d, boxes[d["id"]], host, target
+
+
+def test_an_agents_own_decision_is_drawn_over_its_box_not_under_it(loan):
+    data, d, *_ = _with_chip(loan)
+    base = _render(data, [{"tab": "flow"}])["flowBase"]["text"]
+    assert base.count("fl-chip") == 1
+    assert base.index("fl-chip") > base.rindex('class="fl-agent')  # later in an SVG is on top
+    drawn = base[base.index("fl-chip"):].split("</g>")[0]
+    assert f'<title>{d["id"]}: ' in drawn and "call" in drawn and "$" in drawn  # its calls and cost, in the tooltip
+    assert drawn.count("<text") == 1  # one line: the chip has no room for more
+
+
+def test_a_chips_handoff_to_an_agent_beside_it_runs_between_their_sides(loan):
+    data, _, chip, _, target = _with_chip(loan)
+    base = _render(data, [{"tab": "flow"}])["flowBase"]["text"]
+    start = f'M{chip["x"] + chip["w"]} {chip["y"] + chip["h"] / 2:g} C'
+    end = f'{target["x"] - 2} {target["y"] + target["h"] / 2:g}"'
+    path = next(p for p in re.findall(r'class="fl-hand"[^>]*', base) if start in p)
+    assert end in path
+    # and no line for the agent reading its own result
+    assert base.count('class="fl-reads"') == sum(
+        1 for link in _report(data)["graph"]["agent_graph"]["links"] if link["kind"] == "reads") - 1
+
+
+# --- amounts ----------------------------------------------------------------------------------------
+
+def test_thousands_are_separated_in_every_dollar_amount(loan):
+    data = copy.deepcopy(loan)
+    agents = _report(data)["graph"]["agent_graph"]["agents"]
+    agents[0]["cost"], agents[1]["cost"], agents[2]["cost"] = 1234567.891, 999.99, 0.1234
+    text = _plain(_render(data, [{"tab": "flow"}])["flowBase"]["text"])
+    assert "$1,234,567.89" in text and "$999.99" in text and "$0.123" in text
+    assert not re.search(r"\$\d{4}", text)

@@ -18,7 +18,9 @@
 (function () {
 'use strict';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const money = v => v == null ? '—' : v === 0 ? '$0' : `$${v.toFixed(v < 1 ? 3 : 2)}`;
+// dollars with a fixed number of decimals and a comma between thousands: $61,815.27
+const dollars = (v, places = 2) => `$${v.toFixed(places).replace(/\B(?=(\d{3})+\.)/g, ',')}`;
+const money = v => v == null ? '—' : v === 0 ? '$0' : dollars(v, v < 1 ? 3 : 2);
 // a step's or an agent's cost: a trace gives tool calls no cost, so none recorded is a dash, not $0
 const spend = v => v ? money(v) : '—';
 const count = n => Number(n || 0).toLocaleString();
@@ -560,7 +562,7 @@ function renderCheckSplit(q, data) {
     sums[checkState(result.get(i))] += f.saving || 0;
   });
   const places = r.cost < 1 ? 3 : 2, parts = roundedParts(SPLIT.map(([k]) => sums[k]), r.cost, places);
-  el.innerHTML = SPLIT.map(([k, label], i) => `${esc(label)}: ${'$' + parts[i].toFixed(places)}${k === 'failed' && parts[i] > 0 ? ' (still in the total)' : ''}`)
+  el.innerHTML = SPLIT.map(([k, label], i) => `${esc(label)}: ${dollars(parts[i], places)}${k === 'failed' && parts[i] > 0 ? ' (still in the total)' : ''}`)
     .join(' · ') + '.';
 }
 
@@ -1907,8 +1909,16 @@ function flowRemarks(m) {
   return out;
 }
 
-// a curve from the bottom of one box to the top of another, and a loop for a hand back
-const flowCurve = (a, b, p = {}) => { const x1 = p.x1 ?? a.x + a.w / 2, y1 = a.y + a.h, x2 = p.x2 ?? b.x + b.w / 2, y2 = b.y;
+// a curve from the bottom of one box to the top of another, or between their facing sides when the second isn't below
+// the first (a chip handing work to an agent in its own row); and a loop for a hand back
+const flowBeside = (a, b) => b.y < a.y + a.h;
+const flowCurve = (a, b, p = {}) => {
+  if (flowBeside(a, b)) {
+    const right = b.x >= a.x, x1 = right ? a.x + a.w : a.x, x2 = right ? b.x - 2 : b.x + b.w + 2;
+    const y1 = a.y + a.h / 2, y2 = b.y + b.h / 2, mid = (x1 + x2) / 2;
+    return `M${x1} ${y1} C ${mid} ${y1}, ${mid} ${y2}, ${x2} ${y2}`;
+  }
+  const x1 = p.x1 ?? a.x + a.w / 2, y1 = a.y + a.h, x2 = p.x2 ?? b.x + b.w / 2, y2 = b.y;
   return `M${x1} ${y1} C ${x1} ${y1 + 45}, ${x2} ${y2 - 45}, ${x2} ${y2 - 2}`; };
 const flowLoop = (a, b) => `M${a.x + 8} ${a.y + 10} C ${a.x - 26} ${a.y - 20}, ${b.x - 26} ${b.y + b.h + 20}, ${b.x + 8} ${b.y + b.h - 4}`;
 
@@ -1965,13 +1975,15 @@ function flowBase(m, s) {
   for (const l of m.links) {
     if (l.kind === 'reads' && m.box.has(l.from_agent) && m.box.has(l.decision)) {
       const a = m.box.get(l.from_agent), d = m.box.get(l.decision);
+      if (d.kind === 'chip' && d.agent === l.from_agent) continue;  // drawn inside that agent's box
       parts.push(`<path class="fl-reads" d="M${a.x + a.w / 2 + 18} ${a.y} C ${a.x + a.w / 2 + 18} ${a.y - 50}, ${d.x + d.w / 2 + 18} ${d.y + d.h + 50}, ${d.x + d.w / 2 + 18} ${d.y + d.h}"></path>`);
     } else if (l.kind === 'handoff' && m.box.has(l.decision) && m.box.has(l.to_agent)) {
       const d = m.box.get(l.decision), a = m.box.get(l.to_agent), sh = l.share || 0, p = m.ports.get(l) || {};
       parts.push(`<path class="fl-hand" stroke-width="${(1 + sh * 3.5).toFixed(2)}" marker-end="url(#fl-arr)" d="${flowCurve(d, a, p)}"></path>`);
       // the share sits just under the decision, on the side its arrow does not bend towards
       const x1 = p.x1 ?? d.x + d.w / 2, x2 = p.x2 ?? a.x + a.w / 2, right = x2 < x1;
-      if (sh < 1) parts.push(`<text class="fl-share" x="${x1 + (right ? 5 : -5)}" y="${d.y + d.h + 13}" text-anchor="${right ? 'start' : 'end'}">${Math.round(sh * 100)}%</text>`);
+      if (sh < 1 && flowBeside(d, a)) parts.push(`<text class="fl-share" x="${a.x >= d.x ? d.x + d.w + 12 : d.x - 12}" y="${d.y + d.h + 8}" text-anchor="${a.x >= d.x ? 'start' : 'end'}">${Math.round(sh * 100)}%</text>`);
+      else if (sh < 1) parts.push(`<text class="fl-share" x="${x1 + (right ? 5 : -5)}" y="${d.y + d.h + 13}" text-anchor="${right ? 'start' : 'end'}">${Math.round(sh * 100)}%</text>`);
     } else if (l.kind === 'direct' && m.box.has(l.from_agent) && m.box.has(l.to_agent)) {
       parts.push(`<path class="fl-back" marker-end="url(#fl-arr)" d="${flowLoop(m.box.get(l.from_agent), m.box.get(l.to_agent))}"></path>`);
     }
@@ -1982,7 +1994,7 @@ function flowBase(m, s) {
       `<text x="${rb.x + 10}" y="${rb.y + 16}">${lab(m.router.id)} · router · ${money(m.router.cost)} · ${share(m.router.cost, m.total)} of spend</text></g>`);
   }
   for (const d of m.decisions.values()) {
-    const b = m.box.get(d.id); if (!b) continue;
+    const b = m.box.get(d.id); if (!b || b.kind === 'chip') continue;
     parts.push(`<g class="${cls('fl-dec', d.id)}"><rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="8"></rect>` +
       flowName(s.label(d.id), b, 8, pinned(b)) + `<text class="t2" x="${b.x + 8}" y="${b.y + (flowLines(s.label(d.id), b, pinned(b)) > 1 ? 48 : 42)}">${plural(d.calls, 'call')}</text>` +
       `<text class="t2" x="${b.x + 8}" y="${b.y + (flowLines(s.label(d.id), b, pinned(b)) > 1 ? 63 : 58)}">${money(d.cost)}</text></g>`);
@@ -1994,6 +2006,14 @@ function flowBase(m, s) {
       `<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="10" class="fl-edge"></rect>` +
       flowName(s.label(a.id), b, 10, pinned(b)) + `<text class="t2" x="${b.x + 10}" y="${b.y + (flowLines(s.label(a.id), b, pinned(b)) > 1 ? 48 : 42)}">${a.runs} of ${m.runs} runs</text>` +
       `<text class="t2" x="${b.x + 10}" y="${b.y + (flowLines(s.label(a.id), b, pinned(b)) > 1 ? 63 : 58)}">${money(a.cost)} · ${share(a.cost, m.total)}</text></g>`);
+  }
+  // a decision an agent makes itself is a chip inside that agent's box, drawn over it: one line, its calls in the tooltip
+  for (const d of m.decisions.values()) {
+    const b = m.box.get(d.id); if (b?.kind !== 'chip') continue;
+    const name = s.label(d.id), fit = Math.floor((b.w - 12) / 6);
+    parts.push(`<g class="${cls('fl-dec fl-chip', d.id)}"><title>${esc(`${name}: ${plural(d.calls, 'call')}, ${money(d.cost)}`)}</title>` +
+      `<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="4"></rect>` +
+      `<text class="t1" x="${b.x + 6}" y="${b.y + b.h - 6}"${name.length > fit ? ` textLength="${b.w - 12}" lengthAdjust="spacingAndGlyphs"` : ''}>${esc(name)}</text></g>`);
   }
   return parts.join('');
 }
@@ -2262,11 +2282,11 @@ function renderLive(q, data, { visible = () => true } = {}) {
     q('liveSparkSpend').innerHTML = liveSpark(done.map(x => (run += x.cost)));
     q('liveSparkReps').innerHTML = liveSpark(done.map(x => x.reps));
     q('liveRepRate').textContent = `${prev ? prev.reps : 0} / min`;
-    q('liveSpend').textContent = '$' + s.spend.toFixed(2);
+    q('liveSpend').textContent = dollars(s.spend);
     q('liveCalls').textContent = plural(s.calls, 'call');
     q('liveAvg').textContent = '$' + (s.calls ? s.spend / s.calls : 0).toFixed(4) + ' per call';
     const sh = s.spend ? s.save / s.spend : 0;
-    q('liveSave').textContent = '$' + s.save.toFixed(2);
+    q('liveSave').textContent = dollars(s.save);
     q('liveShare').textContent = `${Math.round(sh * 100)}% of spend`;
     q('liveMeterFill').style.width = `${Math.min(100, sh / scale * 100)}%`;
     q('liveMeter').setAttribute('aria-label', `Saveable share of spend: ${Math.round(sh * 100)}%`);
@@ -2276,13 +2296,13 @@ function renderLive(q, data, { visible = () => true } = {}) {
       if (!t) continue;
       t.querySelector('.lv-tint').style.opacity = uncosted ? 0 : Math.min(0.4, 0.05 + p * 0.45).toFixed(3);
       t.classList.toggle('sel', focus === w.sym);
-      const canSave = uncosted ? `$${b.save.toFixed(2)}` : `${Math.round(p * 100)}%`;
+      const canSave = uncosted ? dollars(b.save) : `${Math.round(p * 100)}%`;
       t.setAttribute('aria-label', `${plainName(w.name)}: ${canSave} saveable`);
       const e = t.querySelector('.lv-chg'); e.className = 'lv-chg ' + (v > 0 ? 'lv-up' : v < 0 ? 'lv-down' : 'lv-dim'); e.textContent = arrow(v);
       t.querySelector('.lv-pct').textContent = canSave;
       t.querySelector('svg').innerHTML = liveSpark((s.candles[w.sym] || []).slice(0, -1).slice(-20).map(x => x.cost));
-      t.querySelector('.lv-sp').textContent = `$${b.spend.toFixed(2)} spent`;
-      t.querySelector('.lv-sv').textContent = uncosted ? '' : `$${b.save.toFixed(2)}`;
+      t.querySelector('.lv-sp').textContent = `${dollars(b.spend)} spent`;
+      t.querySelector('.lv-sv').textContent = uncosted ? '' : dollars(b.save);
     }
     q('liveTape').innerHTML = tape.join('');
     drawChart();
@@ -2460,7 +2480,7 @@ function savingsModel(data) {
 const projector = (total, n) => {
   const whole = total * n >= 100;
   const rnd = v => whole ? Math.round(v) : Math.round(v * 100) / 100;
-  return { rnd, usd: v => '$' + (whole ? v.toLocaleString('en-US') : v.toFixed(2)) };
+  return { rnd, usd: v => whole ? '$' + v.toLocaleString('en-US') : dollars(v) };
 };
 const perRunMoney = v => v >= 0.01 ? money(v) : `$${v.toFixed(4)}`;
 
