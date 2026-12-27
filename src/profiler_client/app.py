@@ -32,7 +32,7 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import declare, workdirs
+from . import connect, declare, workdirs
 from . import prices as token_prices
 from .cli import parse_report, prepare_dataset, prepare_readiness, repeated_line, report_title, restore_names
 from .dataset import EVENTS, NOT_TRACES, SPARE, Intake, PrepareError, read_sealed, what_is_sent
@@ -318,6 +318,7 @@ class AppServer(ThreadingHTTPServer):
     def __init__(self, port: int, session: Session) -> None:
         super().__init__(("127.0.0.1", port), Handler)
         self.session = session
+        self.connecting = threading.Lock()
         self.token = secrets.token_urlsafe(32)
         self.hosts = {f"127.0.0.1:{self.server_port}", f"localhost:{self.server_port}"}
 
@@ -402,8 +403,14 @@ class Handler(BaseHTTPRequestHandler):
                 with session.lock:
                     session.add_raw(query.get("name", [""])[0], length, self.rfile)
                 return self._json(200, {"ok": True})
+            if route == ("GET", "/api/connect"):
+                return self._json(200, connect.state())
             if self.command == "POST" and url.path.startswith("/api/"):
                 body = self._body()
+                if url.path in ("/api/connect", "/api/disconnect"):
+                    with self.server.connecting:  # not the session's lock: starting the agent's program takes seconds
+                        return self._json(200, connect.disconnect() if url.path == "/api/disconnect"
+                                          else connect.connect(body.get("agent"), body.get("folders"), body.get("real_names") is True))
                 with session.lock:
                     if url.path == "/api/reset":
                         session.clear_raw()

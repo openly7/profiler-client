@@ -37,8 +37,9 @@ def _icon(path: str) -> str:
             f'stroke-linejoin="round" aria-hidden="true"><path d="{path}"/></svg>')
 
 
-NEW, DOWNLOAD, PRINT = (_icon(p) for p in (
-    "M9 3v12M3 9h12", "M9 2v9M5 7.5 9 11.5l4-4M3 15.5h12", "M5 6V2h8v4M5 13H2V6h14v7h-3M5 10.5h8V16H5z"))
+NEW, DOWNLOAD, PRINT, AGENT = (_icon(p) for p in (
+    "M9 3v12M3 9h12", "M9 2v9M5 7.5 9 11.5l4-4M3 15.5h12", "M5 6V2h8v4M5 13H2V6h14v7h-3M5 10.5h8V16H5z",
+    "M2.5 3h13v9H8l-3.5 3v-3h-2z"))
 
 ABOUT = f"""<details id="aboutRow">
       <summary><h2>About</h2><span class="chip">v{__version__}</span></summary>
@@ -77,7 +78,8 @@ def app_page() -> str:
     """The app's page, with the shared parts put in place of their markers."""
     page = static("app.html")
     new = f'<button class="tool" id="newReport" type="button">{NEW}New report</button>'
-    row = '<a class="tool row" id="lastReport" href="/report" hidden>Open your last report</a>'
+    row = ('<a class="tool row" id="lastReport" href="/report" hidden>Open your last report</a>'
+           f'<button class="tool row" id="agentMenu" type="button">{AGENT}Connect your coding agent</button>')
     for marker, part in (("<!-- page head -->", head()), ("<!-- page top -->", top(new, row)), ("/* page.js */", static("page.js"))):
         if page.count(marker) != 1:
             raise RuntimeError(f"app.html needs one {marker}")

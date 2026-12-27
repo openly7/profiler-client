@@ -1,0 +1,100 @@
+# Ask your coding agent about a report
+
+`profiler-client mcp` lets Claude Code, Codex or another coding agent on your
+computer read a report you downloaded and tell you what to fix first. It can
+also check trace files before you send them. It is an MCP server: the agent
+starts it by itself, on your computer, and it opens no connection. It changes
+none of your code, reports or traces.
+
+It works on Linux, Windows and Mac, with Python 3.10 or later.
+
+## What you need
+
+Install the client with the `mcp` extra:
+
+```
+pip install 'profiler-client[mcp] @ https://github.com/openly7/profiler-client/archive/refs/tags/<version>.tar.gz'
+```
+
+In Command Prompt on Windows, use double quotes instead of single ones.
+
+## Connect it
+
+1. Run `profiler-client app`. A page opens in your browser.
+2. Choose **Connect your coding agent** in the menu.
+3. Give the folders your reports and traces are in, one on each line.
+4. Leave **Show the agent your real names** off, or turn it on: see
+   [what the agent sees](#what-the-agent-sees).
+5. Press **Connect Claude Code** or **Connect Codex**. The page shows a button
+   for each one it finds.
+6. Start the agent again. It has the tools in every project.
+
+To change the folders or the names, connect again. **Disconnect** removes the
+server from both agents.
+
+The app first starts the server once, to see that it works. Then it runs the
+agent's own command, so you can also do it by hand:
+
+| Agent | Command |
+| --- | --- |
+| Claude Code | `claude mcp add --scope user openly7 -- profiler-client mcp --allow <folder>` |
+| Codex | `codex mcp add openly7 -- profiler-client mcp --allow <folder>` |
+
+Give the full path of `profiler-client` if the agent doesn't find it. For
+another agent that starts MCP servers, **Set up by hand** on the page shows the
+settings to paste.
+
+If you already added `openly7` to one project of Claude Code by hand, that
+entry is used there instead. Remove it, in that project's folder, with
+`claude mcp remove openly7 --scope local`.
+
+## What to ask
+
+- "What should I fix first in ~/reports/report.json?"
+- "Where does the money go in this report?"
+- "What do I save if I fix 1-3 and 2-1 together?"
+- "How does this workflow run, and what do its loops cost?"
+- "How far can I trust this report?"
+- "Check ~/traces/events.jsonl: what can the analysis find in it?"
+
+| Tool | What it answers |
+| --- | --- |
+| `check_traces` | the grade of raw trace files and what the analysis can find in them, as counts only, like `check` |
+| `list_findings` | what to fix first in a report, then its findings: kind, steps, amount, evidence and replay result. It can filter by agent, kind, risk and smallest saving |
+| `get_finding` | one finding in full, with its rule or decision table |
+| `explain_costs` | where the money goes in a workflow: spend and possible saving per agent, and per step |
+| `show_flow` | which agent hands work to which, and what each loop back costs. When the traces have no links between agents: the steps of each agent in order, and how often each ran |
+| `plan_fixes` | what several findings save together, with each call counted once, the order to try them, and what to check before each. When the report can't tell how much they overlap, it gives a range |
+| `report_quality` | the report's grade, what your traces lack, what that hides and what to record next time, and what the client leaves out on purpose |
+| `forget` | deletes the name list and event references of one report's datasets, like `forget` |
+
+## What the agent sees
+
+What a tool answers is read by the coding agent and **goes to the model behind
+it**, under your agreement with that model's provider. So you decide two things
+when you connect it, and the agent can't change them:
+
+- **Which folders it may read:** only files in a folder given with `--allow DIR`
+  (repeat it for each). Folders and symlinks are refused.
+- **Whether it sees your names:** by default workflow, agent, step, tool and
+  field names are pseudonyms, even in a report prepared with `--keep-names`.
+  With `--names real` they are your own names, from the name list on this
+  machine.
+
+Prompts, replies and input values are never in an answer: a value is always a
+pseudonym, in both modes. This covers only what these tools answer. A coding
+agent that can open files itself may still read the report or your traces
+without them.
+
+[What the client can send](what-is-sent.md#mcp-what-your-coding-agent-gets)
+lists it in full.
+
+## If it doesn't work
+
+| What you see | What to do |
+| --- | --- |
+| "One package is missing" | Run the command the page shows, then start the app again |
+| No button for your agent | The app didn't find it. Install it, or use **Set up by hand** |
+| The agent doesn't have the tools | Start it again. Then `/mcp` in the agent, or `claude mcp list` or `codex mcp list` in a terminal, shows the servers |
+| "This file is outside the folders this server may read" | Connect again and add the file's folder |
+| Names look like `name:fc05c42a5bd6` | Real names are off. Connect again with them on |

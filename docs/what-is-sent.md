@@ -37,6 +37,10 @@ is what an answer can hold:
 | How a workflow runs: spend per agent and step, which agent hands work to which, how often it loops back, the order of an agent's steps and how often each ran, and what the traces lack | As counts, amounts and our own words, with the names above | The same |
 | Prompts, replies, tool output, file names and paths | Never | Never |
 
+You add it to the agent yourself: with a command, or with the Connect button of
+`profiler-client app`, which runs the agent's own `mcp add` command and
+sends nothing. Real names are off there until you tick the box.
+
 It reads only files in the folders you give with `--allow`, and never through a
 symlink. The agent can't change the folders or the name setting. It can call
 `forget`, which deletes one report's name list and event references from this
