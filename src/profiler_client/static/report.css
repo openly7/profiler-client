@@ -503,6 +503,7 @@
 .sheet .fl-router text { fill: var(--o7-on-accent); font: 700 13px var(--sans); }
 .sheet .fl-router.is-live rect { fill: var(--carbon-deep); }
 .sheet .fl-dec rect { fill: var(--sheet); stroke: var(--carbon); stroke-width: 1.5; stroke-dasharray: 4 3; }
+.sheet .fl-svg .fl-chip .t1 { font-size: 11px; }
 .sheet .fl-agent .fl-bg { fill: var(--sheet); }
 .sheet .fl-agent .fl-tint { fill: var(--carbon); }
 .sheet .fl-agent .fl-edge { fill: none; stroke: var(--rule); stroke-width: 1.2; }
