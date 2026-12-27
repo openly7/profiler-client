@@ -37,7 +37,9 @@ is what an answer can hold:
 | Prompts, replies, tool output, file names and paths | Never | Never |
 
 It reads only files in the folders you give with `--allow`, and never through a
-symlink. The agent can't change the folders or the name setting. This covers
+symlink. The agent can't change the folders or the name setting. It can call
+`forget`, which deletes one report's name list and event references from this
+machine, so refuse that call if you didn't ask for it. This covers
 only what these tools answer: a coding agent that can open files itself may
 still read a report or a trace file without them.
 
