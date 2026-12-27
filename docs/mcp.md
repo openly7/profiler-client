@@ -98,7 +98,10 @@ when you connect it, and the agent can't change them:
 Prompts, replies and input values are never in an answer: a value is always a
 pseudonym, in both modes. This covers only what these tools answer. A coding
 agent that can open files itself may still read the report or your traces
-without them.
+without them. The list that turns pseudonyms back into your names is on this
+computer too, in `~/.local/share/profiler-client/names/`, so an agent that opens
+it can match the names. If that matters to you, don't let the agent read that
+folder.
 
 [What the client can send](what-is-sent.md#mcp-what-your-coding-agent-gets)
 lists it in full.
