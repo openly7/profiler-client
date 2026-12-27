@@ -114,7 +114,7 @@ replaced by pseudonyms, is sent to Openly7. The report comes back here and is sh
   <p class="note" id="changing" hidden></p>
   <div id="keptList" hidden><p class="note">Names sent as they are, as the seal lists them:</p><ul></ul></div>
   <label class="field">Openly7 client token <input type="password" id="token" autocomplete="off" placeholder="pc_…"></label>
-  <p class="note">Make one on the Openly7 site under Client tokens. It is kept in this app's memory only, never saved.</p>
+  <p class="note">Make one on the Openly7 site under Client tokens. It is kept in this app's memory only, never saved. Paste it only here, never in a chat with a coding agent.</p>
   <div class="prices">
     <label class="field">$ per 1M input tokens <input type="number" id="priceIn" min="0" step="any"></label>
     <label class="field">$ per 1M output tokens <input type="number" id="priceOut" min="0" step="any"></label>
@@ -315,6 +315,10 @@ replaced by pseudonyms, is sent to Openly7. The report comes back here and is sh
     }));
   }
 
+  // the message that asks for the prices goes once both are given, and comes back if one is cleared
+  const pricesAsked = () => { $('pricesNeeded').hidden = !needsPrices || ($('priceIn').value !== '' && $('priceOut').value !== ''); };
+  for (const id of ['priceIn', 'priceOut']) $(id).addEventListener('input', () => { sendWithoutCost = false; pricesAsked(); say('sendError'); });
+
   $('prepare').addEventListener('click', async () => {
     say('prepareError');
     if (!chosen.length && !given) return say('prepareError', 'Choose at least one trace file.');
@@ -348,7 +352,7 @@ replaced by pseudonyms, is sent to Openly7. The report comes back here and is sh
       showSent(out, options.llm_inputs);
       needsPrices = Boolean(out.needs_prices);
       sendWithoutCost = false;
-      $('pricesNeeded').hidden = !needsPrices;
+      pricesAsked();
       if (out.prices_file) {
         document.querySelector('.prices').hidden = true;
         $('pricesNote').textContent = `Prices from --prices-file for: ${out.prices_file.join(', ')}.`;
@@ -428,7 +432,9 @@ replaced by pseudonyms, is sent to Openly7. The report comes back here and is sh
       $('agentOther').hidden = false;
       $('agentOther').open = !out.connected;
       const name = b.textContent.replace('Connect ', '');
-      return out.connected ? `Connected. Start ${name} again, in any folder, and ask: "Use the openly7 tools: what should I fix first?"`
+      const shown = out.names === 'real' ? 'It sees your real names.'
+        : 'It sees codes such as h:1a2b3c4d5e6f, not your real names: to change that, tick the box above and connect again.';
+      return out.connected ? `Connected. ${shown} Start ${name} again, in any folder, and ask: "Use the openly7 tools: what should I fix first?"`
         + (out.has_report ? '' : ' You have not opened a report on this computer yet, so make one here first.') : 'The server works. Add it by hand:';
     }));
   $('disconnect').addEventListener('click', () => agent('/api/disconnect', {}, 'Disconnecting…', out =>
