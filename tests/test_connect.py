@@ -147,6 +147,64 @@ def test_a_program_in_the_current_folder_is_never_run(home, tmp_path, monkeypatc
     assert connect.program("claude") is None and connect.program("codex") is None
 
 
+@pytest.fixture
+def without_mcp(home, monkeypatch):
+    """No ``mcp`` package until a stand-in pip is asked for it; what pip was run with, and how it answers."""
+    real_find, real_run = connect.importlib.util.find_spec, connect._run
+    ran, answer = [], {"code": 0, "err": "", "adds": True}
+
+    def run(command, seconds, **options):
+        if command[1:3] != ["-m", "pip"]:
+            return real_run(command, seconds, **options)
+        ran.append(command)
+        return subprocess.CompletedProcess(command, answer["code"], "", answer["err"])
+
+    def find(name, *rest):
+        if name == "mcp":
+            return object() if ran and answer["adds"] else None
+        return real_find(name, *rest)
+
+    monkeypatch.setattr(connect, "_run", run)
+    monkeypatch.setattr(connect.importlib.util, "find_spec", find)
+    return ran, answer
+
+
+def test_the_page_installs_the_missing_package_only_when_asked(local, agents, without_mcp):  # noqa: F811
+    ran, _ = without_mcp
+    assert "pip install" in json.loads(request(local, "GET", "/api/connect")[2])["missing"]
+    for refused in ({"cookie": False}, {"origin": False}):
+        assert request(local, "POST", "/api/connect/install", {}, **refused)[0] == 403
+    assert request(local, "GET", "/api/connect/install")[0] == 404 and ran == []
+    code, _, answer = request(local, "POST", "/api/connect/install", {"package": "other"})
+    assert code == 200 and json.loads(answer) == {"agents": {"claude": "Claude Code", "codex": "Codex"}, "missing": None}
+    assert [c[0] for c in ran] == [sys.executable] and ran[0][-1] == connect.MCP_PACKAGE and "other" not in ran[0]
+    assert request(local, "POST", "/api/connect/install", {})[0] == 200 and len(ran) == 1  # it is there already
+
+
+def test_a_failed_install_says_why_and_what_to_run(without_mcp, monkeypatch):
+    _, answer = without_mcp
+    answer.update(code=1, adds=False, err="ERROR: No matching distribution found\nsome hint")
+    with pytest.raises(ValueError, match="not installed: No matching distribution found. .*pip install"):
+        connect.install()
+    answer.update(code=0)  # pip says it worked, and this Python still doesn't have it
+    with pytest.raises(ValueError, match="not installed"):
+        connect.install()
+
+    def slow(command, seconds, **options):
+        raise subprocess.TimeoutExpired(command, seconds)
+    monkeypatch.setattr(connect, "_run", slow)
+    with pytest.raises(ValueError, match="too long.*pip install"):
+        connect.install()
+    monkeypatch.setattr(connect.importlib.util, "find_spec", lambda name: None)
+    with pytest.raises(ValueError, match="has no pip"):
+        connect.install()
+
+
+def test_what_the_page_installs_is_the_mcp_extra():
+    text = (Path(__file__).parents[1] / "pyproject.toml").read_text(encoding="utf-8")
+    assert f'mcp = ["{connect.MCP_PACKAGE}"]' in text
+
+
 def test_a_path_cmd_would_read_as_a_command_is_refused(tmp_path, monkeypatch):
     monkeypatch.setattr(connect, "program", lambda agent: tmp_path / "claude.cmd")
     with pytest.raises(ValueError, match="would read as a command"):
@@ -175,3 +233,4 @@ def test_the_page_offers_it_with_names_hidden():
     assert 'id="agentMenu"' in page and 'id="disconnect"' in page
     assert all(f'data-agent="{a}" hidden>Connect {label}<' in page for a, (label, _, _) in connect.AGENTS.items())
     assert '<input type="checkbox" id="agentNames">' in page  # not ticked
+    assert '<div id="agentMissing" hidden>' in page and 'id="agentInstall">Install it<' in page

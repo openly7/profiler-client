@@ -8,8 +8,11 @@ A short list for the privacy notice. It covers profiler-client v0.61.0
 
 ## Only one command sends anything
 
-`profiler-client app` is the only command that opens a network connection. The
-others work on this machine only: `prepare`, `check`, `validate`, `inspect`,
+`profiler-client app` is the only command that opens a network connection. It
+sends your dataset when you press Send, and it can download one Python package:
+if `mcp` is missing and you press **Install it**, the page runs `pip install`
+for it, which holds nothing about your traces, reports or names. The other
+commands work on this machine only: `prepare`, `check`, `validate`, `inspect`,
 `open`, `show-event`, `names`, `forget`, `mcp` and `version`. `prepare` writes
 a dataset directory, and nothing leaves until you send it, either with `app` or
 by uploading `events.jsonl` on the site yourself. `mcp` answers a coding agent

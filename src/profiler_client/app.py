@@ -453,6 +453,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, connect.state())
             if self.command == "POST" and url.path.startswith("/api/"):
                 body = self._body()
+                if url.path == "/api/connect/install":
+                    with self.server.connecting:
+                        return self._json(200, connect.install())
                 if url.path in ("/api/connect", "/api/disconnect"):
                     with self.server.connecting:  # not the session's lock: starting the agent's program takes seconds
                         return self._json(200, connect.disconnect() if url.path == "/api/disconnect"

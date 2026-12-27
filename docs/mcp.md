@@ -10,7 +10,9 @@ It works on Linux, Windows and Mac, with Python 3.10 or later.
 
 ## What you need
 
-Install the client with the `mcp` extra:
+The client, and one more package, `mcp`. If it is missing, the page in the
+steps below has an **Install it** button that adds it with pip. To install
+both at once:
 
 ```
 pip install 'profiler-client[mcp] @ https://github.com/openly7/profiler-client/archive/refs/tags/<version>.tar.gz'
@@ -145,7 +147,7 @@ lists it in full.
 
 | What you see | What to do |
 | --- | --- |
-| "One package is missing" | Run the command the page shows, then start the app again |
+| "One package is missing" | Press **Install it**. If that fails, run the command the page shows and reload the page |
 | No button for your agent | The app didn't find it. Install it, or use **Set up by hand** |
 | The agent doesn't have the tools | Start it again. Then `/mcp` in the agent, or `claude mcp list` or `codex mcp list` in a terminal, shows the servers |
 | "This file is outside the folders this server may read" | The file is not in your home folder. Move it there, or add its folder with **Set up by hand** |
