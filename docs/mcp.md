@@ -81,6 +81,41 @@ The agent picks from these tools:
 | `report_quality` | the report's grade, what your traces lack, what that hides and what to record next time, and what the client leaves out on purpose |
 | `forget` | deletes the name list, event references and kept copy of one report's datasets, like `forget` |
 
+## From traces to answers with one prompt
+
+Connect the agent first, then paste this. Put your own file, ZIP or folder in
+the second line:
+
+```
+Make an Openly7 report from my traces and help me read it.
+My traces: ~/traces
+
+1. If that is a file or a folder of files, grade them with the openly7 tool
+   check_traces and tell me what is missing. Skip this for a ZIP.
+2. Run this in the background and leave it running, with my path in quotes:
+   profiler-client app "<my traces>"
+   It opens a page in my browser with the files prepared. Tell me to read what
+   will be sent, paste my client token there and press Send. Never ask me for
+   the token, and don't send anything yourself.
+3. Wait until the command prints "The report is ready". The report opens in my
+   browser.
+4. Then use the openly7 tools, with no path, to answer:
+   - What should I fix first, and how much does it save?
+   - Where does the money go, by agent and by step?
+   - What do I save if I do the first three fixes together?
+
+Don't open the trace files or the report yourself: use the tools.
+```
+
+Change the questions in step 4 to your own. For a server of your own, add
+`--server http://localhost:<port>` to the command.
+
+**You press Send.** The files are read and prepared on your computer, and
+nothing is sent before that. The agent may ask you to approve the command,
+because it opens your browser. If it can't run a command in the background, run
+it yourself in a terminal and tell the agent when the report is open. Stop the
+command when you are done: that deletes the files it copied.
+
 ## What the agent sees
 
 What a tool answers is read by the coding agent and **goes to the model behind
@@ -115,4 +150,5 @@ lists it in full.
 | The agent doesn't have the tools | Start it again. Then `/mcp` in the agent, or `claude mcp list` or `codex mcp list` in a terminal, shows the servers |
 | "This file is outside the folders this server may read" | The file is not in your home folder. Move it there, or add its folder with **Set up by hand** |
 | "No report was opened on this computer yet" | Open one in `profiler-client app` or with `profiler-client open`, or name the file |
+| The agent stops the command, or waits for it to end | Ask it to run the command in the background, or run it yourself in a terminal |
 | Names look like `name:fc05c42a5bd6` | Real names are off. Connect again with them on |

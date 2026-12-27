@@ -200,6 +200,7 @@ replaced by pseudonyms, is sent to Openly7. The report comes back here and is sh
 
   // files are added up over several choices; the first choice after a dataset was prepared starts over
   let chosen = [], prepared = false;
+  let given = null;  // the files named on the command line, which the app reads itself
   // tokens but no cost: Send with the price boxes empty asks once before it sends
   let needsPrices = false, sendWithoutCost = false;
   const pathOf = f => f.fromFolder || f.webkitRelativePath || f.name;
@@ -207,19 +208,21 @@ replaced by pseudonyms, is sent to Openly7. The report comes back here and is sh
   const size = n => n < 1e6 ? `${Math.max(1, Math.round(n / 1e3)).toLocaleString()} KB` : `${(n / 1e6).toLocaleString(undefined, { maximumFractionDigits: 1 })} MB`;
   function showChosen() {
     const total = size(chosen.reduce((sum, f) => sum + f.size, 0));
-    say('chosen', !chosen.length ? 'Choose your trace files, or drop them here'
+    if (given) say('chosen', `${given.files === 1 ? given.name : `${given.files.toLocaleString()} files chosen`} (${size(given.bytes)})`);
+    else say('chosen', !chosen.length ? 'Choose your trace files, or drop them here'
       : `${chosen.length === 1 ? pathOf(chosen[0]) : `${chosen.length.toLocaleString()} files chosen`} (${total})`);
-    $('clear').hidden = !chosen.length;
+    $('clear').hidden = !chosen.length && !given;
   }
   function choose(list) {
     if (prepared) chosen = [];
     prepared = false;
+    given = null;
     const have = new Set(chosen.map(sameFile));
     chosen.push(...[...list].filter(f => !have.has(sameFile(f))));
     showChosen();
     say('prepareError');
   }
-  function clear() { chosen = []; prepared = false; showChosen(); say('prepareError'); }
+  function clear() { chosen = []; prepared = false; given = null; showChosen(); say('prepareError'); }
   // of a folder, only what can be a trace: other files beside them are not read
   const traces = list => list.filter(f => /\.(jsonl?|zip)$/i.test(f.name) && !f.name.startsWith('.'));
   function chooseFolder(list) {
@@ -304,20 +307,20 @@ replaced by pseudonyms, is sent to Openly7. The report comes back here and is sh
 
   $('prepare').addEventListener('click', async () => {
     say('prepareError');
-    if (!chosen.length) return say('prepareError', 'Choose at least one trace file.');
+    if (!chosen.length && !given) return say('prepareError', 'Choose at least one trace file.');
     $('prepare').disabled = true;
     $('submit').disabled = true;
     showSent(null);
     const picking = ['files', 'folder', 'pickFolder', 'clear'];
     for (const id of picking) $(id).disabled = true;
     try {
-      await call('POST', '/api/reset', {});
+      if (!given) await call('POST', '/api/reset', {});
       for (const [i, f] of chosen.entries()) {
         say('preparing', `Copying ${(i + 1).toLocaleString()} of ${chosen.length.toLocaleString()}: ${pathOf(f)}`);
         await call('PUT', `/api/raw?name=${encodeURIComponent(pathOf(f))}`, f);
       }
       say('preparing', 'Preparing…');
-      const options = { keep_names: $('keepNames').checked, llm_inputs: $('llmInputs').checked };
+      const options = { keep_names: $('keepNames').checked, llm_inputs: $('llmInputs').checked, given: Boolean(given) };
       const out = await call('POST', '/api/prepare', options);
       prepared = true;
       say('summary', `Prepared ${out.sessions.toLocaleString()} session(s), ${out.events.toLocaleString()} events`
@@ -437,7 +440,13 @@ replaced by pseudonyms, is sent to Openly7. The report comes back here and is sh
   async function resume() {
     const s = await call('GET', '/api/status').catch(() => ({}));
     $('lastReport').hidden = !s.report;
-    if ($('choose').hidden || !['QUEUED', 'RUNNING'].includes(s.status)) return;
+    if ($('choose').hidden) return;
+    if (s.given && !prepared && !chosen.length) {  // named on the command line: prepared at once, sent only by Send
+      given = s.given;
+      showChosen();
+      return $('prepare').click();
+    }
+    if (!['QUEUED', 'RUNNING'].includes(s.status)) return;
     step('wait');
     finish(s).catch(e => { step('choose'); say('prepareError', e.message); });
   }

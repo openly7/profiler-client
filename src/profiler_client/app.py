@@ -102,6 +102,34 @@ def safe_name(name: str) -> str:
     return base
 
 
+def given_files(paths: list[str]) -> list[tuple[Path, str]]:
+    """The trace files at ``paths`` (files, ZIPs or folders) and what the page calls each. Of a folder, only what
+    can be a trace, as when it is chosen on the page; symlinks are refused, and left out inside a folder."""
+    found: list[tuple[Path, str]] = []
+    for text in paths:
+        path = Path(os.path.abspath(os.path.expanduser(text)))
+        if path.is_symlink():
+            raise ValueError(f"{text} is a symlink; give the file or folder itself")
+        if path.is_dir():
+            before = len(found)
+            for folder, inside, names in os.walk(path):
+                inside.sort()
+                for name in sorted(names):
+                    file = Path(folder, name)
+                    if name.lower().endswith((*TRACE_SUFFIXES, ".zip")) and not name.startswith(".") \
+                            and file.is_file() and not file.is_symlink():
+                        found.append((file, f"{path.name}/{file.relative_to(path).as_posix()}"))
+                if len(found) > MAX_ZIP_FILES:
+                    raise ValueError(f"{text} has more than {MAX_ZIP_FILES:,} trace files; give a smaller folder")
+            if len(found) == before:
+                raise ValueError(f"{text} has no .json, .jsonl or .zip file")
+        elif path.is_file():
+            found.append((path, path.name))
+        else:
+            raise ValueError(f"there is no file or folder {text}")
+    return list({file: (file, label) for file, label in found}.values())
+
+
 class Openly7:
     """The few calls to the Openly7 API the app makes, with a client token."""
 
@@ -167,8 +195,10 @@ class Session:
     """What one run of the app holds: the files chosen, the dataset made
     from them, the job and the report. One user, so one lock."""
 
-    def __init__(self, workdir: Path, origin: str, prices: token_prices.Prices | None = None) -> None:
+    def __init__(self, workdir: Path, origin: str, prices: token_prices.Prices | None = None,
+                 given: list[tuple[Path, str]] | None = None) -> None:
         self.lock = threading.Lock()
+        self.given = given or []  # the files named on the command line, until others are chosen on the page
         self.workdir, self.origin = workdir, origin
         self.prices = prices  # from --prices-file, as the trace names the models
         self.prices_param: list[float] | dict[str, list[float]] | None = None  # as the dataset names them
@@ -240,6 +270,13 @@ class Session:
         finally:
             archive.unlink()
 
+    def add_given(self) -> None:
+        """Copy the files named on the command line, as the page copies the ones chosen on it."""
+        self.clear_raw()
+        for path, label in self.given:
+            with open(path, "rb") as body:
+                self.add_raw(label, os.fstat(body.fileno()).st_size, body)
+
     def prepare(self, keep_names: bool, llm_inputs: bool) -> dict:
         paths = [p for p in self.names if p.exists()]  # in the order they were added; an opened ZIP is gone
         if not paths:
@@ -294,13 +331,16 @@ class Session:
             raise RemoteError(f"Openly7 did not accept the dataset: {stored.get('reason') or stored.get('status')}")
         job = self.remote.start_overview(stored["id"], prices, self.changing)
         self.job_id, self.report_json, self.report_html = job["id"], None, None
+        print("Sent. Openly7 is making the report.", flush=True)
         return {"status": job["status"]}
 
     def status(self) -> dict:
         if self.report_html is not None:
             return {"status": "COMPLETED", "report": True}
         if self.remote is None or self.job_id is None:
-            return {"status": None}
+            given = {"files": len(self.given), "name": self.given[0][1],
+                     "bytes": sum(path.stat().st_size for path, _ in self.given)} if self.given else None
+            return {"status": None, "given": given}
         job = self.remote.job(self.job_id)
         if job["status"] == "COMPLETED" and job.get("result_id"):
             raw = self.remote.result(job["result_id"])
@@ -309,7 +349,11 @@ class Session:
             self.report_json = raw
             self.report_html = render_html(report, report_title(report, "Your report"),
                                            restored=len(found), app=True)
+            # a coding agent that started the app waits for this line
+            print("The report is ready, and opens in the browser.", flush=True)
             return {"status": "COMPLETED", "report": True}
+        if job["status"] in ("FAILED", "EXPIRED", "CANCELLED"):
+            print(f"There is no report: the analysis {job['status'].lower()}. The page says more.", flush=True)
         return {"status": job["status"], "error": job.get("error")}
 
 
@@ -402,6 +446,7 @@ class Handler(BaseHTTPRequestHandler):
                 if length < 0:
                     raise ValueError("send the file with its length")
                 with session.lock:
+                    session.given = []
                     session.add_raw(query.get("name", [""])[0], length, self.rfile)
                 return self._json(200, {"ok": True})
             if route == ("GET", "/api/connect"):
@@ -417,6 +462,8 @@ class Handler(BaseHTTPRequestHandler):
                         session.clear_raw()
                         return self._json(200, {"ok": True})
                     if url.path == "/api/prepare":
+                        if body.get("given") is True:
+                            session.add_given()
                         return self._json(200, session.prepare(body.get("keep_names") is True,
                                                                body.get("llm_inputs") is True))
                     if url.path == "/api/submit":
@@ -494,8 +541,10 @@ def delete_on_console_close(workdir: Path):
     return handler
 
 
-def serve(server: str, port: int = 0, open_browser: bool = True, prices: token_prices.Prices | None = None) -> None:
+def serve(server: str, port: int = 0, open_browser: bool = True, prices: token_prices.Prices | None = None,
+          files: list[str] | None = None) -> None:
     origin = server_origin(server)
+    given = given_files(files or [])
     signal.signal(signal.SIGTERM, _stop)
     if hasattr(signal, "SIGBREAK"):  # Windows: Ctrl-Break
         signal.signal(signal.SIGBREAK, _stop)
@@ -503,7 +552,7 @@ def serve(server: str, port: int = 0, open_browser: bool = True, prices: token_p
     workdir = workdirs.make()  # mode 0700
     _on_close = delete_on_console_close(workdir) if os.name == "nt" else None  # kept alive while serving
     try:
-        httpd = AppServer(port, Session(workdir, origin, prices))
+        httpd = AppServer(port, Session(workdir, origin, prices, given))
         print(f"profiler-client app, sending to {origin}\n\n  {httpd.url}\n\n"
               "Open that address in your browser. Ctrl-C stops the app and deletes the files it copied.", flush=True)
         if open_browser:

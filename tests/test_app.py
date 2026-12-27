@@ -10,13 +10,14 @@ import sys
 import threading
 import urllib.error
 import urllib.request
+import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
-from conftest import CANARIES
+from conftest import CANARIES, SYMLINKS
 
-from profiler_client import app, declare, report
+from profiler_client import app, cli, declare, report
 from profiler_client.dataset import PrepareError, read_sealed
 
 CLIENT_TOKEN = "pc_" + "k" * 40
@@ -648,3 +649,73 @@ def run_through_prepare(local, path, options=None):
     code, _, body = request(local, "POST", "/api/prepare", options or {})
     assert code == 200, body
     return json.loads(body)
+
+
+# --- files named on the command line ---
+
+def test_files_named_when_it_starts_are_prepared_and_sent_only_on_send(local, openly7, transcript_file, tmp_path, capsys):
+    traces = tmp_path / "my traces"
+    (traces / "sub").mkdir(parents=True)
+    (traces / "sub" / "one.jsonl").write_bytes(transcript_file.read_bytes())
+    (traces / "notes.txt").write_text("not a trace", encoding="utf-8")
+    (traces / ".hidden.json").write_text("{}", encoding="utf-8")
+    with zipfile.ZipFile(traces / "more.zip", "w") as z:
+        z.writestr("two.jsonl", transcript_file.read_bytes() + b"\n")
+    local.session.given = app.given_files([str(traces)])
+    given = json.loads(request(local, "GET", "/api/status")[2])["given"]
+    assert given["files"] == 2 and given["name"] == "my traces/more.zip" and given["bytes"] > 0
+
+    code, _, body = request(local, "POST", "/api/prepare", {"given": True})
+    assert code == 200 and json.loads(body)["files"] >= 1, body
+    assert openly7.seen == []  # prepared here, and nothing sent
+    assert request(local, "POST", "/api/prepare", {"given": True, "keep_names": True})[0] == 200  # again, with an option
+    assert request(local, "POST", "/api/submit", {"token": CLIENT_TOKEN, "prices": [1.25, 10]})[0] == 200
+    for _ in range(2):
+        status = json.loads(request(local, "GET", "/api/status")[2])
+    assert status == {"status": "COMPLETED", "report": True}
+    # what a coding agent that started the app reads: no token, no name, and the report only once it is there
+    assert capsys.readouterr().out.splitlines() == ["Sent. Openly7 is making the report.",
+                                                    "The report is ready, and opens in the browser."]
+
+
+def test_files_chosen_on_the_page_replace_the_ones_named_when_it_started(local, transcript_file, tmp_path):
+    local.session.given = app.given_files([str(transcript_file)])
+    assert request(local, "PUT", "/api/raw?name=other.jsonl", transcript_file.read_bytes())[0] == 200
+    assert json.loads(request(local, "GET", "/api/status")[2]) == {"status": None, "given": None}
+    assert request(local, "POST", "/api/prepare", {})[0] == 200
+
+
+def test_given_files_are_files_zips_and_folders_that_exist(tmp_path, monkeypatch):
+    (tmp_path / "empty").mkdir()
+    (tmp_path / "a.log").write_text("x", encoding="utf-8")
+    (tmp_path / "b.json").write_text("{}", encoding="utf-8")
+    assert app.given_files([str(tmp_path / "a.log")]) == [(tmp_path / "a.log", "a.log")]  # named, so tried
+    assert len(app.given_files([str(tmp_path / "b.json"), str(tmp_path)])) == 1  # the same file once
+    with pytest.raises(ValueError, match="no .json, .jsonl or .zip"):
+        app.given_files([str(tmp_path / "empty")])
+    with pytest.raises(ValueError, match="no file or folder"):
+        app.given_files([str(tmp_path / "none")])
+    monkeypatch.setattr(app, "MAX_ZIP_FILES", 0)
+    with pytest.raises(ValueError, match="smaller folder"):
+        app.given_files([str(tmp_path)])
+    assert cli.main(["app", "--no-browser", str(tmp_path / "none")]) == 1  # said before a page opens
+
+
+@SYMLINKS
+def test_given_symlinks_are_refused_and_left_out_of_a_folder(tmp_path):
+    (tmp_path / "in").mkdir()
+    (tmp_path / "real.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "in" / "kept.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "in" / "link.json").symlink_to(tmp_path / "real.json")
+    (tmp_path / "in" / "up").symlink_to(tmp_path)
+    assert [label for _, label in app.given_files([str(tmp_path / "in")])] == ["in/kept.json"]
+    with pytest.raises(ValueError, match="symlink"):
+        app.given_files([str(tmp_path / "in" / "link.json")])
+
+
+@pytest.mark.parametrize("status", ["FAILED", "EXPIRED"])
+def test_an_analysis_that_ends_without_a_report_is_said_on_the_terminal(local, monkeypatch, capsys, status):
+    local.session.remote, local.session.job_id = app.Openly7("http://127.0.0.1:1", CLIENT_TOKEN), "j1"
+    monkeypatch.setattr(local.session.remote, "job", lambda job: {"status": status, "error": "why"})
+    assert json.loads(request(local, "GET", "/api/status")[2])["status"] == status
+    assert capsys.readouterr().out == f"There is no report: the analysis {status.lower()}. The page says more.\n"

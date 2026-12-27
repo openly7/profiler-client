@@ -27,6 +27,7 @@ work on the client itself, install it from a clone (see Development).
 
 ```
 profiler-client app   # opens a page on this computer: choose files, prepare, send, see the report
+profiler-client app ~/traces   # the same page, with a file, ZIP or folder already prepared
 profiler-client check ~/.claude/projects/<project>/*.jsonl   # what the analysis can find, before preparing
 profiler-client prepare ~/.claude/projects/<project>/<session>.jsonl -o analysis-ready
 profiler-client prepare ~/.codex/sessions/2026/10/18/rollout-*.jsonl -o analysis-ready
@@ -136,7 +137,8 @@ profiler-client app   # then choose "Connect your coding agent" in the menu
 
 What it answers **goes to the model behind the agent**. It shows
 pseudonyms instead of your names unless you choose otherwise. **[The guide](docs/mcp.md)** has the steps for Linux, Windows and
-Mac, the commands to connect it by hand, what to ask, and what the agent sees.
+Mac, the commands to connect it by hand, what to ask, what the agent sees, and one prompt that goes from your traces to
+the report and its answers.
 
 `prepare` reads only the files you name: directories and symlinks are
 refused, and it prints the list before reading. Several files make one
