@@ -62,7 +62,7 @@ SAVINGS_NOTE = ("A saving is the recorded cost of the calls a change would remov
 
 INSTRUCTIONS = (
     "Reads AI agent traces and Openly7 reports on this machine. Start with list_findings on the report "
-    "and show fix_first; then get_finding for one finding's rule or decision table. explain_costs says where the money "
+    "and show fix_first in its order, which is the report's: its first entry is what to fix first; then get_finding for one finding's rule or decision table. explain_costs says where the money "
     "goes, show_flow how the agents hand work over and loop, plan_fixes what several findings save together and what to "
     "check before each, and report_quality what the report can't tell. Never add up savings yourself: use plan_fixes. "
     "Don't open the report file yourself: these tools hide or shorten what the user chose to, and the file doesn't. If they "
@@ -140,6 +140,7 @@ PLAN_RANGE = ("Some of these findings may remove the same calls, and the report 
               "together is between the two figures.")
 LAST_REPORT = "the report profiler-client showed last, on {}"
 GIVEN_REPORT = "the file given as report, saved on {}. It may not be the one profiler-client showed last"
+_UNNAMED_TURN = re.compile(r"llm_call ← ")  # a model call without a name of its own, by the step before it
 SAME_CALLS = ("More than one of these findings is about the same model call. Each of them replaces it, so one is enough: "
               "their savings don't add up.")
 STEP_SAVING_NOTE = ("A step's replaceable_usd can be more than its own spend: it can include the model call that chose "
@@ -975,30 +976,58 @@ class Tools:
         }
 
     def _fix_first(self, r: Report, numbers) -> list[dict]:
-        """The report's own next steps, the largest saving first, each with the id of its finding."""
-        steps = []
+        """What to do first, as the report's page ranks it: the headline's findings, low risk first, then by saving.
+
+        The same decision in several workflows is one fix, and so are one agent's unnamed LLM turns. The headline
+        counts each call once, so a fix's saving is the sum of its findings. After them come the report's next steps
+        that need an answer first, but not on a step that one of the fixes already covers."""
+        fixes: dict[tuple, list[tuple[int, int, dict]]] = {}
         for n in numbers:
-            for s in _dicts(r.summary(n).get("next_steps")):
-                same = ("type", "nodes", "title", "observations")
-                # one next step can stand for an agent's several LLM turns: its saving is theirs together
-                row = next((i for i, f in enumerate(r.findings(n)) if all(f.get(k) == s.get(k) for k in same)), None)
-                turns = [i + 1 for i, f in enumerate(r.findings(n)) if f.get("type") == s.get("type") and any(
-                    all(f.get(k) == t.get(k) for k in ("title", "saving", "observations", "evidence"))
-                    for t in _dicts(s.get("turns")))]
-                steps.append({
-                    "finding": None if row is None else f"{n}-{row + 1}",
-                    "all_its_findings": [f"{n}-{i}" for i in turns[:MAX_PLAN]] if len(turns) > 1 else None,
-                    "workflow": n,
-                    "what_to_do": KINDS.get(s.get("type"), OTHER_KIND)[0],
-                    "steps": [r.shown.name(x) for x in _list(s.get("nodes"))[:MAX_STEPS]],
-                    "agent": r.shown.name(s.get("agent")),
-                    "saving_usd": _number(s.get("saving")),
-                    "saving_covers_llm_turns": len(_dicts(s.get("turns"))) or None,
-                    "risk": _known(s.get("risk"), RISKS),
-                    "next": NEXT.get(s["step"]) if isinstance(s.get("step"), str) else None,
-                })
-        steps.sort(key=lambda s: -(s["saving_usd"] or 0))
-        return [{k: v for k, v in s.items() if v is not None} for s in steps[:FIX_FIRST]]
+            for row, f in enumerate(r.findings(n)):
+                if f.get("counted") is True and _number(f.get("saving")):
+                    steps = tuple(map(str, _list(f.get("nodes"))))
+                    unnamed = len(steps) == 1 and _UNNAMED_TURN.match(steps[0])
+                    same = (n, f"turns of {r.agent(n, f)}") if unnamed else (None, steps)
+                    fixes.setdefault((str(f.get("type")), str(f.get("risk")), *same), []).append((n, row, f))
+        out = [self._fix(r, found) for found in fixes.values()]
+        out.sort(key=lambda s: (RISKS.index(s["risk"]) if "risk" in s else 1, -s["saving_usd"]))
+        covered = {(n, str(x)) for found in fixes.values() for n, _, f in found for x in _list(f.get("nodes"))}
+        later = [(n, s) for n in numbers for s in _dicts(r.summary(n).get("next_steps"))
+                 if not fixes or s.get("step") in ("declare", "investigate")
+                 and not any((n, str(x)) in covered for x in _list(s.get("nodes")))]
+        later.sort(key=lambda x: -(_number(x[1].get("saving")) or 0))
+        for n, s in later:
+            same = ("type", "nodes", "title", "observations")
+            row = next((i for i, f in enumerate(r.findings(n)) if all(f.get(k) == s.get(k) for k in same)), None)
+            if row is not None:
+                out.append(self._fix(r, [(n, row, r.findings(n)[row])], s.get("step")))
+        return out[:FIX_FIRST]
+
+    def _fix(self, r: Report, found: list[tuple[int, int, dict]], step: Any = None) -> dict:
+        """One entry of fix_first, from the findings it is made of."""
+        found = sorted(found, key=lambda x: -(_number(x[2].get("saving")) or 0))
+        n, row, f = found[0]
+        steps = list(dict.fromkeys(str(x) for _, _, g in found for x in _list(g.get("nodes"))))
+        agents = {r.agent(m, g) for m, _, g in found}
+        in_workflows: dict[int, float] = {}
+        for m, _, g in found:
+            in_workflows[m] = in_workflows.get(m, 0) + (_number(g.get("saving")) or 0)
+        risk = _known(f.get("risk"), RISKS)
+        out = {
+            "finding": f"{n}-{row + 1}",
+            "all_its_findings": [f"{m}-{i + 1}" for m, i, _ in found[:MAX_PLAN]] if len(found) > 1 else None,
+            "workflow": n if len(in_workflows) == 1 else None,
+            "workflows": [{"workflow": m, "saving_usd": _number(v)} for m, v in in_workflows.items()]
+            if len(in_workflows) > 1 else None,
+            "what_to_do": KINDS.get(f.get("type"), OTHER_KIND)[0],
+            "steps": [r.shown.name(x) for x in steps[:MAX_STEPS]],
+            "agent": r.shown.name(agents.pop()) if len(agents) == 1 else None,
+            "saving_usd": _number(sum(in_workflows.values())) or None,
+            "times": _number(sum(_number(g.get("observations")) or 0 for _, _, g in found)),
+            "risk": risk,
+            "next": NEXT.get(step) if isinstance(step, str) else NEXT["replay" if risk == "low" else "review"],
+        }
+        return {k: v for k, v in out.items() if v is not None}
 
     def _rule(self, r: Report, number: int, f: dict, details: dict) -> dict | None:
         """The rule or decision table behind a finding, or None when this report doesn't hold one for it."""

@@ -100,10 +100,17 @@ def test_lists_what_to_fix_first_from_a_downloaded_report(tmp_path, which):
     assert out["findings_total"] == sum(len(s["findings"]) for s in summaries)
     assert [w["replaceable_usd"] for w in out["workflows"]] == [
         pytest.approx(s["replaceable"]["cost"], abs=1e-4) for s in summaries]
-    steps = sorted((n["saving"] or 0 for s in summaries for n in s["next_steps"]), reverse=True)[:5]
-    assert [s.get("saving_usd") or 0 for s in out["fix_first"]] == pytest.approx(steps, abs=1e-4)
-    for step in out["fix_first"]:  # each leads to its own finding
-        assert Tools([tmp_path]).get_finding(step["finding"], path)["steps"] == step["steps"]
+    counted = {f"{n}-{i}": f["saving"] for n, s in enumerate(summaries, 1) for i, f in enumerate(s["findings"], 1) if f["counted"]}
+    priced = [s for s in out["fix_first"] if set(s.get("all_its_findings", [s["finding"]])) <= set(counted)]
+    assert priced == out["fix_first"][:len(priced)] and bool(priced) is bool(counted)  # the headline's findings first
+    order = [(mcp_server.RISKS.index(s["risk"]), -s["saving_usd"]) for s in priced]
+    assert order == sorted(order)  # as the page: low risk, then the larger saving
+    for step in out["fix_first"]:  # each leads to its own findings
+        ids = step.get("all_its_findings", [step["finding"]])
+        steps = [x for i in ids for x in Tools([tmp_path]).get_finding(i, path)["steps"]]
+        assert step["finding"] == ids[0] and step["steps"] == list(dict.fromkeys(steps))
+        if step in priced:
+            assert step["saving_usd"] == pytest.approx(sum(counted[i] for i in ids), abs=1e-3)
     savings = [f.get("saving_usd") or 0 for f in out["findings"]]
     assert savings == sorted(savings, reverse=True) and len(savings) == min(20, out["findings_total"])
     assert {f["kind"] for f in out["findings"]} <= KINDS
@@ -409,10 +416,42 @@ def test_a_next_step_of_several_turns_leads_to_all_their_findings(tmp_path, whic
     tools = Tools([tmp_path])
     several = [s for s in tools.list_findings(path)["fix_first"] if "all_its_findings" in s]
     for step in several:
-        together = [tools.get_finding(i, path)["saving_usd"] for i in step["all_its_findings"]]
-        assert sum(together) == pytest.approx(step["saving_usd"], abs=1e-3)
-        assert len(together) == step["saving_covers_llm_turns"] and step["finding"] in step["all_its_findings"]
+        together = [tools.get_finding(i, path) for i in step["all_its_findings"]]
+        assert sum(f["saving_usd"] for f in together) == pytest.approx(step["saving_usd"], abs=1e-3)
+        assert {f.get("agent") for f in together} == {step.get("agent")} and len(together) > 1
     assert several or which not in ("savings", "kept")
+
+
+def test_the_same_decision_in_several_workflows_is_one_fix(tmp_path):
+    """And a finding on a step that a fix already covers is not offered beside it."""
+    _, report = _report(tmp_path, "kept")
+    [name] = report["reports"]
+    base = {"observations": 100, "risk": "medium", "risk_reasons": [], "covered_by": None, "held_out": None, "counted": True,
+            "evidence": "e", "type": "CONDITIONAL_LLM_BYPASS"}
+
+    def workflow(*findings, steps=()):
+        r = json.loads(json.dumps(report["reports"][name]))
+        r["graph"]["nodes"] = []
+        r["summary"].update(findings=[{**f, "title": f["nodes"][0]} for f in findings], next_steps=[
+            {**findings[i], "title": findings[i]["nodes"][0], "step": step} for i, step in steps])
+        r["summary"]["totals"]["cost"] = 1000.0
+        r["summary"]["replaceable"]["cost"] = sum(f["saving"] for f in findings if f["counted"])
+        return r
+    scope, depth = {**base, "nodes": ["scope"]}, {**base, "nodes": ["depth"], "risk": "low"}
+    cache = {**base, "type": "CACHE_RESULT", "counted": False, "held_out": "declaration"}
+    report["reports"] = {
+        "one": workflow({**cache, "nodes": ["scope"], "saving": 93.0}, {**scope, "saving": 92.0}, {**depth, "saving": 40.0},
+                        {**cache, "nodes": ["read"], "saving": 7.0}, steps=[(0, "declare"), (1, "review"), (3, "declare")]),
+        "two": workflow({**scope, "saving": 30.0}, {**depth, "saving": 50.0})}
+    tools, path = Tools([tmp_path], "real"), _write(tmp_path, report)
+    first = tools.list_findings(path)["fix_first"]
+    assert [(s["steps"], s["finding"], s.get("all_its_findings"), s["saving_usd"], s["risk"]) for s in first] == [
+        (["depth"], "2-2", ["2-2", "1-3"], 90.0, "low"), (["scope"], "1-2", ["1-2", "2-1"], 122.0, "medium"),
+        (["read"], "1-4", None, 7.0, "medium")]
+    assert first[0]["workflows"] == [{"workflow": 2, "saving_usd": 50.0}, {"workflow": 1, "saving_usd": 40.0}]
+    assert first[0]["times"] == 200 and first[2]["workflow"] == 1 and first[2]["next"] == mcp_server.NEXT["declare"]
+    ids = [i for s in first[:2] for i in s["all_its_findings"]]
+    assert tools.plan_fixes(ids, path)["saving_together_usd"] == {"exactly": 212.0}  # the headline
 
 
 def test_the_quality_says_what_is_missing_and_what_to_record(tmp_path):
