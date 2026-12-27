@@ -30,6 +30,12 @@ without a matching id it is the LLM call that ran before the tool, marked
 ``parent_by="order"``: the map draws it as "ran next", not as a choice.
 The call ids themselves are never written.
 
+An MCP tool call can be recorded up to three times: the agent's tool step,
+the MCP client's ``tools/call`` span under it and the MCP server's span under
+that. They are one call: an MCP call under a tool span of the same name is
+merged into it (``_merge_mcp_calls``), and gives it the arguments and the
+result when only the inner span records them.
+
 Handoffs between agents: the first call in an agent span gets as parent
 the call that handed over to it -- the span the agent span links to
 (OTLP ``links``), else the enclosing agent's latest LLM call -- and an
@@ -56,6 +62,9 @@ from .names import Names
 
 _LLM_OPERATIONS = ("chat", "text_completion", "generate_content")
 _ERROR = 2  # OTLP STATUS_CODE_ERROR
+_TOOL_NAME = ("gen_ai.tool.name", "tool.name")
+_ARGUMENTS = ("gen_ai.tool.call.arguments", "input.value", "traceloop.entity.input")
+_RESULT = ("gen_ai.tool.call.result", "output.value", "traceloop.entity.output")
 # an LLM span's output tool call ids, flattened (OpenLLMetry, OpenInference)
 _CALL_ID_KEY = re.compile(r"(gen_ai\.completion|llm\.output_messages)\.\d+\.(message\.)?tool_calls\.\d+\.(tool_call\.)?id")
 
@@ -168,6 +177,64 @@ def _is_agent(attrs: dict) -> bool:
     return attrs.get("gen_ai.operation.name") == "invoke_agent" or span_kind == "AGENT"
 
 
+def _merge_mcp_calls(spans: list[tuple], others: dict[str, tuple[dict, dict]]) -> dict[str, str]:
+    """The MCP calls of one trace that another span already records: span id
+    -> the id of the outermost tool span for the same call. ``spans`` are the
+    trace's LLM and tool spans by start time, ``others`` the skipped ones.
+
+    Only a span that says it is an MCP ``tools/call`` is merged, and only into
+    a tool span of the same name above it with nothing but transport (HTTP)
+    spans between: a tool that calls itself, or calls another tool over MCP,
+    stays two calls. An argument or result only the inner span records is
+    copied to the outer one: the first arguments, and the last result, which
+    is the one a retried call returned. So is a failure of the last try, unless
+    the outer span sets its own status."""
+    tools = {span["spanId"]: (attrs, span) for _, kind, _, attrs, span, _ in spans
+             if kind == "tool" and span.get("spanId")}
+    above: dict[str, str] = {}
+    for span_id, (attrs, span) in tools.items():
+        name = _first(attrs, *_TOOL_NAME)
+        if name is None or attrs.get("mcp.method.name") != "tools/call":
+            continue
+        parent, seen = span.get("parentSpanId"), {span_id}
+        while parent in others and parent not in seen and not _is_agent(others[parent][1]):
+            seen.add(parent)
+            parent = others[parent][0].get("parentSpanId")
+        if parent in tools and parent != span_id and _first(tools[parent][0], *_TOOL_NAME) == name:
+            above[span_id] = parent
+    merged: dict[str, str] = {}
+    for span_id in above:
+        outer, seen = span_id, set()
+        while outer in above and outer not in seen:
+            seen.add(outer)
+            outer = above[outer]
+        if outer not in seen:  # else the spans name each other as parent: a broken trace, left as it is
+            merged[span_id] = outer
+    copied: set[str] = set()  # outer spans whose result came from an inner one
+    for span_id, outer in merged.items():
+        inner_attrs, outer_attrs = tools[span_id][0], tools[outer][0]
+        given, result = _first(inner_attrs, *_ARGUMENTS), _first(inner_attrs, *_RESULT)
+        if given is not None and _first(outer_attrs, *_ARGUMENTS) is None:
+            outer_attrs[_ARGUMENTS[0]] = given
+        if result is not None and (outer in copied or _first(outer_attrs, *_RESULT) is None):
+            outer_attrs[_RESULT[0]] = result
+            copied.add(outer)
+    last_try: dict[str, str] = {}  # span id -> the last merged span directly under it
+    for span_id in merged:
+        last_try[above[span_id]] = span_id
+    for outer in set(merged.values()):
+        inner: str | None = outer
+        while inner is not None and not _status_set(tools[inner][1]):
+            inner = last_try.get(inner)
+        if inner is not None and inner != outer:
+            tools[outer][1]["status"] = tools[inner][1]["status"]
+    return merged
+
+
+def _status_set(span: dict) -> bool:
+    return (span.get("status") or {}).get("code") not in (None, 0, "STATUS_CODE_UNSET")
+
+
 class _Agent:
     """What one agent span (``None``: the trace outside any) has done so far."""
 
@@ -247,8 +314,11 @@ def convert_otel_export(rows: list[dict], names: Names) -> Conversion:
         spans.sort(key=lambda s: s[0])
         kept = {s[4].get("spanId") for s in spans}
         chose: dict[str, dict] = {}  # tool call id -> the LLM event whose output asked for it
+        merged = _merge_mcp_calls(spans, skipped.get(trace_id, {}))
         trace = _Trace({s[4]["spanId"]: s[4] for s in spans if s[4].get("spanId")}, skipped.get(trace_id, {}))
         for start, kind, resource, attrs, span, where in spans:
+            if span.get("spanId") in merged:
+                continue
             here = trace.state(trace.agent_of(span.get("parentSpanId")))
             llm, trigger_parts = here.llm, here.trigger_parts
             first, here.started = not here.started, True
@@ -257,6 +327,7 @@ def convert_otel_export(rows: list[dict], names: Names) -> Conversion:
             conversation = _first(attrs, "gen_ai.conversation.id", "session.id")
             workflow = _first(attrs, "traceloop.workflow.name") or _first(resource, "service.name") or "otel"
             agent = _first(attrs, "gen_ai.agent.name") or here.name
+            parent_id = merged.get(span.get("parentSpanId"), span.get("parentSpanId"))
             error = (span.get("status") or {}).get("code") in (_ERROR, "STATUS_CODE_ERROR")
             event = {
                 "trace_id": names.token("id", conversation or trace_id),
@@ -264,7 +335,7 @@ def convert_otel_export(rows: list[dict], names: Names) -> Conversion:
                 "workflow": names.step(str(workflow)),
                 "agent": names.step(str(agent)) if agent else None,
                 "event_id": names.token("id", span["spanId"]) if span.get("spanId") else None,
-                "parent": names.token("id", span["parentSpanId"]) if span.get("parentSpanId") else None,
+                "parent": names.token("id", parent_id) if parent_id else None,
                 "latency_ms": (end - start) / 1e6 if end > start else 0.0,
                 "_source": where,
             }
@@ -318,11 +389,10 @@ def convert_otel_export(rows: list[dict], names: Names) -> Conversion:
                 if span.get("spanId"):
                     trace.events_by_span[span["spanId"]] = llm
                 continue
-            name = str(_first(attrs, "gen_ai.tool.name", "tool.name") or span.get("name") or "unknown")
+            name = str(_first(attrs, *_TOOL_NAME) or span.get("name") or "unknown")
             # OpenInference's tool.parameters is the tool's schema, the same on every call: the last resort
-            args = _parsed(_first(attrs, "gen_ai.tool.call.arguments", "input.value", "traceloop.entity.input",
-                                  "tool.parameters"))
-            output = _parsed(_first(attrs, "gen_ai.tool.call.result", "output.value", "traceloop.entity.output"))
+            args = _parsed(_first(attrs, *_ARGUMENTS, "tool.parameters"))
+            output = _parsed(_first(attrs, *_RESULT))
             command = args.get("command") or args.get("cmd") if isinstance(args, dict) else None
             if isinstance(command, str) and command.strip():
                 node = f"{names.step(name)}: {namer.bash_operation(command)}"
