@@ -187,7 +187,8 @@ def _merge_mcp_calls(spans: list[tuple], others: dict[str, tuple[dict, dict]]) -
     spans between: a tool that calls itself, or calls another tool over MCP,
     stays two calls. An argument or result only the inner span records is
     copied to the outer one: the first arguments, and the last result, which
-    is the one a retried call returned."""
+    is the one a retried call returned. So is a failure of the last try, unless
+    the outer span sets its own status."""
     tools = {span["spanId"]: (attrs, span) for _, kind, _, attrs, span, _ in spans
              if kind == "tool" and span.get("spanId")}
     above: dict[str, str] = {}
@@ -218,7 +219,20 @@ def _merge_mcp_calls(spans: list[tuple], others: dict[str, tuple[dict, dict]]) -
         if result is not None and (outer in copied or _first(outer_attrs, *_RESULT) is None):
             outer_attrs[_RESULT[0]] = result
             copied.add(outer)
+    last_try: dict[str, str] = {}  # span id -> the last merged span directly under it
+    for span_id in merged:
+        last_try[above[span_id]] = span_id
+    for outer in set(merged.values()):
+        inner: str | None = outer
+        while inner is not None and not _status_set(tools[inner][1]):
+            inner = last_try.get(inner)
+        if inner is not None and inner != outer:
+            tools[outer][1]["status"] = tools[inner][1]["status"]
     return merged
+
+
+def _status_set(span: dict) -> bool:
+    return (span.get("status") or {}).get("code") not in (None, 0, "STATUS_CODE_UNSET")
 
 
 class _Agent:

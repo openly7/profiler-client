@@ -821,6 +821,22 @@ def test_otel_a_merged_mcp_call_gives_the_step_what_only_it_records():
     assert events[0]["result"] == f"success:{names.token('output', 'own')}"
 
 
+@pytest.mark.parametrize(("client", "server", "step_ok", "status"), [
+    (False, True, False, "error"),  # only the server says it failed
+    (True, False, False, "error"),  # the server answered, the client gave up waiting
+    (False, False, False, "success"),
+    (True, True, True, "success"),  # the step says it is fine: it handled the failure
+])
+def test_otel_a_failure_only_the_mcp_spans_record_is_kept(client, server, step_ok, status):
+    step = _tool_span("step", "", 20)
+    if step_ok:
+        step["status"] = {"code": 1}
+    events, _ = _mcp_events([step, _tool_span("client", "step", 21, mcp=True, error=client)],
+                            [_tool_span("server", "client", 22, mcp=True, error=server, result='"text"')])
+    [tool] = events
+    assert tool["result"].startswith(f"{status}:")
+
+
 def test_otel_mcp_calls_that_are_not_the_same_call_stay_apart():
     def tools(*spans):
         return sorted(e["node"] for e in _mcp_events(spans)[0] if e["event_type"] == "tool_call")
