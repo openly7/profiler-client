@@ -259,9 +259,15 @@ def test_a_sandbox_that_blocks_the_page_is_named_with_what_to_do(where, error, t
     assert error.strerror in err and "outside the sandbox" in err and "run it yourself in a terminal" in err
 
 
-def test_a_port_in_use_is_not_blamed_on_a_sandbox(local, capsys):
-    assert cli.main(["app", "--no-browser", "--port", str(local.server_port)]) == 1
-    assert "sandbox" not in capsys.readouterr().err
+def test_a_port_in_use_is_not_blamed_on_a_sandbox(tmp_path, monkeypatch, capsys):
+    # raised here, not by taking a port twice: Windows allows that, and the second app would then serve for good
+    def in_use(*args):
+        raise OSError(errno.EADDRINUSE, "Address already in use")
+    monkeypatch.setattr(app.workdirs, "make", lambda: tmp_path / "work")
+    monkeypatch.setattr(app, "AppServer", in_use)
+    assert cli.main(["app", "--no-browser"]) == 1
+    err = capsys.readouterr().err
+    assert "Address already in use" in err and "sandbox" not in err
 
 
 def test_any_other_error_while_answering_is_still_printed(local, capsys):
