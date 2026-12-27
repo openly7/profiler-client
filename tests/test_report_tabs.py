@@ -38,7 +38,7 @@ const el = () => { const kids = new Map(); return { innerHTML: '', textContent: 
     return this.nodes.filter(n => n.kind === kind); },
   focus() {}, scrollIntoView() { seen.push([this.dataset.node || [...slots].find(([, e]) => e === this)?.[0], openTab()]); },
   childNodes: [], append() {}, insertAdjacentHTML() {} }; };
-const seen = [], openTab = () => ['first', 'map', 'handoffs', 'money', 'capacity'].find(k => slots.has(`nest-${k}`) && !slots.get(`nest-${k}`).hidden);
+const seen = [], openTab = () => ['first', 'map', 'handoffs', 'money', 'heat', 'capacity'].find(k => slots.has(`nest-${k}`) && !slots.get(`nest-${k}`).hidden);
 const nodesIn = html => [...html.matchAll(/<(g|tr)\\b([^>]*\\bdata-node="[^>]*)>/g)].map(([, kind, attrs]) => { const n = el(); n.kind = kind;
   for (const [, k, v] of attrs.matchAll(/data-(\\w+)="([^"]*)"/g)) n.dataset[k] = v; return n; });
 const text = e => [e.innerHTML || e.textContent, ...[...e.kids.values()].map(text)].join('');
@@ -90,7 +90,7 @@ let input = ''; process.stdin.on('data', d => { input += d; }).on('end', () => {
     ...Object.fromEntries([...e.own].map(([r, x]) => [r, text(x)])) }]));
   out.sheet = slots.get('wfReport')?.innerHTML; out.heard = heard.map(h => h[0]);
   out.seen = seen; out.navs = navs; out.hostNav = rootClass['host-nav'];
-  if (slots.has('wfTabs')) out.nested = Object.fromEntries(['first', 'map', 'handoffs', 'money', 'capacity']
+  if (slots.has('wfTabs')) out.nested = Object.fromEntries(['first', 'map', 'handoffs', 'money', 'heat', 'capacity']
     .map(v => [v, { selected: nest(v).attrs['aria-selected'], hidden: nest(v).hidden }]));
   process.stdout.write(JSON.stringify(out), () => process.exit(0));  // a live demo timer may still be queued
 });
@@ -182,7 +182,7 @@ def test_one_workflow_shows_its_name_not_a_picker(one):
 
 
 def test_the_nested_tabs_switch_their_panels(one):
-    panels = ["first", "map", "handoffs", "money", "capacity"]
+    panels = ["first", "map", "handoffs", "money", "heat", "capacity"]
     out = _render(one, [{"tab": "workflows"}])
     assert [p for p in panels if not out[f"nest-{p}"]["hidden"]] == ["first"]
     for p in panels[1:]:
@@ -411,9 +411,9 @@ def test_the_nested_tabs_and_their_panels_name_each_other(many):
     for html in (out["sheet"], *(p["html"] for p in out["papers"].values())):
         tabs = dict(re.findall(r'role="tab" id="([^"]+)" data-nest="\w+" aria-controls="([^"]+)"', html))
         panels = dict(re.findall(r'role="tabpanel" id="([^"]+)" aria-labelledby="([^"]+)"', html))
-        assert len(tabs) == len(panels) == 5 and tabs == {tab: panel for panel, tab in panels.items()}
+        assert len(tabs) == len(panels) == 6 and tabs == {tab: panel for panel, tab in panels.items()}
         ids += [*tabs, *panels]
-    assert len(ids) == len(set(ids)) == 10 * len(many["reports"])  # the paper copies have ids of their own
+    assert len(ids) == len(set(ids)) == 12 * len(many["reports"])  # the paper copies have ids of their own
 
 
 def test_a_pointer_to_the_missing_data_says_which_tab_it_is_in(one):

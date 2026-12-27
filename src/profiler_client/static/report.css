@@ -384,6 +384,40 @@
     .sheet .tbl td.barcell, .sheet .tbl th.barh, .sheet .keys { display: none; }  /* the bars, and their key: no room, and the share is printed under the cost */
   }
 }
+/* the heat map: agents down, workflows across; many workflows scroll sideways inside it */
+.sheet .hm-lead { max-width: 70ch; margin: 6px 0 18px; }
+.sheet .hm-box { overflow-x: auto; margin: 0 -4px; }
+.sheet .hm { width: 100%; border-collapse: separate; border-spacing: 4px; }
+.sheet .hm th { font-size: 14px; font-weight: 600; text-align: center; padding: 4px; max-width: 170px; overflow-wrap: break-word; }
+.sheet .hm th[scope=row] { text-align: left; }
+.sheet .hm td { padding: 0; height: 56px; min-width: 76px; text-align: center; color: var(--ink-2); font-size: 13px; font-variant-numeric: tabular-nums; }
+.sheet .hm-c { display: block; box-sizing: border-box; width: 100%; height: 56px; padding: 4px; border: 0; border-radius: 6px; cursor: pointer; color: var(--ink); font: 400 13px/1.35 var(--sans); background: color-mix(in srgb, var(--carbon) var(--m), var(--sheet)); }
+.sheet .hm-c b, .sheet .hm-all b { display: block; font-size: 15px; }
+.sheet .hm-c span { display: block; font-weight: 600; }
+.sheet .hm-c.has { box-shadow: inset 0 0 0 2.5px var(--shared); }
+.sheet .hm-c:hover { outline: 2px solid var(--ink-2); }
+.sheet .hm-key { display: flex; flex-wrap: wrap; gap: 6px 22px; align-items: center; font-size: 14px; color: var(--ink-2); margin-top: 10px; }
+.sheet .hm-ramp { display: inline-block; width: 90px; height: 12px; border-radius: 3px; vertical-align: -1px; margin: 0 4px; background: linear-gradient(90deg, color-mix(in srgb, var(--carbon) 4%, var(--sheet)), color-mix(in srgb, var(--carbon) 54%, var(--sheet))); }
+.sheet .hm-out { display: inline-block; width: 16px; height: 12px; border-radius: 3px; vertical-align: -1px; box-shadow: inset 0 0 0 2.5px var(--shared); }
+.sheet .hm-h { margin-top: 28px; }
+.sheet .hm-steps { list-style: none; padding: 0; margin: 10px 0 0; }
+.sheet .hm-steps li { display: grid; grid-template-columns: minmax(0, 200px) minmax(0, 1fr) 72px 100px; gap: 12px; align-items: center; padding: 7px 0; font-size: 15px; }
+.sheet .hm-step { overflow-wrap: anywhere; }
+.sheet .hm-step > span { display: block; font-size: 13px; color: var(--ink-2); }
+.sheet .hm-steps b { text-align: right; font-variant-numeric: tabular-nums; }
+.sheet .hm-of { color: var(--ink-2); font-size: 14px; }
+.sheet .hm-bar i { display: block; height: 12px; border-radius: 0 4px 4px 0; background: var(--carbon); }
+@media (max-width: 600px) {
+  .sheet .hm { border-spacing: 2px; }
+  .sheet .hm th { font-size: 12px; padding: 2px; }
+  .sheet .hm td { min-width: 62px; font-size: 11px; }
+  .sheet .hm-c { font-size: 11px; padding: 2px; }
+  .sheet .hm-c b, .sheet .hm-all b { font-size: 13px; }
+  .sheet .hm-steps li { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; }
+  .sheet .hm-bar { grid-column: 1 / -1; grid-row: 2; }
+  .sheet .hm-of { display: none; }
+}
+@media print { .sheet .hm-hint { display: none; } .sheet .hm-c, .sheet .hm-ramp, .sheet .hm-out, .sheet .hm-bar i { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
 /* a host with its own menu (onNav) lists the tabs there: the report shows the open part's name instead */
 .sheet.host-nav .sv-tabs, .sheet.host-nav .wf-tabs { display: none; }
 .sheet.host-nav .wf-body { display: block; }
@@ -419,6 +453,13 @@
 .sheet .sv-act .fig { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .sheet .sv-act .fig span { font-size: 14px; font-weight: 400; color: var(--ink-2); }
 .sheet .sv-act .where { font-size: 14px; color: var(--ink-2); overflow-wrap: anywhere; margin: 4px 0 10px; }
+.sheet .sv-rule { font: 600 13px/1.5 var(--mono); background: var(--sheet); border: 1px solid var(--rule); border-radius: 8px; padding: 8px 10px; margin: 0 0 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.sheet .sv-check { font-size: 14px; margin-top: 12px; }
+.sheet .sv-check span { display: block; color: var(--ink-2); }
+.sheet .sv-why { font-size: 14px; color: var(--ink-2); margin-top: 8px; }
+.sheet .sv-by { width: 100%; font-size: 14px; border-collapse: collapse; margin-bottom: 10px; }
+.sheet .sv-by th, .sheet .sv-by td { padding: 5px 0; border-top: 1px solid var(--rule); text-align: left; font-weight: 400; overflow-wrap: anywhere; }
+.sheet .sv-by td { text-align: right; padding-left: 10px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .sheet .sv-act details { margin-top: 14px; }
 .sheet .sv-act summary, .sheet .sv-about summary { cursor: pointer; color: var(--carbon); font-weight: 600; }
 .sheet .sv-act details ol { margin: 10px 0; padding-left: 20px; font-size: 15px; }
