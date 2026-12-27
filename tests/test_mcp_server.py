@@ -639,6 +639,11 @@ def test_forget_deletes_the_last_report_only_for_its_dataset(tmp_path):
 
 def test_a_disk_that_can_not_be_written_does_not_stop_open(tmp_path, monkeypatch):
     path, _ = _report(tmp_path, "kept")
+    keep_last_report(b"the one before")
+    with monkeypatch.context() as full:
+        full.setattr(os, "replace", lambda *a: (_ for _ in ()).throw(OSError("no space")))
+        assert cli.main(["open", path, "-o", str(tmp_path / "page.html")]) == 0
+    assert list(last_report_path().parent.iterdir()) == []  # not taken for the report just shown
     (tmp_path / "file").write_text("", encoding="utf-8")
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "file"))
     assert cli.main(["open", path, "-o", str(tmp_path / "page.html")]) == 0 and (tmp_path / "page.html").exists()

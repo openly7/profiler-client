@@ -50,10 +50,11 @@ def keep_last_report(raw: bytes) -> None:
             f.write(raw)
         os.replace(part, path)  # an agent reading it never sees half a report
     except OSError:
-        try:
-            part.unlink(missing_ok=True)
-        except OSError:
-            pass
+        for old in (part, path):  # the report before this one would be taken for the last
+            try:
+                old.unlink(missing_ok=True)
+            except OSError:
+                pass
 
 
 def write_private(directory: Path, payload_sha256: str, data: dict) -> Path:
