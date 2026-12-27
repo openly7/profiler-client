@@ -13,6 +13,7 @@ from profiler_client import cli
 from profiler_client.dataset import EVENTS, MANIFEST, PrepareError, prepare, read_sealed, validate
 from profiler_client.lint import check_event
 from profiler_client.names import Names
+from profiler_client.otel import convert_otel_export
 from profiler_client.pseudonym import Pseudonymizer, new_key
 
 CWD = "/home/alice/acme-secret-project"
@@ -749,3 +750,97 @@ def test_otel_genai_arguments_and_traceloop_input_keep_their_place_around_input_
         {"input.value": value})
     assert both == genai_only
     assert value_and_traceloop == value_only
+
+
+# --- one MCP call recorded by the agent, the MCP client and the MCP server ---
+
+ARGUMENTS, RESULT = "gen_ai.tool.call.arguments", "gen_ai.tool.call.result"
+
+
+def _span(span_id, parent, at, attrs, error=False):
+    return {"traceId": "t1", "spanId": span_id, "parentSpanId": parent, "name": "span",
+            "startTimeUnixNano": str(at), "endTimeUnixNano": str(at + 5), "status": {"code": 2 if error else 0},
+            "attributes": [_attr(k, v) for k, v in attrs.items()]}
+
+
+def _tool_span(span_id, parent, at, name="lookup", mcp=False, error=False, **recorded):
+    keys = {"args": ARGUMENTS, "result": RESULT}
+    return _span(span_id, parent, at, {
+        "gen_ai.operation.name": "execute_tool", "gen_ai.tool.name": name,
+        **({"mcp.method.name": "tools/call"} if mcp else {}), **{keys[k]: v for k, v in recorded.items()}}, error)
+
+
+def _llm_span(span_id, parent, at):
+    return _span(span_id, parent, at, {"gen_ai.operation.name": "chat", "gen_ai.request.model": "gpt-5"})
+
+
+def _mcp_events(spans, server=()):
+    """The events of one trace; ``server``: spans the MCP server exports under its own service name."""
+    names = Names(Pseudonymizer(b"k" * 32), keep=True)
+    rows = [{"resourceSpans": [{"resource": {"attributes": [_attr("service.name", service)]},
+                                "scopeSpans": [{"spans": list(some)}]}]}
+            for service, some in (("claims", spans), ("mcp-server", server)) if some]
+    return convert_otel_export(rows, names).events, names
+
+
+STEP = _tool_span("step", "a", 20, args='{"id": 1}', result='"found"')
+CLIENT = _tool_span("client", "step", 21, mcp=True, args='{"id": 1}', result='"found"')
+SERVER = _tool_span("server", "client", 22, mcp=True, args='{"id": 1}', result='"found"')
+
+
+@pytest.mark.parametrize(("spans", "server"), [
+    ([STEP], []),
+    ([_tool_span("client", "a", 20, mcp=True, args='{"id": 1}', result='"found"')], []),
+    ([STEP, CLIENT], []),
+    ([STEP, CLIENT, SERVER], []),
+    ([STEP, CLIENT], [SERVER]),
+    ([_tool_span("client", "a", 20, mcp=True, args='{"id": 1}', result='"found"')], [SERVER]),
+], ids=["step", "client", "step-client", "all-one-service", "all-two-services", "client-server"])
+def test_otel_an_mcp_call_is_one_call_however_many_spans_record_it(spans, server):
+    ends = [_llm_span("a", None, 10), _llm_span("b", None, 30)]
+    events, names = _mcp_events([*ends, *spans], server)
+    [tool] = [e for e in events if e["event_type"] == "tool_call"]
+    assert len(events) == 3 and {e["workflow"] for e in events} == {"claims"}
+    assert tool["event_id"] == names.token("id", spans[0]["spanId"])
+    assert tool["input_state"] == {"input": names.token("input", {"id": 1})} and tool["input_complete"]
+    assert tool["result"] == f"success:{names.token('output', 'found')}"
+    assert [e["decision"]["selected"] for e in events if e["event_type"] == "decision"] == ["lookup", "respond"]
+
+
+def test_otel_a_merged_mcp_call_gives_the_step_what_only_it_records():
+    step = _tool_span("step", "a", 20)
+    calls = [_tool_span("try1", "step", 21, mcp=True, error=True, args='{"id": 1}', result='"timeout"'),
+             _tool_span("try2", "step", 26, mcp=True, args='{"id": 1}', result='"found"')]
+    events, names = _mcp_events([_llm_span("a", None, 10), step, *calls])
+    [tool] = [e for e in events if e["event_type"] == "tool_call"]
+    assert tool["input_state"] == {"input": names.token("input", {"id": 1})}
+    assert tool["result"] == f"success:{names.token('output', 'found')}"  # a retry: the last result, the step's status
+    # what the step records itself is never replaced
+    events, names = _mcp_events([_tool_span("step", "", 20, args='"mine"', result='"own"'), *calls])
+    assert events[0]["input_state"] == {"input": names.token("input", "mine")}
+    assert events[0]["result"] == f"success:{names.token('output', 'own')}"
+
+
+def test_otel_mcp_calls_that_are_not_the_same_call_stay_apart():
+    def tools(*spans):
+        return sorted(e["node"] for e in _mcp_events(spans)[0] if e["event_type"] == "tool_call")
+
+    assert tools(STEP, _tool_span("x", "step", 21, name="other", mcp=True)) == ["lookup", "other"]
+    assert tools(STEP, _tool_span("x", "step", 21)) == ["lookup", "lookup"]  # no MCP: a tool that calls itself
+    assert tools(STEP, _tool_span("x", "a", 40, mcp=True)) == ["lookup", "lookup"]  # beside it, not under it
+    agent = _span("inner", "step", 21, {"gen_ai.operation.name": "invoke_agent", "gen_ai.agent.name": "helper"})
+    assert tools(STEP, agent, _tool_span("x", "inner", 22, mcp=True)) == ["lookup", "lookup"]
+    assert tools(STEP, _llm_span("l", "step", 21), _tool_span("x", "l", 22, mcp=True)) == ["lookup", "lookup"]
+    loop = [_tool_span("x", "y", 21, mcp=True), _tool_span("y", "x", 22, mcp=True)]
+    assert tools(*loop) == ["lookup", "lookup"]  # a broken trace loses nothing
+
+
+def test_otel_mcp_transport_spans_clock_skew_and_children_of_a_merged_call():
+    http = _span("http", "client", 21, {"http.request.method": "POST"})
+    # the server's clock is behind: its span starts before the step that caused it
+    server = _tool_span("server", "http", 5, mcp=True)
+    inside = _llm_span("sampled", "server", 24)
+    events, names = _mcp_events([_llm_span("a", None, 10), STEP, CLIENT, http], [server, inside])
+    assert [e["event_type"] for e in events].count("tool_call") == 1
+    [child] = [e for e in events if e["event_id"] == names.token("id", "sampled")]
+    assert child["parent"] == names.token("id", "step")  # not an id the dataset doesn't hold
