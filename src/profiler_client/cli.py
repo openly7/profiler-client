@@ -455,7 +455,7 @@ def _forget(args: argparse.Namespace) -> int:
 def _app(args: argparse.Namespace) -> int:
     from .app import serve  # the HTTP modules load only for this command
     prices = token_prices.parse(None, args.prices_file)  # a bad file stops here, before the page opens
-    serve(args.server, port=args.port, open_browser=not args.no_browser, prices=prices)
+    serve(args.server, port=args.port, open_browser=not args.no_browser, prices=prices, files=args.files)
     return 0
 
 
@@ -578,6 +578,8 @@ def main(argv: list[str] | None = None) -> int:
 
     ap = sub.add_parser("app", help="open a page on this machine to choose trace files, prepare them, send them to "
                                     "Openly7 and see the report with your names restored")
+    ap.add_argument("files", nargs="*", help="trace files, ZIPs or folders to have ready on the page (default: choose them "
+                                             "there); nothing is sent until you press Send")
     ap.add_argument("--server", default=DEFAULT_SERVER, help=f"the Openly7 site to send to (default {DEFAULT_SERVER})")
     ap.add_argument("--port", type=int, default=0, help="port on 127.0.0.1 (default: any free one)")
     ap.add_argument("--no-browser", action="store_true", help="print the page's address instead of opening it")
