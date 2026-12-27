@@ -164,6 +164,10 @@ _NUMBER = re.compile(r"\d+(?:[.,]\d+)*(?:e[+-]?\d+)?")
 _CLEAR = policy.VOCABULARY | policy.AGENTS | policy.SUBAGENT_TYPES | {"input", "trigger", "run_start"}
 # a pseudonym, a workflow's source before one ("claude-code/h:…"), or a word
 _PIECE = re.compile(rf"({TOKEN.pattern})|((?:{'|'.join(sorted(policy.SOURCES))})/)|([^\s:+]+)")
+# a one-slice finding's action, and one "input → 'choice'" pair of its rule
+_SLICE = re.compile(r"When (?P<field>[^=]+)=(?P<value>.+?), skip the LLM: "
+                    r"(?:always '(?P<always>[^']+)'|the answer follows (?P<by>\S+) \((?P<pairs>.+)\))")
+_SLICE_PAIR = re.compile(r"([^\s,']+) → '([^']+)'")
 _FINDING_ID = re.compile(r"([1-9]\d{0,5})-([1-9]\d{0,5})")
 
 
@@ -302,14 +306,6 @@ class Report:
         same = ("type", "nodes", "title", "action", "evidence", "observations", "saving")
         found = [o for o in _dicts(self.summary(number).get("opportunities"))
                  if all(o.get(k) == finding.get(k) for k in same)]
-        return found[0] if len(found) == 1 else {}
-
-    def region(self, number: int, finding: dict) -> dict:
-        """The rule behind a one-slice finding, when the report has exactly one like it."""
-        nodes = finding.get("nodes")
-        found = [r for n in _dicts(_dict(self.workflows[number - 1][1].get("behavior")).get("nodes"))
-                 if [n.get("node")] == nodes for r in _dicts(n.get("regions"))
-                 if r.get("observations") == finding.get("observations") and r.get("saving") == finding.get("saving")]
         return found[0] if len(found) == 1 else {}
 
 
@@ -530,18 +526,7 @@ class Tools:
                     if k != "trigger"]
 
         if f.get("type") == "DETERMINISTIC_REGION":
-            region = r.region(number, f)
-            if not region:
-                return None
-            field, table = region.get("rule_field"), _dict(region.get("rule"))
-            return {
-                "when": inputs({region.get("field"): region.get("value")}),
-                "decided_by": show.name(field),  # None: the choice is the same for the whole slice
-                "table": [{"input": inputs({field: key}) if field else [], "choice": show.choice(choice)}
-                          for key, choice in list(table.items())[:MAX_TABLE]],
-                "table_rows": len(table),
-                "right_share": _number(region.get("rule_rate")),
-            }
+            return self._slice_rule(show, f, inputs)
         by_input = _dicts(details.get("by_input"))
         if by_input:
             return {
@@ -555,6 +540,21 @@ class Tools:
             return None
         rule = {"after": show.name(details.get("trigger")), "input": inputs(details.get("input")), "choice": choice}
         return {k: v for k, v in rule.items() if v}
+
+    def _slice_rule(self, show: Shown, f: dict, inputs) -> dict | None:
+        """The rule for one slice of inputs. A downloaded report has it only as its action text."""
+        match = _SLICE.fullmatch(f["action"]) if isinstance(f.get("action"), str) else None
+        if not match:
+            return None
+        rule = {"when": inputs({match["field"]: match["value"]})}
+        if match["always"]:
+            return {**rule, "choice": show.choice(match["always"])}
+        pairs = _SLICE_PAIR.findall(match["pairs"])
+        if ", ".join(f"{k} → '{v}'" for k, v in pairs) != match["pairs"]:
+            return None  # a value this pattern can't split for sure: no table rather than a wrong one
+        by = match["by"]
+        return {**rule, "decided_by": show.name(by), "table_rows": len(pairs),
+                "table": [{"input": inputs({by: k}), "choice": show.choice(v)} for k, v in pairs[:MAX_TABLE]]}
 
     def _single_choice(self, r: Report, f: dict) -> dict | None:
         """The one choice of a rule with one input: the report has it only at the end of its action text."""

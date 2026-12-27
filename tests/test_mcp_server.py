@@ -131,26 +131,46 @@ def test_a_rule_for_one_input_and_one_slice(tmp_path):
     r["summary"]["findings"] = [
         {**base, "type": "CONDITIONAL_LLM_BYPASS",
          "action": f"Replace the LLM call with a rule that returns billing/nightly/success:{token}"},
-        {**base, "type": "DETERMINISTIC_REGION", "action": f"When band={token}, skip the LLM"},
+        {**base, "type": "DETERMINISTIC_REGION", "action": f"When band={token}, skip the LLM: the answer "
+         f"follows tier ({token} → 'fast · success:{token}', {'h:' + 'cd' * 32} → 'slow · tool_calls')"},
         {**base, "type": "SOMETHING_NEW", "action": "do it"},
     ]
     r["summary"]["opportunities"] = [{**r["summary"]["findings"][0], "input": {"band": token}, "trigger": "get_band",
                                       "identity": {"agent": "router", "model": "claude-opus-5"}}]
-    r["behavior"] = {"nodes": [{"node": "choose_path", "regions": [
-        {"field": "band", "value": token, "observations": 60, "saving": 9.0, "rule_field": "tier", "rule_rate": 1.0,
-         "rule": {token: f"fast · success:{token}", "h:" + "cd" * 32: "slow · tool_calls"}}]}]}
     tools, path = Tools([tmp_path], "real"), _write(tmp_path, report)
     one = tools.get_finding(path, "1-1")
     assert one["rule"] == {"after": "get_band", "input": [{"field": "band", "value": token[:14]}],
                            "choice": {"step": "billing/nightly", "result": f"success:{token[:14]}"}}
     assert (one["agent"], one["model"]) == ("router", "claude-opus-5")
     assert tools.get_finding(path, "1-2")["rule"] == {
-        "when": [{"field": "band", "value": token[:14]}], "decided_by": "tier", "table_rows": 2, "right_share": 1.0,
+        "when": [{"field": "band", "value": token[:14]}], "decided_by": "tier", "table_rows": 2,
         "table": [{"input": [{"field": "tier", "value": token[:14]}],
                    "choice": {"step": "fast", "result": f"success:{token[:14]}"}},
                   {"input": [{"field": "tier", "value": "h:" + "cd" * 6}],
                    "choice": {"step": "slow", "result": "tool_calls"}}]}
     assert tools.get_finding(path, "1-3")["kind"] == "OTHER"
+
+
+def test_every_slice_in_a_downloaded_report_has_its_rule(tmp_path):
+    seen = 0
+    for which in ("passed", "failed"):
+        path, report = _report(tmp_path, which)
+        for n, r in enumerate(report["reports"].values(), start=1):
+            for row, f in enumerate(r["summary"]["findings"], start=1):
+                if f["type"] == "DETERMINISTIC_REGION":
+                    rule, seen = Tools([tmp_path]).get_finding(path, f"{n}-{row}")["rule"], seen + 1
+                    tokens = [t[:14] for t in TOKEN.findall(f["action"])]
+                    assert [rule["when"][0]["field"], rule["when"][0]["value"], rule["decided_by"]] == tokens[:3]
+                    assert [t["input"][0]["value"] for t in rule["table"]] == tokens[3::3]
+                    assert [t["choice"]["step"] for t in rule["table"]] == tokens[4::3]
+    assert seen >= 5
+    _, report = _report(tmp_path, "kept")
+    [(_, r)] = report["reports"].items()
+    for action, rule in (("When a=b, skip the LLM: always 'x · tool_calls'", True), ("When something else", False),
+                         ("When a=b, skip the LLM: the answer follows c (d e → 'x', f → 'y')", False)):
+        r["summary"]["findings"] = [{"type": "DETERMINISTIC_REGION", "nodes": ["s"], "action": action}]
+        out = Tools([tmp_path]).get_finding(_write(tmp_path, report), "1-1")
+        assert bool(out["rule"]) is rule and (mcp_server.NO_RULE in out["notes"]) is not rule
 
 
 # --- names and text ---
