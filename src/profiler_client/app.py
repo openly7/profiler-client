@@ -21,6 +21,7 @@ import re
 import secrets
 import shutil
 import signal
+import sys
 import threading
 import urllib.error
 import urllib.parse
@@ -375,6 +376,12 @@ class AppServer(ThreadingHTTPServer):
     def cookie(self) -> str:
         """This app's own cookie name, so a second app open in the same browser doesn't replace its cookie."""
         return f"{COOKIE}_{self.server_port}"
+
+    def handle_error(self, request, client_address) -> None:
+        """A tab that was closed or reloaded before its answer came is no error: print nothing. Anything else is
+        printed as usual."""
+        if not isinstance(sys.exc_info()[1], ConnectionError):
+            super().handle_error(request, client_address)
 
 
 class Handler(BaseHTTPRequestHandler):

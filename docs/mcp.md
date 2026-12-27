@@ -95,13 +95,18 @@ My traces: ~/traces
 
 1. If that is a file or a folder of files, grade them with the openly7 tool
    check_traces and tell me what is missing. Skip this for a ZIP.
-2. Run this in the background and leave it running, with my path in quotes:
-   profiler-client app "<my traces>"
+2. Find the full path of the profiler-client program that the openly7 server
+   runs: `claude mcp get openly7` or `codex mcp get openly7` shows it. A plain
+   profiler-client can be an older copy. Run it in the background and leave it
+   running, with my path in quotes:
+   <that program> app "<my traces>"
    It opens a page in my browser with the files prepared. Tell me to read what
-   will be sent, paste my client token there and press Send. Never ask me for
-   the token, and don't send anything yourself.
-3. Wait until the command prints "The report is ready". The report opens in my
-   browser.
+   will be sent, give the token prices if the page asks for them, paste my client
+   token on that page and press Send. Never ask me for the token, and don't send
+   anything yourself. If I paste the token in this chat, don't use it: tell me to
+   revoke it and make a new one.
+3. Wait until the command prints "The report is ready". It prints "Sent" first,
+   when the upload is done. The report opens in my browser.
 4. Then use the openly7 tools, with no path, to answer:
    - What should I fix first, and how much does it save?
    - Where does the money go, by agent and by step?
@@ -109,6 +114,14 @@ My traces: ~/traces
 
 Don't open the trace files or the report yourself: use the tools.
 ```
+
+**Your token goes on the page, not in the chat.** What you write in the chat goes
+to the agent's model and stays in the chat's history. If you pasted it there,
+revoke it on the Openly7 site under Client tokens and make a new one.
+
+**The answers show codes such as `h:1a2b3c4d5e6f`** unless you connected the agent
+with **Show the agent your real names** on. Each time you connect, the box is
+off until you tick it.
 
 Change the questions in step 4 to your own. For a server of your own, add
 `--server http://localhost:<port>` to the command.
@@ -154,4 +167,4 @@ lists it in full.
 | "This file is outside the folders this server may read" | The file is not in your home folder. Move it there, or add its folder with **Set up by hand** |
 | "No report was opened on this computer yet" | Open one in `profiler-client app` or with `profiler-client open`, or name the file |
 | The agent stops the command, or waits for it to end | Ask it to run the command in the background, or run it yourself in a terminal |
-| Names look like `name:fc05c42a5bd6` | Real names are off. Connect again with them on |
+| Names look like `h:1a2b3c4d5e6f` or `name:fc05c42a5bd6` | Real names are off. Connect again with them on |

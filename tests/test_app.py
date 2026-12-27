@@ -5,6 +5,8 @@ import json
 import os
 import re
 import signal
+import socket
+import struct
 import subprocess
 import sys
 import threading
@@ -213,6 +215,42 @@ def test_one_apps_cookie_does_not_open_another_app(local, second):
     assert browser.request(second, "GET", "/")[0] == 403
 
 
+def test_a_tab_closed_before_its_answer_prints_no_traceback(local, monkeypatch, capsys):
+    """The one prompt has the agent watch what the app prints, so a reload must not look like a failure."""
+    asked, closed, handled, seen = threading.Event(), threading.Event(), threading.Event(), []
+
+    def status():
+        asked.set()
+        closed.wait(10)
+        return {"status": "x" * 5_000_000}  # more than the socket holds, so the answer meets the closed tab
+
+    def handle_error(*args):
+        seen.append(sys.exc_info()[1])
+        app.AppServer.handle_error(local, *args)
+        handled.set()
+
+    monkeypatch.setattr(local.session, "status", status)
+    monkeypatch.setattr(local, "handle_error", handle_error)
+    tab = socket.create_connection(("127.0.0.1", local.server_port))
+    tab.sendall(f"GET /api/status HTTP/1.1\r\nHost: 127.0.0.1:{local.server_port}\r\n"
+                f"Cookie: {local.cookie}={local.token}\r\n\r\n".encode())
+    assert asked.wait(10)
+    tab.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("hh" if os.name == "nt" else "ii", 1, 0))
+    tab.close()
+    closed.set()
+    assert handled.wait(10)
+    assert isinstance(seen[0], ConnectionError)
+    assert capsys.readouterr().err == ""
+
+
+def test_any_other_error_while_answering_is_still_printed(local, capsys):
+    try:
+        raise KeyError("a bug")
+    except KeyError:
+        local.handle_error(None, ("127.0.0.1", 1))
+    assert "a bug" in capsys.readouterr().err
+
+
 def test_another_host_name_is_refused_even_with_the_cookie(local):
     # a page that rebinds its own domain to 127.0.0.1 would send its own Host
     assert request(local, "GET", "/", host=f"evil.example:{local.server_port}")[0] == 403
@@ -393,7 +431,9 @@ def test_a_prices_file_asks_for_no_prices(priced, tmp_path, transcript_rows):
 def test_the_page_warns_and_asks_once_before_sending_without_prices():
     page = app.app_page()
     assert 'id="pricesNeeded" role="status" hidden>These traces record tokens but no cost.' in page
-    assert "$('pricesNeeded').hidden = !needsPrices;" in page
+    # shown when the traces need prices, until both are given
+    assert "$('pricesNeeded').hidden = !needsPrices || ($('priceIn').value !== '' && $('priceOut').value !== '');" in page
+    assert "$(id).addEventListener('input', () => { sendWithoutCost = false; pricesAsked(); say('sendError'); });" in page
     # Send with both boxes empty stops once, says why, and the next press sends
     assert "if (needsPrices && pin === '' && !sendWithoutCost) {" in page
     assert "press Send again to send without them" in page
