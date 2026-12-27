@@ -14,13 +14,13 @@ import sys
 from pathlib import Path
 
 import pytest
-from conftest import CANARIES, SYMLINKS
+from conftest import CANARIES, SYMLINKS, UNIX_MODES
 
 from profiler_client import cli, mcp_server, readiness
 from profiler_client.dataset import EVENTS, read_sealed
 from profiler_client.mcp_server import MAX_NAME, NAMES_NOTE, Shown, ToolProblem, Tools
 from profiler_client.pseudonym import TOKEN
-from profiler_client.report import name_list_dir, write_name_list
+from profiler_client.report import keep_last_report, last_report_path, name_list_dir, write_name_list
 
 DATA = Path(__file__).parent / "data"
 REPORTS = {"passed": "holdout-check/passed.json.gz", "failed": "holdout-check/failed-counted.json.gz",
@@ -51,12 +51,12 @@ def _every_answer(tools: Tools, path: str) -> list[dict]:
     listed = tools.list_findings(path, limit=100)
     ids = [f"{w['workflow']}-{i}" for w in listed["workflows"] for i in range(1, w["findings"] + 1)]
     assert ids
-    return [listed, *(tools.get_finding(path, i) for i in ids), *_analysis(tools, path, listed)]
+    return [listed, *(tools.get_finding(i, path) for i in ids), *_analysis(tools, path, listed)]
 
 
 def _analysis(tools: Tools, path: str, listed: dict) -> list[dict]:
     """The answers about the whole report: costs and flow of every workflow, the plans, and the quality."""
-    plans = [tools.plan_fixes(path, [f"{w['workflow']}-{i}" for i in range(first, min(first + 20, w["findings"] + 1))])
+    plans = [tools.plan_fixes([f"{w['workflow']}-{i}" for i in range(first, min(first + 20, w["findings"] + 1))], path)
              for w in listed["workflows"] for first in range(1, w["findings"] + 1, 20)]
     numbers = [w["workflow"] for w in listed["workflows"]]
     return [*plans, *(tools.explain_costs(path, n, limit=100) for n in numbers),
@@ -103,7 +103,7 @@ def test_lists_what_to_fix_first_from_a_downloaded_report(tmp_path, which):
     steps = sorted((n["saving"] or 0 for s in summaries for n in s["next_steps"]), reverse=True)[:5]
     assert [s.get("saving_usd") or 0 for s in out["fix_first"]] == pytest.approx(steps, abs=1e-4)
     for step in out["fix_first"]:  # each leads to its own finding
-        assert Tools([tmp_path]).get_finding(path, step["finding"])["steps"] == step["steps"]
+        assert Tools([tmp_path]).get_finding(step["finding"], path)["steps"] == step["steps"]
     savings = [f.get("saving_usd") or 0 for f in out["findings"]]
     assert savings == sorted(savings, reverse=True) and len(savings) == min(20, out["findings_total"])
     assert {f["kind"] for f in out["findings"]} <= KINDS
@@ -114,7 +114,7 @@ def test_a_finding_has_its_evidence_and_replay_result(tmp_path):
     tools, results = Tools([tmp_path]), set()
     for number, r in enumerate(report["reports"].values(), start=1):
         for entry in r["holdout_replay"]["entries"].values():
-            out = tools.get_finding(path, f"{number}-{entry['row'] + 1}")
+            out = tools.get_finding(f"{number}-{entry['row'] + 1}", path)
             finding = r["summary"]["findings"][entry["row"]]
             assert out["replay"]["result"] == entry["result"]
             assert out["replay"].get("matched") == entry["matched"]
@@ -123,7 +123,7 @@ def test_a_finding_has_its_evidence_and_replay_result(tmp_path):
             results.add(entry["result"])
     assert {"passed", "failed", "insufficient_evidence", "not_checkable"} <= results
     path, _ = _report(tmp_path, "savings")  # a report from before the check says so
-    assert tools.get_finding(path, "1-1")["replay"] == {"result": "not_in_this_report"}
+    assert tools.get_finding("1-1", path)["replay"] == {"result": "not_in_this_report"}
 
 
 def test_a_decision_table_shows_which_input_gives_which_choice(tmp_path):
@@ -132,7 +132,7 @@ def test_a_decision_table_shows_which_input_gives_which_choice(tmp_path):
     finding = next(o for o in summary["opportunities"] if o.get("by_input"))
     row = next(i for i, f in enumerate(summary["findings"]) if f["title"] == finding["title"]
                and f["evidence"] == finding["evidence"])
-    rule = Tools([tmp_path]).get_finding(path, f"1-{row + 1}")["rule"]
+    rule = Tools([tmp_path]).get_finding(f"1-{row + 1}", path)["rule"]
     assert rule["table_rows"] == len(finding["by_input"])
     for shown, real in zip(rule["table"], finding["by_input"]):
         assert (shown["times"], shown["confirmed"]) == (real["observations"], real["confirmed"])
@@ -155,17 +155,17 @@ def test_a_rule_for_one_input_and_one_slice(tmp_path):
     r["summary"]["opportunities"] = [{**r["summary"]["findings"][0], "input": {"band": token}, "trigger": "get_band",
                                       "identity": {"agent": "router", "model": "claude-opus-5"}}]
     tools, path = Tools([tmp_path], "real"), _write(tmp_path, report)
-    one = tools.get_finding(path, "1-1")
+    one = tools.get_finding("1-1", path)
     assert one["rule"] == {"after": "get_band", "input": [{"field": "band", "value": token[:14]}],
                            "choice": {"step": "billing/nightly", "result": f"success:{token[:14]}"}}
     assert (one["agent"], one["model"]) == ("router", "claude-opus-5")
-    assert tools.get_finding(path, "1-2")["rule"] == {
+    assert tools.get_finding("1-2", path)["rule"] == {
         "when": [{"field": "band", "value": token[:14]}], "decided_by": "tier", "table_rows": 2,
         "table": [{"input": [{"field": "tier", "value": token[:14]}],
                    "choice": {"step": "fast", "result": f"success:{token[:14]}"}},
                   {"input": [{"field": "tier", "value": "h:" + "cd" * 6}],
                    "choice": {"step": "slow", "result": "tool_calls"}}]}
-    assert tools.get_finding(path, "1-3")["kind"] == "OTHER"
+    assert tools.get_finding("1-3", path)["kind"] == "OTHER"
 
 
 def test_every_slice_in_a_downloaded_report_has_its_rule(tmp_path):
@@ -175,7 +175,7 @@ def test_every_slice_in_a_downloaded_report_has_its_rule(tmp_path):
         for n, r in enumerate(report["reports"].values(), start=1):
             for row, f in enumerate(r["summary"]["findings"], start=1):
                 if f["type"] == "DETERMINISTIC_REGION":
-                    rule, seen = Tools([tmp_path]).get_finding(path, f"{n}-{row}")["rule"], seen + 1
+                    rule, seen = Tools([tmp_path]).get_finding(f"{n}-{row}", path)["rule"], seen + 1
                     tokens = [t[:14] for t in TOKEN.findall(f["action"])]
                     assert [rule["when"][0]["field"], rule["when"][0]["value"], rule["decided_by"]] == tokens[:3]
                     assert [t["input"][0]["value"] for t in rule["table"]] == tokens[3::3]
@@ -186,7 +186,7 @@ def test_every_slice_in_a_downloaded_report_has_its_rule(tmp_path):
     for action, rule in (("When a=b, skip the LLM: always 'x · tool_calls'", True), ("When something else", False),
                          ("When a=b, skip the LLM: the answer follows c (d e → 'x', f → 'y')", False)):
         r["summary"]["findings"] = [{"type": "DETERMINISTIC_REGION", "nodes": ["s"], "action": action}]
-        out = Tools([tmp_path]).get_finding(_write(tmp_path, report), "1-1")
+        out = Tools([tmp_path]).get_finding("1-1", _write(tmp_path, report))
         assert bool(out["rule"]) is rule and (mcp_server.NO_RULE in out["notes"]) is not rule
 
 
@@ -307,11 +307,11 @@ def test_fixes_together_never_count_a_call_twice(tmp_path, which):
         counted = [f"{n}-{i}" for i, f in enumerate(findings, 1) if f["counted"]]
         either = [f"{n}-{i}" for i, f in enumerate(findings, 1) if f["counted"] or f["held_out"] == "overlap"]
         if counted and len(counted) <= 20:  # the headline's own findings: exactly the headline
-            assert tools.plan_fixes(path, counted)["saving_together_usd"] == {"exactly": pytest.approx(headline, abs=1e-3)}
+            assert tools.plan_fixes(counted, path)["saving_together_usd"] == {"exactly": pytest.approx(headline, abs=1e-3)}
         for ids in (either[:20], either[-20:], [f"{n}-{i}" for i in range(1, min(20, len(findings)) + 1)]):
             if not ids:
                 continue
-            out = tools.plan_fixes(path, ids)
+            out = tools.plan_fixes(ids, path)
             low, high = _between(out)
             savings = [findings[int(i.split("-")[1]) - 1]["saving"] or 0 for i in ids]
             assert max(savings) - 1e-3 <= low <= high <= sum(savings) + 1e-3
@@ -338,7 +338,7 @@ def test_a_plan_says_what_is_covered_what_may_overlap_and_what_to_check(tmp_path
     ]
     r["summary"]["replaceable"]["cost"], r["summary"]["totals"]["cost"] = 15.0, 100.0
     path = _write(tmp_path, report)
-    out = Tools([tmp_path]).plan_fixes(path, ["1-2", "1-1", "1-3", "1-1"])
+    out = Tools([tmp_path]).plan_fixes(["1-2", "1-1", "1-3", "1-1"], path)
     assert [s["id"] for s in out["plan"]] == ["1-3", "1-1", "1-2"]  # low risk, then larger; the covered one last
     assert out["saving_together_usd"] == {"exactly": 15.0}
     assert out["plan"][2]["covered_by"] == "1-1" and out["plan"][2]["check_first"] == [mcp_server.COVERED]
@@ -347,13 +347,13 @@ def test_a_plan_says_what_is_covered_what_may_overlap_and_what_to_check(tmp_path
     assert out["plan"][0]["check_first"] == [checks["workflow_version not recorded"], checks["not replayed"]]
     assert out["plan"][1]["check_first"] == [checks["side effects not declared"], checks["not replayed"]]
     # a script and a cache each save model calls that chose steps: the report doesn't say whether the same ones
-    out = Tools([tmp_path]).plan_fixes(path, ["1-1", "1-4"])
+    out = Tools([tmp_path]).plan_fixes(["1-1", "1-4"], path)
     assert out["saving_together_usd"] == {"at_least": 10.0, "at_most": 12.0}
     assert [s["may_share_calls_with"] for s in out["plan"]] == [["1-4"], ["1-1"]]
     assert checks["declaration"] in out["plan"][1]["check_first"]
     # two rules on different steps never share a call
-    assert Tools([tmp_path]).plan_fixes(path, ["1-3", "1-6"])["saving_together_usd"] == {"exactly": 8.0}
-    out = Tools([tmp_path]).plan_fixes(path, ["1-5"])
+    assert Tools([tmp_path]).plan_fixes(["1-3", "1-6"], path)["saving_together_usd"] == {"exactly": 8.0}
+    out = Tools([tmp_path]).plan_fixes(["1-5"], path)
     assert out["saving_together_usd"] == {"exactly": 0}
     assert out["plan"][0]["check_first"] == [checks["REVIEW_HIDDEN_STATE"], checks["side effects not declared"]]
 
@@ -365,7 +365,7 @@ def test_a_plan_uses_the_replay_result(tmp_path):
         for n, r in enumerate(report["reports"].values(), start=1):
             for e in r["holdout_replay"]["entries"].values():
                 finding = r["summary"]["findings"][e["row"]]
-                [step] = Tools([tmp_path]).plan_fixes(path, [f"{n}-{e['row'] + 1}"])["plan"]
+                [step] = Tools([tmp_path]).plan_fixes([f"{n}-{e['row'] + 1}"], path)["plan"]
                 assert step["replay"] == e["result"]
                 if e["result"] in ("passed", "failed") and finding["type"] != "REVIEW_HIDDEN_STATE":
                     assert mcp_server.CHECK_FIRST[e["result"]] in step["check_first"]
@@ -379,7 +379,7 @@ def test_a_next_step_of_several_turns_leads_to_all_their_findings(tmp_path, whic
     tools = Tools([tmp_path])
     several = [s for s in tools.list_findings(path)["fix_first"] if "all_its_findings" in s]
     for step in several:
-        together = [tools.get_finding(path, i)["saving_usd"] for i in step["all_its_findings"]]
+        together = [tools.get_finding(i, path)["saving_usd"] for i in step["all_its_findings"]]
         assert sum(together) == pytest.approx(step["saving_usd"], abs=1e-3)
         assert len(together) == step["saving_covers_llm_turns"] and step["finding"] in step["all_its_findings"]
     assert several or which not in ("savings", "kept")
@@ -410,7 +410,7 @@ def test_the_quality_says_what_is_missing_and_what_to_record(tmp_path):
     path = _write(tmp_path, report)
     [gap] = Tools([tmp_path]).report_quality(path)["workflows"][0]["missing"]
     assert gap["status"] == "estimated" and gap["hides"] == mcp_server.COSTS_ESTIMATED
-    for out in (Tools([tmp_path]).explain_costs(path), Tools([tmp_path]).plan_fixes(path, ["1-1"])):
+    for out in (Tools([tmp_path]).explain_costs(path), Tools([tmp_path]).plan_fixes(["1-1"], path)):
         assert mcp_server.COSTS_ESTIMATED in out["notes"]
 
 
@@ -460,10 +460,10 @@ def test_real_mode_restores_names_only_from_this_reports_list(tmp_path):
     finding = next(iter(report["reports"].values()))["summary"]["findings"][0]
     tools = Tools([tmp_path], "real")
     write_name_list("b" * 64, {finding["nodes"][0]: "another_dataset"})
-    out = tools.get_finding(path, "1-1")
+    out = tools.get_finding("1-1", path)
     assert out["steps"] == [finding["nodes"][0][:14]] and mcp_server.NO_NAME_LIST in out["notes"]
     write_name_list(report["payload_sha256"], {finding["nodes"][0]: "get_defect_rate"})
-    out = tools.get_finding(path, "1-1")
+    out = tools.get_finding("1-1", path)
     assert out["steps"] == ["get_defect_rate"] and out["names"] == "real"
     assert NAMES_NOTE["real"] in out["notes"] and mcp_server.NO_NAME_LIST not in out["notes"]
 
@@ -531,8 +531,8 @@ def test_reads_only_files_in_the_allowed_folders(tmp_path):
                "/etc/passwd", "\0", ""]
     problems = set()
     for path in refused:
-        for call in (tools.list_findings, tools.forget, lambda p: tools.get_finding(p, "1-1"), tools.explain_costs,
-                     tools.show_flow, lambda p: tools.plan_fixes(p, ["1-1"]), tools.report_quality,
+        for call in (tools.list_findings, tools.forget, lambda p: tools.get_finding("1-1", p), tools.explain_costs,
+                     tools.show_flow, lambda p: tools.plan_fixes(["1-1"], p), tools.report_quality,
                      lambda p: tools.check_traces([p])):
             with pytest.raises(ToolProblem) as error:
                 call(path)
@@ -573,20 +573,75 @@ def test_other_files_and_ids_are_refused_without_quoting_them(tmp_path):
     path, _ = _report(tmp_path, "kept")
     for finding in ("", "1", "0-1", "1-0", "1-9999", "9-1", "1-1; ls", "h:1"):
         with pytest.raises(ToolProblem, match="no such finding"):
-            tools.get_finding(path, finding)
+            tools.get_finding(finding, path)
         with pytest.raises(ToolProblem, match="no such finding"):
-            tools.plan_fixes(path, ["1-1", finding])
+            tools.plan_fixes(["1-1", finding], path)
     for call in (tools.list_findings, tools.explain_costs, tools.show_flow):
         for number in (0, 2, -1):
             with pytest.raises(ToolProblem, match="workflows 1 to 1"):
                 call(path, workflow=number)
     for ids in ([], [f"1-{i}" for i in range(1, 22)]):
         with pytest.raises(ToolProblem, match="1 to 20"):
-            tools.plan_fixes(path, ids)
+            tools.plan_fixes(ids, path)
     for asked, why in (({"kind": "acme"}, "kind must be"), ({"risk": "acme"}, "risk must be")):
         with pytest.raises(ToolProblem, match=why) as error:
             tools.list_findings(path, **asked)
         assert "acme" not in str(error.value)
+
+
+# --- the report the client showed last ---
+
+def test_without_a_path_it_reads_the_report_opened_last(tmp_path):
+    first, _ = _report(tmp_path, "savings")
+    last, _ = _report(tmp_path, "kept")
+    tools = Tools([])  # no folder at all
+    asked = {"list_findings": [], "get_finding": ["1-1"], "explain_costs": [], "show_flow": [], "plan_fixes": [["1-1"]],
+             "report_quality": []}
+    for name, args in asked.items():
+        with pytest.raises(ToolProblem, match="no report was opened"):
+            getattr(tools, name)(*args)
+    for path in (first, last):
+        assert cli.main(["open", path, "-o", str(tmp_path / "page.html")]) == 0
+    assert last_report_path().read_bytes() == Path(last).read_bytes()  # as downloaded, no name put back
+    for name, args in asked.items():
+        named, out = getattr(Tools([tmp_path]), name)(*args, report=last), getattr(tools, name)(*args)
+        [said] = [n for n in out["notes"] if n not in named["notes"]]
+        assert "showed last, on 20" in said
+        assert {**out, "notes": None} == {**named, "notes": None}
+    with pytest.raises(ToolProblem, match="outside"):  # a file the user names still needs a folder
+        tools.list_findings(first)
+    # what isn't a report is not kept in its place
+    (tmp_path / "bad.json").write_text("[" * 9, encoding="utf-8")
+    assert cli.main(["open", str(tmp_path / "bad.json")]) == 1
+    assert last_report_path().read_bytes() == Path(last).read_bytes()
+
+
+@UNIX_MODES
+def test_the_last_report_is_readable_only_by_the_user(tmp_path):
+    last_report_path().parent.mkdir(parents=True)
+    last_report_path().write_text("old", encoding="utf-8")
+    last_report_path().chmod(0o644)
+    keep_last_report(b"{}")
+    assert last_report_path().read_bytes() == b"{}" and last_report_path().stat().st_mode & 0o777 == 0o600
+    assert [p.name for p in last_report_path().parent.iterdir()] == ["last-report.json"]  # nothing half written
+
+
+def test_forget_deletes_the_last_report_only_for_its_dataset(tmp_path):
+    path, report = _report(tmp_path, "savings")
+    keep_last_report(Path(path).read_bytes())
+    other = _write(tmp_path, {**report, "payload_sha256": "c" * 64})
+    assert "last report" not in Tools([tmp_path]).forget(other)["removed"][0] and last_report_path().exists()
+    assert "the last report shown" in Tools([tmp_path]).forget(path)["removed"][0] and not last_report_path().exists()
+    keep_last_report(b"not a report")
+    assert cli.main(["forget", "c" * 64]) == 0 and last_report_path().exists()
+    assert cli.main(["forget", "--all"]) == 0 and not last_report_path().exists()
+
+
+def test_a_disk_that_can_not_be_written_does_not_stop_open(tmp_path, monkeypatch):
+    path, _ = _report(tmp_path, "kept")
+    (tmp_path / "file").write_text("", encoding="utf-8")
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "file"))
+    assert cli.main(["open", path, "-o", str(tmp_path / "page.html")]) == 0 and (tmp_path / "page.html").exists()
 
 
 # --- raw traces, forget, no network ---
@@ -630,8 +685,8 @@ def test_every_tool_runs_with_the_network_disabled(tmp_path, transcript_file, mo
     seal, _ = read_sealed((tmp_path / "ready" / EVENTS).read_bytes())
     _, report = _report(tmp_path, "savings")
     path = _write(tmp_path, {**report, "payload_sha256": seal["payload_sha256"]})
-    calls = {"check_traces": [[str(transcript_file)]], "list_findings": [path], "get_finding": [path, "1-1"],
-             "explain_costs": [path], "show_flow": [path], "plan_fixes": [path, ["1-1", "1-2"]],
+    calls = {"check_traces": [[str(transcript_file)]], "list_findings": [path], "get_finding": ["1-1", path],
+             "explain_costs": [path], "show_flow": [path], "plan_fixes": [["1-1", "1-2"], path],
              "report_quality": [path], "forget": [path]}
     assert tuple(calls) == Tools.ORDER  # a new tool must be added here
     for names in mcp_server.NAME_MODES:

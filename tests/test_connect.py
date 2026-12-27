@@ -77,21 +77,18 @@ def _servers(agents: Path, agent: str = "claude") -> dict:
 
 
 @pytest.mark.parametrize("agent", connect.AGENTS)
-def test_connect_adds_the_server_and_connecting_again_replaces_it(agents, tmp_path, agent):
+def test_connect_adds_the_server_and_connecting_again_replaces_it(agents, agent):
     pytest.importorskip("mcp")
-    reports, traces = tmp_path / "my reports", tmp_path / "traces"
-    reports.mkdir()
-    traces.mkdir()
-    out = connect.connect(agent, [str(reports), "", str(traces), str(reports)], False)
+    out = connect.connect(agent, False)
     program, *args = _servers(agents, agent)["openly7"]
     assert out["connected"] and Path(program).is_absolute() and Path(program).stem == "profiler-client"
-    assert args == ["mcp", "--allow", str(reports), "--allow", str(traces), "--names", "pseudonyms"]
+    assert args == ["mcp", "--allow", str(Path.home()), "--names", "pseudonyms"]
     calls = [json.loads(x) for x in (agents / "calls.jsonl").read_text(encoding="utf-8").splitlines()]
     assert {c["agent"] for c in calls} == {agent}  # the other agent is left alone
     assert {Path(c["cwd"]).resolve() for c in calls} == {Path.home().resolve()}  # never a project's folder
 
-    assert connect.connect(agent, [str(traces)], True)["connected"]
-    assert _servers(agents, agent) == {"openly7": [program, "mcp", "--allow", str(traces), "--names", "real"]}
+    assert connect.connect(agent, True)["connected"]
+    assert _servers(agents, agent) == {"openly7": [program, "mcp", "--allow", str(Path.home()), "--names", "real"]}
 
     assert connect.disconnect() == {"removed": [connect.AGENTS[agent][0]]} and _servers(agents, agent) == {}
     assert connect.disconnect() == {"removed": []}
@@ -101,7 +98,7 @@ def test_what_is_added_answers_an_agent(agents, tmp_path):
     """The command the agent was given, started as it would be, from a project folder that holds a module of the
     same name as one of ours."""
     pytest.importorskip("mcp")
-    connect.connect("claude", [str(tmp_path)], False)
+    connect.connect("claude", False)
     project = tmp_path / "project"
     (project / "profiler_client").mkdir(parents=True)
     for planted in (project / "json.py", project / "profiler_client" / "__init__.py"):
@@ -113,34 +110,26 @@ def test_what_is_added_answers_an_agent(agents, tmp_path):
 
 def test_without_an_agent_it_gives_the_settings_to_paste(home):
     pytest.importorskip("mcp")
-    assert connect.state() == {"agents": {}, "missing": None, "folder": str(home / "Downloads")}
-    out = connect.connect(None, ["~/Downloads"], False)
+    assert connect.state() == {"agents": {}, "missing": None}
+    out = connect.connect(None, False)
     entry = json.loads(out["settings"])["mcpServers"]["openly7"]
-    assert not out["connected"] and entry["args"] == ["mcp", "--allow", str(home / "Downloads"), "--names", "pseudonyms"]
+    assert not out["connected"] and entry["args"] == ["mcp", "--allow", str(home), "--names", "pseudonyms"]
+    assert out["has_report"] is False
     assert out["commands"]["Claude Code"].startswith("claude mcp add --scope user openly7 -- ")
     assert out["commands"]["Codex"].startswith("codex mcp add openly7 -- ")
-    assert all(str(home / "Downloads") in line for line in out["commands"].values())
+    assert all(str(home) in line for line in out["commands"].values())
     with pytest.raises(ValueError, match="Codex was not found"):
-        connect.connect("codex", ["~/Downloads"], False)
+        connect.connect("codex", False)
     with pytest.raises(ValueError, match="one of claude, codex"):
-        connect.connect("sh", ["~/Downloads"], False)
+        connect.connect("sh", False)
     assert connect.disconnect() == {"removed": []}
-
-
-@pytest.mark.parametrize("folders, says", [
-    ([], "1 to 10"), (["  "], "1 to 10"), (["reports"], "whole path"), (["~/none"], "no folder"), ("~/Downloads", "as a list"),
-    ([1], "as a list")])
-def test_a_folder_that_can_not_be_read_is_refused_before_anything_is_added(agents, folders, says):
-    with pytest.raises(ValueError, match=says):
-        connect.connect("claude", folders, False)
-    assert not (agents / "calls.jsonl").exists()
 
 
 def test_a_missing_package_and_a_broken_server_are_said(agents, home, monkeypatch):
     monkeypatch.setattr(connect.importlib.util, "find_spec", lambda name: None)
     assert "pip install" in connect.state()["missing"]
     with pytest.raises(ValueError, match="one package is missing.*pip install"):
-        connect.connect("claude", [str(home)], False)
+        connect.connect("claude", False)
     monkeypatch.undo()
     with pytest.raises(ValueError, match="did not start: no module"):
         connect._check([sys.executable, "-c", "import sys; sys.exit('no module')"])
@@ -167,7 +156,7 @@ def test_a_path_cmd_would_read_as_a_command_is_refused(tmp_path, monkeypatch):
 def test_the_page_connects_only_for_this_page(local, agents, home):  # noqa: F811
     pytest.importorskip("mcp")
     assert json.loads(request(local, "GET", "/api/connect")[2])["agents"] == {"claude": "Claude Code", "codex": "Codex"}
-    body = {"agent": "claude", "folders": [str(home / "Downloads")], "real_names": "yes"}
+    body = {"agent": "claude", "real_names": "yes"}
     for path in ("/api/connect", "/api/disconnect"):
         assert request(local, "POST", path, body, cookie=False)[0] == 403
         assert request(local, "POST", path, body, origin=False)[0] == 403
@@ -176,8 +165,8 @@ def test_the_page_connects_only_for_this_page(local, agents, home):  # noqa: F81
     assert code == 200 and json.loads(answer)["connected"] is True
     assert _servers(agents)["openly7"][-1] == "pseudonyms"  # only a ticked box shows real names
     assert json.loads(request(local, "POST", "/api/disconnect", {})[2])["removed"] == ["Claude Code"]
-    code, _, answer = request(local, "POST", "/api/connect", {"agent": "claude", "folders": ["none"]})
-    assert code == 400 and "whole path" in json.loads(answer)["error"]
+    code, _, answer = request(local, "POST", "/api/connect", {"agent": "sh"})
+    assert code == 400 and "one of claude, codex" in json.loads(answer)["error"]
     assert app.connect is connect
 
 

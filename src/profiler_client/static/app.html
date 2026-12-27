@@ -32,8 +32,6 @@
   .field input { display: block; width: 100%; margin-top: 6px; padding: 9px 10px; font: inherit; font-weight: 400; color: var(--ink); background: var(--sheet);
     border: 1px solid var(--rule); border-radius: 6px; }
   .field + .note { margin-top: 6px; }
-  .field textarea { display: block; width: 100%; margin-top: 6px; padding: 9px 10px; font: 14px/1.5 var(--mono); color: var(--ink); background: var(--sheet);
-    border: 1px solid var(--rule); border-radius: 6px; resize: vertical; }
   #agent h2 { margin: 0; }
   #agent > p { margin-top: 8px; }
   .asks { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 4px 28px; margin-top: 8px; }
@@ -137,10 +135,9 @@ replaced by pseudonyms, is sent to Openly7. The report comes back here and is sh
 
 <section class="flow pane" id="agent" aria-labelledby="agent-h">
   <h2 id="agent-h" tabindex="-1">Ask your coding agent about a report</h2>
-  <p class="note">Connect Claude Code or Codex on this computer, then ask it what to fix first or where the money goes. It can also check trace files before you send them. It reads only the folders you give here.
+  <p class="note">Connect Claude Code or Codex on this computer, then ask it what to fix first or where the money goes. It uses
+  the last report you opened here. For another report, or to check trace files before you send them, name the file in your question.
   <a href="https://github.com/openly7/profiler-client/blob/main/docs/mcp.md" target="_blank" rel="noopener">How it works</a></p>
-  <label class="field">Folders with your reports and traces, one on each line
-    <textarea id="agentFolders" rows="2" spellcheck="false" autocomplete="off"></textarea></label>
   <label class="check"><input type="checkbox" id="agentNames"> <span>Show the agent your real names
     <span class="note">Off: it sees pseudonyms of your workflow, agent, step and tool names. Either way its answers go to
     the model behind it, and never hold prompts, replies or input values.</span></span></label>
@@ -160,9 +157,9 @@ replaced by pseudonyms, is sent to Openly7. The report comes back here and is sh
       <li>Where does the money go, by agent and by step?</li>
       <li>What do I save if I do the first three fixes together?</li></ul></div>
     <div><p class="note">About trace files, before you send them</p><ul>
-      <li>What can the analysis find in these traces?</li>
-      <li>Do they have enough runs to find savings?</li>
-      <li>What should I record to get more out of them?</li></ul></div>
+      <li>What can the analysis find in ~/traces/events.jsonl?</li>
+      <li>Does that file have enough runs to find savings?</li>
+      <li>What should I record to get more out of my traces?</li></ul></div>
   </div>
   <details id="agentOther" hidden>
     <summary>Another coding agent, or by hand</summary>
@@ -411,15 +408,15 @@ replaced by pseudonyms, is sent to Openly7. The report comes back here and is sh
     }
   }
   for (const b of $('agent').querySelectorAll('[data-agent]')) b.addEventListener('click', () => agent('/api/connect',
-    { agent: b.dataset.agent || null, folders: $('agentFolders').value.split('\n'), real_names: $('agentNames').checked },
+    { agent: b.dataset.agent || null, real_names: $('agentNames').checked },
     b.dataset.agent ? 'Connecting…' : 'Checking…', out => {
       say('agentCommands', Object.entries(out.commands).map(([name, line]) => `${name}:\n${line}`).join('\n\n'));
       say('agentSettings', out.settings);
       $('agentOther').hidden = false;
       $('agentOther').open = !out.connected;
-      const slash = out.folders[0].includes('\\') ? '\\' : '/', name = b.textContent.replace('Connect ', '');
-      return out.connected ? `Connected. Start ${name} again, in any folder, and ask: "Use the openly7 tools: what should I fix first in `
-        + `${out.folders[0]}${slash}report.json?"` : 'The server works. Add it by hand:';
+      const name = b.textContent.replace('Connect ', '');
+      return out.connected ? `Connected. Start ${name} again, in any folder, and ask: "Use the openly7 tools: what should I fix first?"`
+        + (out.has_report ? '' : ' You have not opened a report on this computer yet, so make one here first.') : 'The server works. Add it by hand:';
     }));
   $('disconnect').addEventListener('click', () => agent('/api/disconnect', {}, 'Disconnecting…', out =>
     (out.removed.length ? `Disconnected from ${out.removed.join(' and ')}. Your files and reports are as they were.` : 'It was not connected.')));
@@ -429,7 +426,6 @@ replaced by pseudonyms, is sent to Openly7. The report comes back here and is sh
     $('agent-h').focus({ preventScroll: true });
   });
   call('GET', '/api/connect').then(s => {
-    $('agentFolders').value = s.folder;
     if (s.missing) say('agentMissing', `One package is missing. Run this once in a terminal, then start this app again: ${s.missing}`);
     const found = Object.keys(s.agents);
     for (const b of $('agent').querySelectorAll('[data-agent]')) b.hidden = b.dataset.agent !== '' && !found.includes(b.dataset.agent);

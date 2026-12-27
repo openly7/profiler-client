@@ -42,7 +42,16 @@ from .keyfile import key_from_command, key_from_env
 from .names import Names
 from .pseudonym import TOKEN, Pseudonymizer, load_or_create_key, new_key
 from .readiness import is_llm, readiness, remediation, workflows
-from .report import forget_name_lists, name_map, read_name_lists, render_html, translate, write_name_list
+from .report import (
+    forget_name_lists,
+    keep_last_report,
+    last_report_path,
+    name_map,
+    read_name_lists,
+    render_html,
+    translate,
+    write_name_list,
+)
 from .trace_refs import original_record, read_refs, refs_dir, write_refs
 
 # a decoded report is local and never huge; bound it so a malformed or hostile
@@ -336,7 +345,9 @@ def report_title(report: dict, default: str) -> str:
 
 def _open(args: argparse.Namespace) -> int:
     source = Path(args.report)
-    report, found, missing, hashes, unlisted = restore_names(_read_report(source))
+    raw = source.read_bytes()
+    report, found, missing, hashes, unlisted = restore_names(parse_report(raw))
+    keep_last_report(raw)
     title = report_title(report, source.stem)
     output = Path(args.output) if args.output else source.with_suffix(".html")
     replaced = output.exists()
@@ -404,7 +415,23 @@ def _names(args: argparse.Namespace) -> int:
 def _forget_one(payload_sha256: str | None = None, everything: bool = False) -> str:
     names = forget_name_lists(payload_sha256=payload_sha256, everything=everything)
     refs = forget_name_lists(refs_dir(), payload_sha256=payload_sha256, everything=everything)
-    return f"removed {names} name list(s) and {refs} event reference file(s)"
+    last = _forget_last_report(payload_sha256, everything)
+    return f"removed {names} name list(s) and {refs} event reference file(s)" + (", and the last report shown" if last else "")
+
+
+def _forget_last_report(payload_sha256: str | None, everything: bool) -> bool:
+    """Delete the copy of the report shown last, when it is about that dataset."""
+    path = last_report_path()
+    if not path.exists():
+        return False
+    if not everything:
+        try:
+            if payload_sha256 not in _dataset_hashes(parse_report(path.read_bytes())):
+                return False
+        except (ValueError, TypeError):  # not a report: nothing to match
+            return False
+    path.unlink()
+    return True
 
 
 def _forget(args: argparse.Namespace) -> int:
@@ -435,7 +462,7 @@ def _app(args: argparse.Namespace) -> int:
 def _mcp(args: argparse.Namespace) -> int:
     from .mcp_server import serve  # the mcp package is an optional extra: only this command needs it
     try:
-        serve([Path(folder).expanduser() for folder in args.allow], args.names)
+        serve([Path(folder).expanduser() for folder in args.allow or []], args.names)
     except KeyboardInterrupt:
         pass
     return 0
@@ -561,9 +588,9 @@ def main(argv: list[str] | None = None) -> int:
 
     mc = sub.add_parser("mcp", help="answer a coding agent (such as Claude Code) about your traces and downloaded "
                                     "reports, over MCP on stdin and stdout; needs the mcp extra, opens no connection")
-    mc.add_argument("--allow", action="append", required=True, metavar="DIR",
-                    help="a folder whose files the agent may ask about (repeat it for each); nothing else is read, "
-                         "and symlinks are refused")
+    mc.add_argument("--allow", action="append", metavar="DIR",
+                    help="a folder whose files the agent may ask about when you name one (repeat it for each); symlinks "
+                         "are refused. Without it, only the report the client showed last is read")
     mc.add_argument("--names", choices=("pseudonyms", "real"), default="pseudonyms",
                     help="real: put your own names back in the answers, from the name list on this machine. The coding "
                          "agent, and the model behind it, then see them (default: pseudonyms)")

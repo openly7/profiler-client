@@ -19,7 +19,8 @@ import sysconfig
 from pathlib import Path
 
 from . import __version__
-from .mcp_server import PSEUDONYMS, REAL, Tools
+from .mcp_server import PSEUDONYMS, REAL
+from .report import last_report_path
 
 NAME = "openly7"
 # each agent: its name, and what its own command takes to add and to remove a server for the user, in every project
@@ -29,7 +30,6 @@ AGENTS = {
 }
 WINDOWS = os.name == "nt"
 SYSTEM_FOLDERS = [] if WINDOWS else [Path("/opt/homebrew/bin"), Path("/usr/local/bin")]
-MAX_FOLDERS = 10
 START_SECONDS = 60  # the server's first start on a slow disk
 ADD_SECONDS = 60
 # cmd.exe reads these inside a .cmd file's arguments, even in quotes
@@ -89,42 +89,24 @@ def _line(command: list[str]) -> str:
     return subprocess.list2cmdline([str(c) for c in command]) if WINDOWS else shlex.join(map(str, command))
 
 
-def _folders(given: object) -> list[Path]:
-    if not isinstance(given, list) or not all(isinstance(f, str) for f in given):
-        raise ValueError("give the folders as a list")
-    folders = []
-    for text in dict.fromkeys(f.strip().strip('"') for f in given):
-        if not text:
-            continue
-        folder = Path(text).expanduser()
-        if not folder.is_absolute():
-            raise ValueError(f"give the whole path of the folder, not {text!r}")
-        if not folder.is_dir():
-            raise ValueError(f"there is no folder {text}")
-        folders.append(folder)
-    if not 1 <= len(folders) <= MAX_FOLDERS:
-        raise ValueError(f"give 1 to {MAX_FOLDERS} folders, one on each line")
-    return folders
-
-
 def state() -> dict:
     """What the page shows before anything is connected."""
-    downloads = Path.home() / "Downloads"  # where the browser puts a report's JSON
-    return {"agents": {a: AGENTS[a][0] for a in AGENTS if program(a)}, "missing": missing(), "folder": str(downloads) if downloads.is_dir() else ""}
+    return {"agents": {a: AGENTS[a][0] for a in AGENTS if program(a)}, "missing": missing()}
 
 
-def connect(agent: object, folders: object, real_names: bool) -> dict:
-    """Add the server to ``agent``, or without one say what to paste."""
+def connect(agent: object, real_names: bool) -> dict:
+    """Add the server to ``agent``, or without one say what to paste.
+
+    The agent asks about the report the client showed last, so the user gives no path. A question can name another
+    file, anywhere in the user's home folder."""
     if agent is not None and agent not in list(AGENTS):
         raise ValueError(f"the agent must be one of {', '.join(AGENTS)}")
-    allow = _folders(folders)
     names = REAL if real_names else PSEUDONYMS
-    Tools(allow, names)  # the server's own check of the folders
     if need := missing():
         raise ValueError(f"one package is missing. Run this once in a terminal, then start this app again: {need}")
-    server = [str(client()), "mcp", *(a for f in allow for a in ("--allow", str(f))), "--names", names]
+    server = [str(client()), "mcp", "--allow", str(Path.home()), "--names", names]
     _check(server)
-    out = {"connected": False, "folders": [str(f) for f in allow], "names": names,
+    out = {"connected": False, "has_report": last_report_path().is_file(), "names": names,
            "commands": {label: _line([a, *add, *server]) for a, (label, add, _) in AGENTS.items()},
            "settings": json.dumps({"mcpServers": {NAME: {"command": server[0], "args": server[1:]}}}, indent=2)}
     if agent is None:
@@ -159,7 +141,7 @@ def _agent(agent: str, args: list[str]) -> subprocess.CompletedProcess:
     if found is None:
         raise ValueError(f"{label} was not found on this computer")
     if found.suffix.lower() == ".cmd" and any(CMD_SPECIAL & set(a) for a in args):
-        raise ValueError("a folder's path has a character that Windows would read as a command; choose another folder")
+        raise ValueError("your home folder's path has a character that Windows would read as a command; use Set up by hand")
     try:
         return _run([str(found), *args], ADD_SECONDS, stdin=subprocess.DEVNULL)
     except subprocess.TimeoutExpired:

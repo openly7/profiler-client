@@ -39,7 +39,7 @@ from .dataset import EVENTS, NOT_TRACES, SPARE, Intake, PrepareError, read_seale
 from .names import Names
 from .page import app_page
 from .pseudonym import Pseudonymizer, new_key
-from .report import read_name_lists, render_html
+from .report import keep_last_report, read_name_lists, render_html
 
 # each app's cookie is named for its port (AppServer.cookie): browsers share cookies between the ports of one host
 COOKIE = "pc_session"
@@ -305,6 +305,7 @@ class Session:
         if job["status"] == "COMPLETED" and job.get("result_id"):
             raw = self.remote.result(job["result_id"])
             report, found, _, _, _ = restore_names(parse_report(raw))
+            keep_last_report(raw)  # for `mcp`: what the user asks their coding agent about
             self.report_json = raw
             self.report_html = render_html(report, report_title(report, "Your report"),
                                            restored=len(found), app=True)
@@ -410,7 +411,7 @@ class Handler(BaseHTTPRequestHandler):
                 if url.path in ("/api/connect", "/api/disconnect"):
                     with self.server.connecting:  # not the session's lock: starting the agent's program takes seconds
                         return self._json(200, connect.disconnect() if url.path == "/api/disconnect"
-                                          else connect.connect(body.get("agent"), body.get("folders"), body.get("real_names") is True))
+                                          else connect.connect(body.get("agent"), body.get("real_names") is True))
                 with session.lock:
                     if url.path == "/api/reset":
                         session.clear_raw()

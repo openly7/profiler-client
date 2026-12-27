@@ -125,17 +125,17 @@ The map is read by your browser and never uploaded.
 ### Ask your coding agent about a report
 
 `mcp` lets Claude Code, Codex or another coding agent on your machine read a
-report you downloaded and tell you what to fix first and where the money goes. It is an MCP server that the agent starts itself;
-it opens no connection, and it needs the optional `mcp` package:
+report and tell you what to fix first and where the money goes. It uses the
+report you opened last in `app` or with `open`, unless you name another file.
+It is an MCP server that the agent starts itself; it opens no connection, and it needs the optional `mcp` package:
 
 ```
 pip install 'profiler-client[mcp] @ https://github.com/openly7/profiler-client/archive/refs/tags/<version>.tar.gz'
 profiler-client app   # then choose "Connect your coding agent" in the menu
 ```
 
-What it answers **goes to the model behind the agent**. It reads only the
-folders you give, and shows pseudonyms instead of your names unless you choose
-otherwise. **[The guide](docs/mcp.md)** has the steps for Linux, Windows and
+What it answers **goes to the model behind the agent**. It shows
+pseudonyms instead of your names unless you choose otherwise. **[The guide](docs/mcp.md)** has the steps for Linux, Windows and
 Mac, the commands to connect it by hand, what to ask, and what the agent sees.
 
 `prepare` reads only the files you name: directories and symlinks are

@@ -1,7 +1,7 @@
 # Ask your coding agent about a report
 
 `profiler-client mcp` lets Claude Code, Codex or another coding agent on your
-computer read a report you downloaded and tell you what to fix first. It can
+computer read a report from Openly7 and tell you what to fix first. It can
 also check trace files before you send them. It is an MCP server: the agent
 starts it by itself, on your computer, and it opens no connection. It changes
 none of your code, reports or traces.
@@ -22,14 +22,13 @@ In Command Prompt on Windows, use double quotes instead of single ones.
 
 1. Run `profiler-client app`. A page opens in your browser.
 2. Choose **Connect your coding agent** in the menu.
-3. Give the folders your reports and traces are in, one on each line.
-4. Leave **Show the agent your real names** off, or turn it on: see
+3. Leave **Show the agent your real names** off, or turn it on: see
    [what the agent sees](#what-the-agent-sees).
-5. Press **Connect Claude Code** or **Connect Codex**. The page shows a button
+4. Press **Connect Claude Code** or **Connect Codex**. The page shows a button
    for each one it finds.
-6. Start the agent again. It has the tools in every project.
+5. Start the agent again. It has the tools in every project.
 
-To change the folders or the names, connect again. **Disconnect** removes the
+To change the names setting, connect again. **Disconnect** removes the
 server from both agents.
 
 The app first starts the server once, to see that it works. Then it runs the
@@ -40,7 +39,9 @@ agent's own command, so you can also do it by hand:
 | Claude Code | `claude mcp add --scope user openly7 -- profiler-client mcp --allow <folder>` |
 | Codex | `codex mcp add openly7 -- profiler-client mcp --allow <folder>` |
 
-Give the full path of `profiler-client` if the agent doesn't find it. For
+The page gives your home folder as `<folder>`. By hand you can give a smaller
+one, or leave `--allow` out: then the agent reads only the report you opened
+last. Give the full path of `profiler-client` if the agent doesn't find it. For
 another agent that starts MCP servers, **Set up by hand** on the page shows the
 settings to paste.
 
@@ -50,19 +51,22 @@ entry is used there instead. Remove it, in that project's folder, with
 
 ## What to ask
 
-Say which file you mean, by its full path.
+About a report, with no file to name. The agent uses the report you opened last
+in `profiler-client app` or with `profiler-client open`, and says its date:
 
-About a report:
-
-- "What should I fix first in ~/reports/report.json, and how much does it save?"
+- "What should I fix first, and how much does it save?"
 - "Where does the money go, by agent and by step?"
 - "What do I save if I do the first three fixes together?"
 
-About trace files, before you send them:
+For another report, name it: "What should I fix first in
+~/reports/november.json?" A report you see only on the Openly7 site, or on a
+server of your own, is not on this computer until you download its JSON.
+
+About trace files, before you send them. Name the file:
 
 - "What can the analysis find in ~/traces/events.jsonl?"
-- "Do these traces have enough runs to find savings?"
-- "What should I record to get more out of them?"
+- "Does ~/traces/events.jsonl have enough runs to find savings?"
+- "What should I record to get more out of my traces?"
 
 The agent picks from these tools:
 
@@ -75,7 +79,7 @@ The agent picks from these tools:
 | `show_flow` | which agent hands work to which, and what each loop back costs. When the traces have no links between agents: the steps of each agent in order, and how often each ran |
 | `plan_fixes` | what several findings save together, with each call counted once, the order to try them, and what to check before each. When the report can't tell how much they overlap, it gives a range |
 | `report_quality` | the report's grade, what your traces lack, what that hides and what to record next time, and what the client leaves out on purpose |
-| `forget` | deletes the name list and event references of one report's datasets, like `forget` |
+| `forget` | deletes the name list, event references and kept copy of one report's datasets, like `forget` |
 
 ## What the agent sees
 
@@ -83,8 +87,9 @@ What a tool answers is read by the coding agent and **goes to the model behind
 it**, under your agreement with that model's provider. So you decide two things
 when you connect it, and the agent can't change them:
 
-- **Which folders it may read:** only files in a folder given with `--allow DIR`
-  (repeat it for each). Folders and symlinks are refused.
+- **Which files it may read:** the report you opened last, and a file you name
+  if it is in a folder given with `--allow DIR` (repeat it for each). The page
+  gives your home folder. Folders and symlinks are refused.
 - **Whether it sees your names:** by default workflow, agent, step, tool and
   field names are pseudonyms, even in a report prepared with `--keep-names`.
   With `--names real` they are your own names, from the name list on this
@@ -105,5 +110,6 @@ lists it in full.
 | "One package is missing" | Run the command the page shows, then start the app again |
 | No button for your agent | The app didn't find it. Install it, or use **Set up by hand** |
 | The agent doesn't have the tools | Start it again. Then `/mcp` in the agent, or `claude mcp list` or `codex mcp list` in a terminal, shows the servers |
-| "This file is outside the folders this server may read" | Connect again and add the file's folder |
+| "This file is outside the folders this server may read" | The file is not in your home folder. Move it there, or add its folder with **Set up by hand** |
+| "No report was opened on this computer yet" | Open one in `profiler-client app` or with `profiler-client open`, or name the file |
 | Names look like `name:fc05c42a5bd6` | Real names are off. Connect again with them on |

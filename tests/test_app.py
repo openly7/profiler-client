@@ -312,6 +312,7 @@ def test_the_report_comes_back_with_real_names(local, openly7, transcript_file, 
     assert code == 200 and headers["Content-Type"].startswith("text/html")
     assert "mcp__acme_internal__lookup" in page.decode()
     code, headers, raw = request(local, "GET", "/report.json")
+    assert report.last_report_path().read_bytes() == raw  # what `mcp` reads when no file is named
     assert code == 200 and "attachment" in headers["Content-Disposition"]
     assert b"mcp__acme_internal__lookup" not in raw  # the saved JSON keeps pseudonyms
 

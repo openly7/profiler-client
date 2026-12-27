@@ -33,6 +33,29 @@ def name_list_dir() -> Path:
     return Path(base) / "profiler-client" / "names"
 
 
+def last_report_path() -> Path:
+    """The copy of the report the client showed last, which ``mcp`` reads when the user names no file."""
+    return name_list_dir().parent / "last-report.json"
+
+
+def keep_last_report(raw: bytes) -> None:
+    """Keep ``raw``, the report JSON as downloaded, in place of the last one, owner-only (0600). Its names stay
+    pseudonyms unless the dataset kept them. A disk that can't be written doesn't stop the report being shown."""
+    path = last_report_path()
+    part = path.with_name(f"{path.name}.{os.getpid()}.part")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        part.unlink(missing_ok=True)
+        with os.fdopen(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600), "wb") as f:
+            f.write(raw)
+        os.replace(part, path)  # an agent reading it never sees half a report
+    except OSError:
+        try:
+            part.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
 def write_private(directory: Path, payload_sha256: str, data: dict) -> Path:
     """Write ``<payload_sha256>.json`` in ``directory``, owner-only (0600)."""
     if not re.fullmatch(r"[a-f0-9]{64}", payload_sha256):
