@@ -5,8 +5,9 @@ Prepare your AI agent traces for the AI Agent Profiler on your own machine.
 input repeated, tokens, latency, cost) and drops or pseudonymizes everything
 that identifies you, your projects or your data.
 
-It never opens a network connection. You look at the result before anything
-is sent.
+Only its page, `profiler-client app`, opens a network connection: when you press
+Send, when you ask it to install a package, and when you connect your own LLM.
+You look at the result before anything is sent.
 
 ## Install
 
@@ -122,6 +123,45 @@ the page). Printing and PDFs always use the light theme.
 Mac and Linux) for that report's datasets only. Load it in the Openly7 report page
 and your browser swaps the names in, so the page looks the same as `open`'s copy.
 The map is read by your browser and never uploaded.
+
+### Ask your own LLM about a report
+
+In `profiler-client app`, choose **Analyze** in the menu, pick your LLM and
+press Connect. Then ask about the report you opened last: what to fix first,
+where the money goes, what several fixes save together. It works with
+Anthropic, OpenAI, Google Gemini, Azure OpenAI, Amazon Bedrock, a model on your
+computer (such as Ollama) and any other LLM or company gateway that speaks
+OpenAI's API. The model must be able to use tools. Pick it from the list, or let
+the page ask your provider for every model your key can use. For Anthropic, OpenAI,
+Azure OpenAI and Gemini you can also choose how much the model reasons.
+
+The chat goes straight from your computer to that LLM, and you pay for its
+tokens. The LLM gets codes such as `h:1a2b3c4d5e6f` instead of the report's
+names, and the page puts your names back in the answer. **What your LLM sees**
+shows exactly that. What you type that isn't a name in the report goes as you
+typed it. The key is held in memory only. The details are in
+[What the client can send](docs/what-is-sent.md#analyze-what-your-own-llm-gets).
+
+Under an answer, the page shows the findings it is about. Mark each one Good,
+Check first or Not for us, with a note if you like. **Write the task** then makes
+one text for your coding agent from the Good ones: what to change and where, in
+which order, and what to check first. It has your real names, so the agent can find
+the code. Copy it, or pick your project's folder and choose:
+
+- **Approve & run in Codex**: your Codex makes the changes by itself, in a separate
+  copy of the project on a new git branch. The page shows what it does, then what it
+  changed and which findings it left out. **Keep** commits the changes to that branch,
+  for you to merge; **Discard** deletes the copy and the branch. Your own copy isn't
+  touched. It needs git, a project with everything committed, and a Codex whose
+  [limits](docs/what-is-sent.md#approve--run-what-codex-can-do) work on your computer. Files that git ignores, such as
+  `.env` or a virtual environment, aren't in the copy, so some tests may not run there.
+- **Prepare to run**: your Claude Code or Codex opens on the task in a window of its
+  own, finds the code and shows you a plan. It can't change a file before you say so
+  there.
+
+**Your coding agent**, the page's other tab, has the same chat with the Codex on
+your computer, on the sign-in it already has. There Codex gets the report's tools
+only, not your files. An older Codex that can't be limited like that is refused.
 
 ### Ask your coding agent about a report
 

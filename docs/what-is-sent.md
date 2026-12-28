@@ -9,7 +9,9 @@ A short list for the privacy notice. It covers profiler-client v0.62.2
 ## Only one command sends anything
 
 `profiler-client app` is the only command that opens a network connection. It
-sends your dataset when you press Send, and it can download one Python package:
+sends your dataset when you press Send. If you connect your own LLM on its
+Analyze page, it sends your questions there: see
+[what your own LLM gets](#analyze-what-your-own-llm-gets). And it can download one Python package:
 if `mcp` is missing and you press **Install it**, the page runs `pip install`
 for it, which holds nothing about your traces, reports or names. The other
 commands work on this machine only: `prepare`, `check`, `validate`, `inspect`,
@@ -23,6 +25,95 @@ on this machine, which passes the answers on to its model: see
 the file fits N MB (see the README). It adds nothing to an event or the seal;
 the kept and total run counts are only printed here and noted in the local
 manifest, which is not uploaded.
+
+### Analyze: what your own LLM gets
+
+Nothing goes to an LLM until you choose one on the Analyze page and press
+Connect. From then on the requests go from this computer straight to the
+address of that LLM, never through Openly7, which doesn't get the chat. Your
+agreement with the LLM's provider covers what happens there.
+
+- **Connect** sends a short test: a fixed text that asks the model to use a
+  tool. Nothing from your report is in it. For some LLMs it is sent again in
+  another request format, until one works.
+- **Show every model my key can use** (or **Show its models**) asks that LLM's
+  server for its list of models, with your key and nothing else.
+- **Each question** sends the chat so far, our own instructions, and what the
+  LLM asks to read from the report you opened last. It reads through the same
+  tools as `mcp` [below](#mcp-what-your-coding-agent-gets), always with
+  pseudonyms: it gets counts, amounts, kinds of finding, risks and public model
+  ids as they are, and a code for every other name, also when the report was
+  prepared with `--keep-names`. It can't open files, change anything or call
+  `forget`.
+- **Your question** goes as you typed it, except that a name from the report is
+  replaced by its code: workflow, agent, step, tool and field names, and the
+  short field values in this computer's name list, in capitals or not, with
+  spaces, `-` or `_`. The page shows the text as it will leave while you type. A
+  name that is a single character, only digits, or a word such as `from` or
+  `to` goes as it is, and so do words of the public vocabulary. So does
+  anything else: a name the report doesn't have, a misspelled one, or a prompt
+  you paste.
+- Without this computer's name list for the report, a name you type can't be
+  recognized, unless the report has it as it is. The page says so.
+- Your **key** goes to that LLM only, with each request. It is held in the
+  app's memory, never saved and never sent back to the page, and is gone when
+  you disconnect or stop the app. If a variable such as `ANTHROPIC_API_KEY` is
+  already set on this computer, the page says its name, and uses it only when
+  you press Connect, or ask for its models, with the key box empty.
+- An address must use https, unless the LLM is on this computer. A redirect is
+  refused.
+- OpenAI and Azure OpenAI are asked not to store the requests (`store: false`)
+  when their Responses API is used.
+
+**Codex on the same page.** "Start a chat with Codex" starts the `codex` program
+of this computer, with the sign-in it already has, which this client doesn't
+read. The rules above hold there too: the same short test, the same tools, the
+same codes. Codex asks its model as it always does, so its own settings and your
+agreement with its provider apply, and Codex may send usage data of its own. For
+this chat it is started without its own tools, your other MCP servers and your
+instruction files, and with no access to files, programs or the web. Codex says
+that it did so before it gets a question; one that doesn't is refused. If it still
+uses anything else, it is stopped. The chat isn't saved among your Codex sessions.
+
+**Your decisions** (Good, Check first, Not for us, and your notes) are never sent to
+the LLM or to Openly7. **The task** made from them holds your real names, because a
+coding agent has to find the code, and values from this computer's name list where
+a rule needs them. The client only shows it: it goes where you paste it, and the
+model behind that agent reads it. With **Prepare to run** the client writes the task to a
+file [on this machine](#kept-on-this-machine-only) and starts your Claude Code or Codex
+in the folder you pick, in a window of its own, with that file's path. The agent reads
+the task and your project there, as when you start it yourself, on its own sign-in and
+settings, except that it starts in a mode that changes no file before you agree.
+The client doesn't see what it does. To let you pick the folder, the page lists the
+names of the folders on this computer; they stay on it.
+
+The real names are put back in the answer on this computer. The chat is held in
+memory only, and is gone when you start a new one, open another report,
+disconnect or stop the app. Your decisions are [kept](#kept-on-this-machine-only).
+
+### Approve & run: what Codex can do
+
+**Approve & run in Codex** gives the task, with your real names, to the Codex on your
+computer. Codex sends it, and the code it reads, to its model at OpenAI on the sign-in
+it already has, as when you start it yourself. The client sends nothing to Openly7.
+
+Nobody approves single steps during the run, so it has these limits:
+
+- It works in a copy of your project (a git worktree) on a new branch.
+- The commands it runs are in Codex's own sandbox: they can write in the copy and in
+  temporary folders, and have no network. They can't commit, merge or push. They can
+  read other files that your account can read.
+- Your Codex settings, MCP servers, apps, hooks and rules, and web search, are left
+  out. Only the model and its reasoning effort are taken over. A Codex that is set to
+  another provider is refused.
+- Before each run a small program tries in that sandbox to write outside the copy and
+  to open a connection on this computer. If either works, or can't be tried, nothing
+  is run.
+
+The client stops it after an hour, when you press Stop, or when the app stops. It
+commits only when you press Keep, without your git hooks and signing, and never merges
+or pushes. What Codex says it did and checked is its own word; the changed files and
+lines come from git.
 
 ### `mcp`: what your coding agent gets
 
@@ -95,6 +186,8 @@ equal.
   tools are marked. No other name and no text is added;
 - a random `Idempotency-Key` per request, so a retried request doesn't run twice.
 
+It never sends Openly7 your chat with your own LLM, or that LLM's key.
+
 It downloads the report. The report holds pseudonyms only; the app restores
 your names on this machine.
 
@@ -112,23 +205,26 @@ It never sends:
 | name list | `~/.local/share/profiler-client/names/` | pseudonym → original name, so reports show your names; for Claude Code and Codex sessions that includes the project folder's name, not its path |
 | event references | `~/.local/share/profiler-client/refs/` | which trace file, record and place each event came from, for `show-event` |
 | last report | `~/.local/share/profiler-client/last-report.json` | the report JSON you opened last in `app` or with `open`, as it came from Openly7, with pseudonyms unless you kept names, for `mcp`. The next report replaces it |
+| decisions | `~/.local/share/profiler-client/decisions/` | what you marked on the Analyze page, by finding number, and your notes, one file per report |
+| task | `~/.local/share/profiler-client/tasks/` | after **Prepare to run**: the task with your real names, and the small script that opened your agent, one folder per report. The next one replaces it |
+| run | `~/.local/share/profiler-client/runs/` | after **Approve & run**: the copy of your project and a record of what Codex did, with your real names and the changed lines, until you keep or discard the changes. `forget` doesn't delete it |
 | `manifest.json` | the dataset directory | a summary of the dataset (counts, versions, options used) |
 | name map | where `names` writes it (by default beside the report JSON) | pseudonym → name for that report's datasets, loaded into your browser by the Openly7 page; never uploaded |
 | report page | where `open` writes it (by default beside the report JSON) | the report with your names restored |
 | key file | where you put it, if you use `--key-file` | the secret key, protected as [below](#how-the-key-is-protected) |
 
-On Mac and Linux, the name list, the event references, the last report and the report page
-are readable only by you (mode 0600). **On Windows
+On Mac and Linux, the name list, the event references, the last report, the decisions, the task, the run and the report page
+are readable only by you (mode 0600, and 0700 for the script). **On Windows
 they are not protected by the client.** Windows has no such file modes, so
 each file gets the access of the folder it is in. For the name list, the
-event references and the last report, that is your user profile folder, which by default you, the
+event references, the last report, the decisions, the task and the run, that is your user profile folder, which by default you, the
 machine's administrators and Windows itself can read. The report page gets the
 access of the folder you write it to, which may be a shared folder. Protecting
 these files on Windows as the key is protected is planned.
 
 `--no-name-list` skips the name list and the event references.
-`profiler-client forget` deletes them, and the last report if it is about the
-same dataset.
+`profiler-client forget` deletes them, and the last report, your decisions and the task if
+they are about the same dataset.
 
 ## How the key is protected
 

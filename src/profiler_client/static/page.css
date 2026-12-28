@@ -44,6 +44,7 @@ main.wrap { padding-bottom: 56px; }
   text-decoration: none; color: var(--carbon); background: transparent; border: 1.5px solid var(--carbon); border-radius: 6px; cursor: pointer; }
 .menu .tool:hover { background: var(--paper); }
 .menu .tool.row { margin-top: 10px; border-color: transparent; }
+.menu .tool[aria-current] { background: var(--carbon); color: var(--o7-on-accent); }
 .menu .tool svg { width: 18px; height: 18px; flex: none; }
 .menu h2 { font-size: 15px; font-weight: 600; margin: 0; }
 #partsWrap h2 { margin: 22px 0 6px; color: var(--ink-2); }

@@ -19,6 +19,7 @@ import html
 import json
 import os
 import re
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -61,13 +62,16 @@ def write_private(directory: Path, payload_sha256: str, data: dict) -> Path:
     """Write ``<payload_sha256>.json`` in ``directory``, owner-only (0600)."""
     if not re.fullmatch(r"[a-f0-9]{64}", payload_sha256):
         raise ValueError("payload_sha256 must be a lowercase SHA-256 hex digest")
-    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
-    path = directory / f"{payload_sha256}.json"
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    return write_owner_only(directory / f"{payload_sha256}.json", json.dumps(data, ensure_ascii=False, sort_keys=True))
+
+
+def write_owner_only(path: Path, text: str, mode: int = 0o600) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
     if hasattr(os, "fchmod"):
-        os.fchmod(fd, 0o600)
+        os.fchmod(fd, mode)
     with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, sort_keys=True)
+        f.write(text)
     return path
 
 
@@ -115,6 +119,36 @@ def forget_name_lists(directory: Path | None = None, payload_sha256: str | None 
         return 0
     for path in paths:
         path.unlink()
+    return len(paths)
+
+
+def decisions_dir() -> Path:
+    """What the user decided about findings on the Analyze page, one file per report (see decisions.py)."""
+    return name_list_dir().parent / "decisions"
+
+
+def task_dir(report: str) -> Path:
+    """The task that Run gave a coding agent, with the real names in it, for one report (see run_task.py)."""
+    return decisions_dir().parent / "tasks" / report
+
+
+def read_decisions(path: Path) -> dict:
+    """One report's file, or nothing when it isn't there or isn't one."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError):
+        return {}
+    good = isinstance(data, dict) and isinstance(data.get("datasets"), list) and isinstance(data.get("decisions"), dict)
+    return data if good else {}
+
+
+def forget_decisions(payload_sha256: str | None = None, everything: bool = False) -> int:
+    """Delete the decisions about every report, or about the reports made from one dataset. Returns how many files."""
+    paths = [p for p in sorted(decisions_dir().glob("*.json"))
+             if everything or (payload_sha256 and payload_sha256 in read_decisions(p).get("datasets", []))]
+    for path in paths:
+        path.unlink()
+        shutil.rmtree(task_dir(path.stem), ignore_errors=True)
     return len(paths)
 
 
@@ -329,7 +363,7 @@ def _names_shown(value: Any, key: str = "") -> set[str]:
 def render_html(report: dict, title: str, restored: int | None = None, source: str | None = None,
                 app: bool = False) -> str:
     """The report as one self-contained page. ``app``: the running app shows it, so its menu also has
-    New report, Connect your coding agent and Download JSON, which a saved copy has no app to answer."""
+    New report, Analyze, Connect your coding agent and Download JSON, which a saved copy has no app to answer."""
     # say in the header what is on screen: your names, names as they were sent, or pseudonyms. Don't claim
     # "your own names" with nothing restored, and don't claim pseudonyms are shown when the names were sent as
     # they are (prepare --keep-names): count only the names the page draws, not ids or output values
@@ -344,7 +378,8 @@ def render_html(report: dict, title: str, restored: int | None = None, source: s
                 f'report.json shows it with your names">{shared.DOWNLOAD}Download JSON</a>')
     top = shared.top(
         new=f'<a class="tool" href="/">{shared.NEW}New report</a>' if app else "",
-        rows=(f'<a class="tool row" href="/#agent">{shared.AGENT}Connect your coding agent</a>' if app else "")
+        rows=(f'<a class="tool row" href="/analyze">{shared.ANALYZE}Analyze</a>'
+              f'<a class="tool row" href="/analyze#agent">{shared.AGENT}Connect your coding agent</a>' if app else "")
         + '<div id="partsWrap" hidden><h2>This report</h2><div id="parts"></div></div>',
         foot=(download if app else "") + f'<button class="tool" id="print" type="button">{shared.PRINT}Print or save as PDF</button>')
     return f"""<!doctype html>

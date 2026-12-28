@@ -1,0 +1,808 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ask about this report · AI Agent Profiler on this computer</title>
+<!-- page head -->
+<style>
+  h1 { font-size: 32px; line-height: 1.12; font-weight: 750; letter-spacing: -.02em; margin: 12px 0 0; }
+  h2 { font-size: 21px; font-weight: 700; letter-spacing: -.01em; margin: 0; }
+  p { margin: 0; }
+  code, .code { font: 14px/1.5 var(--mono); }
+  .note { color: var(--ink-2); font-size: 14px; }
+  .page { max-width: 1080px; margin: 0 auto; }
+  .head { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: end; justify-content: space-between; }
+  .head > div:first-child { flex: 1 1 360px; }
+  .head p { color: var(--ink-2); margin-top: 8px; }
+  .now { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; font-weight: 600; overflow-wrap: anywhere; }
+  .card { background: var(--sheet); border: 1px solid var(--rule); border-radius: 8px; margin-top: 18px; }
+  .cols { display: flex; flex-wrap: wrap; gap: 0 16px; align-items: stretch; }
+  .cols .card { padding: 26px 28px 30px; display: grid; gap: 16px; align-content: start; min-width: 0; }
+  .cols .card { flex: 3 1 420px; }
+  .cols .card:last-child { flex: 2 1 300px; }
+  .field { display: grid; gap: 6px; font-weight: 600; font-size: 15px; }
+  .field input, .field select, #question { width: 100%; min-height: 46px; padding: 9px 12px; font: 400 16px var(--sans); color: var(--ink); background: var(--sheet);
+    border: 1.5px solid var(--o7-edge); border-radius: 6px; }
+  .model { display: grid; gap: 8px; }
+  .fieldname { font-weight: 600; font-size: 15px; }
+  .model > input { width: 100%; min-height: 46px; padding: 9px 12px; font: 400 16px var(--sans); color: var(--ink); background: var(--sheet); border: 1.5px solid var(--o7-edge); border-radius: 6px; }
+  #fields { display: grid; gap: 14px; }
+  .found { padding: 12px 16px; border-radius: 8px; background: var(--pseudo); font-size: 15px; }
+  .run { display: flex; gap: 12px 16px; align-items: center; flex-wrap: wrap; }
+  .run .note { flex: 1 1 220px; }
+  .error { padding: 10px 14px; border-radius: 6px; background: var(--o7-bad-bg); color: var(--o7-bad); overflow-wrap: anywhere; }
+  .error:empty, .status:empty { display: none; }
+  .pair { display: grid; gap: 6px; }
+  .pair > div { padding: 12px 14px; border-radius: 8px; background: var(--paper); overflow-wrap: anywhere; }
+  .what { display: grid; gap: 4px; font-size: 15px; }
+  .views { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; padding: 12px 20px;
+    border-bottom: 1px solid var(--rule); border-radius: 8px 8px 0 0; background: var(--sheet); }
+  .switch { display: flex; gap: 3px; padding: 3px; border-radius: 8px; background: var(--paper); }
+  .switch button { min-height: 44px; padding: 0 16px; border: 0; border-radius: 6px; font: 600 15px var(--sans); color: var(--ink); background: transparent; cursor: pointer; }
+  .switch button[aria-pressed="true"] { background: var(--carbon); color: var(--o7-on-accent); }
+  .views .run { gap: 8px 14px; }
+  .views .note { flex: none; }
+  #log { display: grid; gap: 28px; padding: 24px 20px; }
+  .turn { display: grid; gap: 14px; scroll-margin-top: 90px; min-width: 0; }
+  .asked { justify-self: end; max-width: 82%; padding: 10px 16px; border-radius: 10px; background: var(--pseudo); overflow-wrap: anywhere; white-space: pre-wrap; }
+  .said { display: grid; gap: 12px; max-width: 70ch; min-width: 0; overflow-wrap: anywhere; }
+  .said ul, .said ol { margin: 0; padding-inline-start: 24px; }
+  .said li + li { margin-top: 6px; }
+  .name { font-weight: 650; }
+  .sealed .code { color: var(--carbon); }
+  .read summary { cursor: pointer; font-weight: 600; font-size: 15px; }
+  .read pre { max-height: 260px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.5 var(--mono); background: var(--paper); border: 1px solid var(--rule);
+    border-radius: 6px; padding: 12px; margin: 8px 0 0; }
+  .ask { display: grid; gap: 12px; padding: 16px 20px 20px; border-top: 1px solid var(--rule); }
+  #ready { display: flex; flex-wrap: wrap; gap: 8px; }
+  #ready .btn { text-align: start; }
+  #form { display: flex; gap: 8px; }
+  #question { flex: 1; min-width: 0; }
+  .leaves { font-size: 15px; overflow-wrap: anywhere; }
+  .wait { display: flex; gap: 14px; align-items: center; }
+  .spin { width: 22px; height: 22px; border-radius: 50%; border: 3px solid var(--pseudo); border-top-color: var(--carbon); animation: spin 1s linear infinite; flex: none; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
+  .tabs { margin-top: 20px; width: fit-content; max-width: 100%; border: 1px solid var(--rule); background: var(--sheet); }
+  .finding { display: grid; gap: 10px; padding: 14px 16px; border: 1px solid var(--rule); border-radius: 8px; min-width: 0; overflow-wrap: anywhere; }
+  .finding .top { display: flex; flex-wrap: wrap; gap: 4px 16px; justify-content: space-between; font-weight: 650; }
+  .marks { display: flex; flex-wrap: wrap; gap: 8px; }
+  .marks button { min-height: 44px; padding: 0 16px; border: 1.5px solid var(--o7-edge); border-radius: 6px; font: 600 15px var(--sans); color: var(--ink); background: var(--sheet); cursor: pointer; }
+  .marks button[aria-pressed="true"] { background: var(--carbon); border-color: var(--carbon); color: var(--o7-on-accent); }
+  .finding input { width: 100%; min-height: 44px; padding: 8px 12px; font: 400 16px var(--sans); color: var(--ink); background: var(--sheet); border: 1.5px solid var(--o7-edge); border-radius: 6px; }
+  .pad { padding: 24px 28px 28px; display: grid; gap: 16px; }
+  .sum { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; justify-content: space-between; padding: 14px 18px; border-radius: 8px; background: var(--pseudo); }
+  .sum b { display: block; font-size: 24px; line-height: 1.2; }
+  #madeList { display: grid; gap: 12px; }
+  #runIn { display: grid; gap: 12px; }
+  .auto { display: grid; gap: 10px; padding: 14px 18px; border-radius: 8px; background: var(--pseudo); }
+  .auto[hidden] { display: none; }
+  #steps { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; max-height: 320px; overflow: auto; font-size: 15px; overflow-wrap: anywhere; }
+  #steps b { font-weight: 600; }
+  #steps:empty { display: none; }
+  #auto, #autoEnd { grid-template-columns: minmax(0, 1fr); }
+  #auto[hidden] { display: none; }
+  #autoEnd { display: grid; gap: 16px; }
+  #filesHead { margin: 0 0 8px; }
+  #autoEnd[hidden] { display: none; }
+  #autoFixes { display: grid; gap: 12px; }
+  #files { margin: 0; padding-inline-start: 20px; overflow-wrap: anywhere; }
+  #diff { max-height: 60vh; overflow: auto; margin: 8px 0 0; white-space: pre; }
+  #diff span { display: block; min-height: 1.4em; }
+  #diff .plus { background: var(--o7-shared-bg); }
+  #diff .minus { background: var(--o7-bad-bg); }
+  #runIn[hidden] { display: none; }
+  #folder { flex: 1 1 260px; min-width: 0; min-height: 46px; padding: 9px 12px; font: 400 16px var(--sans); color: var(--ink); background: var(--sheet); border: 1.5px solid var(--o7-edge); border-radius: 6px; }
+  #picker { border: 1px solid var(--rule); border-radius: 8px; padding: 14px 16px; }
+  #pickAt { overflow-wrap: anywhere; }
+  #picks { display: grid; max-height: 260px; overflow: auto; margin: 10px 0 14px; }
+  #picks button { min-height: 40px; padding: 6px 10px; border: 0; border-radius: 6px; font: 400 16px var(--sans); text-align: start; color: var(--ink); background: none; cursor: pointer; overflow-wrap: anywhere; }
+  #picks button:hover { background: var(--paper); }
+  #taskText { max-height: 60vh; overflow: auto; margin: 0; }
+  .agent { padding: 26px 28px 30px; }
+  .agent h3 { margin: 22px 0 0; }
+  .agent .run { margin-top: 22px; }
+  pre { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--paper); border: 1px solid var(--rule); border-radius: 6px; padding: 12px; margin: 0 0 16px;
+    font: 13px/1.5 var(--mono); }
+  label.check { display: flex; gap: 10px; align-items: flex-start; margin: 14px 0; }
+  label.check input { width: 18px; height: 18px; margin: 3px 0 0; accent-color: var(--carbon); flex: none; }
+  .choice { border: 0; margin: 18px 0 0; padding: 0; }
+  .choice legend { padding: 0; font-weight: 600; }
+  .choice .check { margin: 10px 0; }
+  #agent h2 { margin: 0; }
+  #agent > p { margin-top: 8px; }
+  .asks { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 4px 28px; margin-top: 8px; }
+  .asks p { margin: 0; }
+  .asks ul { margin: 6px 0 0; padding-left: 20px; }
+  .asks li + li { margin-top: 4px; }
+  #agent details { margin-top: 18px; }
+  #agent details[open] summary { margin-bottom: 10px; }
+  @media (max-width: 600px) { h1 { font-size: 27px; } .cols .card, .pad, .agent { padding: 20px 16px 24px; } }
+</style></head>
+<body>
+<!-- page top -->
+<main class="wrap"><div class="page">
+<div class="head">
+  <div><h1>Ask about this report</h1><p id="about">Connect your own LLM or coding agent and ask it about the report, on this page.</p></div>
+  <div class="now" id="now" hidden><span id="llmName"></span><button class="btn quiet" type="button" id="disconnect">Disconnect</button></div>
+</div>
+<p class="error" id="pageError" role="alert" style="margin-top: 18px"></p>
+
+<div class="switch tabs" role="group" aria-label="Who to ask"><button type="button" id="tabLlm" aria-pressed="true">Your LLM</button><button type="button" id="tabAgent" aria-pressed="false">Your coding agent</button></div>
+
+<section class="card" id="noReport" style="padding: 26px 28px" hidden>
+  <h2>There is no report to ask about yet</h2>
+  <p style="margin: 8px 0 18px">Make a report on this computer first, then come back here.</p>
+  <a class="btn" href="/">New report</a>
+</section>
+
+<div class="cols" id="setup" hidden>
+<section class="card" id="llmCard" aria-labelledby="connect-h">
+  <h2 id="connect-h">Connect your LLM</h2>
+  <form id="connectForm" autocomplete="off" style="display: grid; gap: 16px">
+    <label class="field">Which LLM do you use? <select id="llm"></select></label>
+    <p class="note" id="llmNote" hidden></p>
+    <p class="found" id="found" hidden><b>A key is already on this computer.</b> Found in <code id="foundIn"></code>. It isn't used until you press Connect or ask for its models.
+      To use another key, paste it below.</p>
+    <div id="fields"></div>
+    <div class="run"><button class="btn" id="connect">Connect</button>
+      <span class="note">First we send a short test, with nothing from your report, to see that this LLM can work with it.</span></div>
+  </form>
+  <p class="status" id="connecting" role="status"></p>
+  <p class="error" id="connectError" role="alert"></p>
+  <p class="note">The chat goes straight from this computer to your LLM, and you pay for its tokens. Openly7 doesn't get it. A key you paste
+  is kept in this app's memory only, and is gone when you disconnect or stop the app.</p>
+</section>
+<section class="card" id="codexCard" aria-labelledby="codex-h" hidden>
+  <h2 id="codex-h">Chat with Codex here</h2>
+  <p>It uses the Codex on this computer and the sign-in it already has, so the chat counts toward your Codex plan or API key.</p>
+  <p class="note">In this chat Codex gets the report's tools and nothing else: no files, no terminal, no web, and none of your other MCP servers or
+  instruction files. If your Codex can't be limited that way, nothing is sent to it.</p>
+  <div class="run" id="codexRun"><button class="btn" type="button" id="codexConnect">Start a chat with Codex</button>
+    <span class="note">First we send a short test, with nothing from your report.</span></div>
+  <p class="found" id="codexMissing" hidden>Codex was not found on this computer. Install it, sign in with <code>codex login</code>, and reload this page.</p>
+  <p class="status" id="codexStatus" role="status"></p>
+  <p class="error" id="codexError" role="alert"></p>
+  <p class="note">Openly7 doesn't get the chat. Claude Code can't chat on this page. Connect it below and ask in its own window.</p>
+</section>
+<section class="card" aria-labelledby="gets-h">
+  <h2 id="gets-h">What your LLM gets</h2>
+  <div class="pair"><span class="note">You see</span><div>Script the four steps of <b>support-agent</b></div></div>
+  <div class="pair"><span class="note" id="seesPair">Your LLM sees</span><div>Script the four steps of <span class="code">h:1a2b3c4d5e6f</span></div></div>
+  <p class="what"><b id="goes">Goes to your LLM</b><span>Codes, amounts, counts, public model names, the kind of fix, and your question with the report's names replaced.</span></p>
+  <p class="what"><b>Stays on this computer</b><span>The report's workflow, agent, step and tool names, input values, and what you decide about the findings. Your prompts, the replies in your traces and your code
+  aren't in the report at all.</span></p>
+</section>
+</div>
+
+<p class="note" id="replaces" style="margin-top: 14px" hidden></p>
+
+<section class="card" id="chat" aria-label="Chat" hidden>
+  <div class="views">
+    <div class="switch"><button type="button" id="mine" aria-pressed="true">What you see</button><button type="button" id="theirs" aria-pressed="false">What your LLM sees</button></div>
+    <div class="run"><span class="note" id="tokens"></span><button class="btn quiet" type="button" id="clear" hidden>New chat</button></div>
+  </div>
+  <div id="log" aria-live="polite">
+    <div id="empty"><h2>What do you want to know?</h2><p>Pick a question below, or write your own.</p></div>
+    <div id="turns" style="display: contents"></div>
+    <div class="turn" id="pending" hidden><div class="asked" id="pendingText" dir="auto"></div>
+      <div class="wait"><div class="spin" aria-hidden="true"></div><p role="status" id="reading"></p></div></div>
+  </div>
+  <div class="ask">
+    <div id="ready"></div>
+    <form id="form" autocomplete="off"><input id="question" type="text" maxlength="4000" dir="auto" aria-label="Your question" placeholder="Write a question"><button class="btn" id="send">Send</button></form>
+    <p class="error" id="askError" role="alert"></p>
+    <p class="leaves" id="leaves" hidden><b>Leaves this computer as:</b> <bdi id="leavesText"></bdi></p>
+    <p class="note">Names from your report are replaced before sending. Anything else you type goes as you typed it.
+      <span id="lost" hidden>This computer has no name list for this report, so it can't replace names or show them: codes stay codes.</span></p>
+  </div>
+</section>
+
+<section class="card pad" id="made" aria-labelledby="made-h" hidden>
+  <div><h2 id="made-h">Your decisions</h2><p class="note">Kept on this computer. The chat doesn't get them.</p></div>
+  <p class="found" id="madeNone">Nothing yet. Ask what to fix first, then mark each finding Good, Check first or Not for us.</p>
+  <div class="sum" id="madeSum" hidden><div><b id="madeUsd"></b><span id="madeLine"></span></div><button class="btn" type="button" id="writeTask">Write the task</button></div>
+  <p class="error" id="madeError" role="alert"></p>
+  <div id="madeList"></div>
+</section>
+
+<section class="card pad" id="task" aria-labelledby="task-h" hidden>
+  <div><h2 id="task-h" tabindex="-1">A task for your coding agent</h2>
+  <p>Run it here, prepare it in your agent's own window, or copy it and paste it there yourself.</p></div>
+  <p class="found"><b>This text has your real names in it</b>, because the agent has to find the code. The model behind the agent you give it to will read them.</p>
+  <pre id="taskText" tabindex="0"></pre>
+  <div id="runIn" hidden>
+    <label class="field" for="folder">Your project's folder</label>
+    <div class="run"><input type="text" id="folder" spellcheck="false" autocomplete="off" placeholder="The folder with the code of these agents"><button class="btn quiet" type="button" id="pickFolder" aria-expanded="false" aria-controls="picker">Choose</button></div>
+    <div id="picker" hidden><p class="note" id="pickAt"></p><div id="picks"></div><button class="btn quiet" type="button" id="useFolder">Use this folder</button></div>
+    <div class="auto" id="canAuto" hidden>
+      <div class="run"><button class="btn" type="button" id="approve">Approve &amp; run in Codex</button></div>
+      <p class="note">Codex makes these changes by itself, in a separate copy of your project on a new branch. It can't commit or push, and the
+      commands it runs have no network. You see the changes here, then keep or discard them. Your own copy stays as it is. Codex gets these changes with
+      other instructions than the text above: to check each one, and to leave out what fails instead of asking you.</p>
+    </div>
+    <div class="run" id="runWith"></div>
+    <p class="note" id="prepareNote">Prepare to run: the agent opens in a window of its own, in that folder. It finds the code and shows you a plan, and changes no file before your OK there.</p>
+    <p class="status" id="runStatus" role="status"></p>
+    <p class="error" id="runError" role="alert"></p>
+  </div>
+  <div class="run"><button class="btn quiet" type="button" id="copyTask">Copy the task</button><button class="btn quiet" type="button" id="closeTask">Close</button><span role="status" id="copied"></span></div>
+</section>
+
+<section class="card pad" id="auto" aria-labelledby="auto-h" hidden>
+  <div><h2 id="auto-h" tabindex="-1">Codex is working on your project</h2><p class="note" id="autoWhere"></p></div>
+  <div class="wait" id="autoWait"><div class="spin" aria-hidden="true"></div><p role="status" id="autoNow"></p><button class="btn quiet" type="button" id="autoStop">Stop</button></div>
+  <p class="error" id="autoError" role="alert"></p>
+  <details class="read" id="autoSteps" open><summary>What Codex did</summary><ol id="steps" tabindex="0" aria-label="What Codex did"></ol></details>
+  <div id="autoEnd" hidden>
+    <div id="autoFixes"></div>
+    <p class="found" id="autoNote"></p>
+    <div><h3 id="filesHead"></h3><ul id="files"></ul></div>
+    <details class="read" id="diffIn" open><summary>The changes, line by line</summary><pre id="diff" tabindex="0"></pre></details>
+    <p class="note" id="cut" hidden>The rest is too long to show here. Look at it in the branch after you keep it.</p>
+    <p class="note" id="autoCheck">Done and left out are what Codex says. The files and lines are what git shows. Read them before you keep them: nothing here has checked that a change is right.</p>
+    <div class="run"><button class="btn" type="button" id="keep">Keep the changes</button><button class="btn quiet" type="button" id="discard">Discard them</button></div>
+    <p class="note" id="keepNote">Keep commits them on their own branch. Nothing is merged or pushed. Discard deletes the copy and the branch.</p>
+  </div>
+  <p class="error" id="autoRefused" role="alert"></p>
+</section>
+
+<section class="card pad" id="kept" aria-labelledby="kept-h" hidden>
+  <div><h2 id="kept-h" tabindex="-1"></h2><p id="keptText"></p></div>
+  <pre id="merge" tabindex="0"></pre>
+</section>
+
+<section class="card agent" id="agent" aria-labelledby="agent-h">
+  <h2 id="agent-h" tabindex="-1">Ask in your coding agent's own window</h2>
+  <p class="note">Connect Claude Code or Codex on this computer, then ask it what to fix first or where the money goes. It uses
+  the last report you opened here. For another report, or to check trace files before you send them, name the file in your question.
+  <a href="https://github.com/openly7/profiler-client/blob/main/docs/mcp.md" target="_blank" rel="noopener">How it works</a></p>
+  <div id="agentMissing" hidden>
+    <p class="note">One package is missing: <code>mcp</code>, which coding agents connect through. Install it here, once.
+    It is downloaded with pip, and nothing of yours is sent. Or run this in a terminal and reload this page:</p>
+    <pre id="agentCommand"></pre>
+    <div class="run"><button class="btn" type="button" id="agentInstall">Install it</button></div>
+  </div>
+  <div id="agentOlder" hidden>
+    <p class="note"><b>An older connection is used instead in some folders.</b> Claude Code has an <code>openly7</code> server
+    added by hand there, with its own files and name setting. To use this one, run this in a terminal and start Claude Code again:</p>
+    <pre id="agentOlderCommands"></pre>
+  </div>
+  <fieldset class="choice" id="agentChoice">
+    <legend>Real names or codes in the agent's answers?</legend>
+    <label class="check"><input type="radio" name="agentNames" value="codes" autocomplete="off" checked> <span>Codes, such as <code>h:1a2b3c4d5e6f</code>
+      <span class="note">Your workflow, agent, step and tool names stay out of the answers. The report on this computer still shows them.</span></span></label>
+    <label class="check"><input type="radio" name="agentNames" value="real" id="agentNames" autocomplete="off"> <span>Real names, as in your report
+      <span class="note">Easier to read. The names go to the model behind the agent, which usually runs at a provider such as Anthropic or OpenAI.</span></span></label>
+    <p class="note">Prompts, replies and input values are never in an answer. To change this later, choose again and connect again.</p>
+  </fieldset>
+  <div class="run" id="agentConnect">
+    <button class="btn" type="button" data-agent="claude" hidden>Connect Claude Code</button>
+    <button class="btn" type="button" data-agent="codex" hidden>Connect Codex</button>
+    <button class="btn quiet" type="button" data-agent="">Set up by hand</button>
+    <button class="btn quiet" type="button" id="agentDisconnect" hidden>Disconnect</button>
+  </div>
+  <p class="status" id="agentStatus" role="status"></p>
+  <p class="error" id="agentError" role="alert"></p>
+  <h3>What to ask</h3>
+  <div class="asks">
+    <div><p class="note">About a report</p><ul>
+      <li>What should I fix first, and how much does it save?</li>
+      <li>Where does the money go, by agent and by step?</li>
+      <li>What do I save if I do the first three fixes together?</li></ul></div>
+    <div><p class="note">About trace files, before you send them</p><ul>
+      <li>What can the analysis find in ~/traces/events.jsonl?</li>
+      <li>Does that file have enough runs to find savings?</li>
+      <li>What should I record to get more out of my traces?</li></ul></div>
+  </div>
+  <details id="agentOther" hidden>
+    <summary>Another coding agent, or by hand</summary>
+    <p class="note">For Claude Code or Codex, run its line in a terminal (Command Prompt on Windows):</p>
+    <pre id="agentCommands"></pre>
+    <p class="note">For another agent that starts MCP servers, add this to its settings:</p>
+    <pre id="agentSettings"></pre>
+  </details>
+</section>
+</div></main>
+<script>
+/* page.js */
+</script>
+<script>
+(function () {
+  const $ = id => document.getElementById(id);
+  const say = (id, text) => { $(id).textContent = text || ''; };
+  const upper = text => text[0].toUpperCase() + text.slice(1);
+  const make = (tag, props = {}, ...children) => {
+    const el = Object.assign(document.createElement(tag), props);
+    el.append(...children);
+    return el;
+  };
+  // the browser says only "Failed to fetch"
+  const GONE = 'The app doesn\'t answer. If it was stopped, run profiler-client app again and use the page it opens: this page can\'t connect to it.';
+  async function call(method, path, body) {
+    const res = await fetch(path, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) })
+      .catch(() => { throw new Error(GONE); });
+    const data = res.headers.get('Content-Type') === 'application/json' ? await res.json() : { error: await res.text() };
+    if (!res.ok) throw new Error(upper(data.error || `the request failed (${res.status})`));
+    return data;
+  }
+
+  let state = { llms: [], messages: [] }, real = true, asking = false, tab = location.hash === '#agent' ? 'agent' : null;
+  const READY = ['What should I fix first?', 'Where does the money go?', 'What do I save if I do the first two fixes together?', 'How do my agents hand work to each other?'];
+
+  // --- drawing an answer. Everything goes in as text, never as HTML: an LLM wrote it ---
+  // text with its codes: the name each stands for, or the code itself in the view of what the LLM sees
+  function leaf(text, names) {
+    const codes = Object.keys(names).sort((a, b) => b.length - a.length);
+    if (!codes.length) return [text];
+    return text.split(new RegExp(`(${codes.join('|')})`)).filter(Boolean).map(part => !Object.hasOwn(names, part) ? part
+      : real ? make('bdi', { className: 'name', textContent: names[part] }) : make('bdi', { className: 'code', textContent: part }));
+  }
+  function inline(text, names) {
+    return text.split(/(\*\*[^*]+\*\*|`[^`]+`)/).filter(Boolean).flatMap(part => part.startsWith('**') && part.length > 4 ? [make('b', {}, ...leaf(part.slice(2, -2), names))]
+      : part.startsWith('`') && part.length > 2 ? [make(names[part.slice(1, -1)] ? 'span' : 'code', {}, ...leaf(part.slice(1, -1), names))] : leaf(part, names));
+  }
+  function answer(text, names) {
+    const out = make('div', { className: 'said', dir: 'auto' });
+    let list = null, para = null;
+    for (const line of text.split('\n')) {
+      const item = /^\s*(?:([-*•])|(\d+)[.)])\s+(.*)$/.exec(line);
+      if (!line.trim()) { para = null; continue; }
+      if (item) {
+        const tag = item[1] ? 'UL' : 'OL';
+        if (list?.tagName !== tag) out.append(list = make(tag, tag === 'OL' ? { start: Number(item[2]) } : {}));
+        list.append(make('li', {}, ...inline(item[3], names)));
+        para = null;
+      } else if (list && /^\s{2,}/.test(line)) list.lastChild.append(make('br'), ...inline(line.trim(), names));  // more of the same item
+      else {
+        list = null;
+        const words = inline(line.replace(/^#+\s*/, ''), names);
+        if (para) para.append(make('br'), ...words); else out.append(para = make('p', {}, ...words));
+      }
+    }
+    return out;
+  }
+  function turn(m) {
+    const el = make('div', { className: real ? 'turn' : 'turn sealed' }, make('div', { className: 'asked', dir: 'auto' }, ...leaf(m.question, m.names)));
+    if (!real && m.read.length) {
+      const read = make('details', { className: 'read' }, make('summary', { textContent: `What it read from the report (${m.read.length})` }));
+      for (const r of m.read) read.append(make('pre', { textContent: `${r.tool}\n${r.answer}` }));
+      el.append(read);
+    }
+    el.append(answer(m.answer, m.names));
+    if (real) el.append(...m.cards.map(card => finding(card)));
+    return el;
+  }
+
+  // --- what the user decides about a finding. The cards have the real names, and no LLM gets any of it ---
+  const CHOICES = [['good', 'Good'], ['check', 'Check first'], ['no', 'Not for us']];
+  const usd = n => n >= 0.01 || !n ? n.toLocaleString('en-US', { style: 'currency', currency: 'USD' }) : `$${n.toFixed(4)}`;
+  function finding(card, note = false) {
+    const made = state.decisions.made.find(d => d.id === card.id);
+    const where = [card.workflow, card.agent, (card.steps || []).join(', ')].filter(Boolean).join(' · ');
+    const el = make('div', { className: 'finding' }, make('div', { className: 'top' }, make('span', { textContent: `${card.what_to_do} [${card.id}]` }),
+      make('span', { textContent: card.saving_usd ? usd(card.saving_usd) : '' })), make('bdi', { textContent: where }));
+    if (card.risk) el.append(make('span', { className: 'note', textContent: `${upper(card.risk)} risk` }));
+    const marks = make('div', { className: 'marks', role: 'group', ariaLabel: `Your decision on finding ${card.id}` });
+    for (const [id, label] of CHOICES) {
+      const b = make('button', { type: 'button', textContent: label, onclick: () => decide(card.id, made?.choice === id ? null : id, made?.note) });
+      b.setAttribute('aria-pressed', String(made?.choice === id));
+      b.dataset.mark = `${note ? 'made' : 'chat'} ${card.id} ${id}`;
+      marks.append(b);
+    }
+    el.append(marks);
+    if (note && made) {
+      el.append(make('input', { type: 'text', maxLength: 500, dir: 'auto', value: made.note, placeholder: made.choice === 'good' ? 'A note for the task, if you want' : 'Why? If you want to remember it',
+        ariaLabel: `Your note on finding ${card.id}`, onchange: e => decide(card.id, made.choice, e.target.value) }));
+    }
+    return el;
+  }
+  async function decide(id, choice, note) {
+    say('madeError');
+    const at = document.activeElement?.dataset?.mark;
+    try {
+      state.decisions = (await call('POST', '/api/llm/decide', { report: state.report.id, finding: id, choice, note: note || '' })).decisions;
+      $('task').hidden = true;  // it was written from the decisions before this one
+    } catch (err) { say('madeError', err.message); }
+    draw();
+    if (at) document.querySelector(`[data-mark="${at}"]`)?.focus({ preventScroll: true });
+  }
+  function drawDecisions() {
+    const made = state.decisions?.made || [], good = made.filter(d => d.choice === 'good').length, saving = state.decisions?.saving;
+    $('made').hidden = !state.report || !(made.length || state.connected);
+    $('madeNone').hidden = made.length > 0;
+    $('madeSum').hidden = !good;
+    if (saving) {
+      say('madeUsd', saving.exactly !== undefined ? usd(saving.exactly) : `${usd(saving.at_least)} to ${usd(saving.at_most)}`);
+      say('madeLine', `is what the ${good === 1 ? 'finding' : `${good} findings`} you marked Good would have saved in these runs, each call counted once`);
+    }
+    $('madeList').replaceChildren(...CHOICES.flatMap(([id]) => made.filter(d => d.choice === id)).map(d => finding(d, true)));
+  }
+  $('writeTask').addEventListener('click', async () => {
+    say('madeError');
+    say('copied');
+    try {
+      say('taskText', (await call('POST', '/api/llm/task', { report: state.report.id })).task);
+      say('runStatus');
+      say('runError');
+      drawRun();
+      $('task').hidden = false;
+      $('task').scrollIntoView();
+      $('task-h').focus({ preventScroll: true });
+    } catch (err) { say('madeError', err.message); }
+  });
+  // --- Prepare to run: the user's coding agent, in its own window ---
+  let shownFolder = null;
+  async function openFolder(folder) {
+    say('runError');
+    try {
+      const at = await call('POST', '/api/llm/folders', { folder });
+      shownFolder = at.folder;
+      say('pickAt', at.folder + (at.more ? ' (not all of its folders are listed)' : ''));
+      const row = (label, to) => make('button', { type: 'button', textContent: label, onclick: () => openFolder(to) });
+      $('picks').replaceChildren(...(at.up ? [row('↑ The folder above', at.up)] : []), ...at.folders.map(f => row(f.name, f.folder)));
+      $('picks').scrollTop = 0;
+      $('picker').hidden = false;
+      $('pickFolder').setAttribute('aria-expanded', 'true');
+      $('picks').querySelector('button')?.focus({ preventScroll: true });
+    } catch (err) { say('runError', err.message); }
+  }
+  function closePicker() {
+    $('picker').hidden = true;
+    $('pickFolder').setAttribute('aria-expanded', 'false');
+  }
+  $('pickFolder').addEventListener('click', () => $('picker').hidden ? openFolder($('folder').value.trim() || null) : closePicker());
+  $('useFolder').addEventListener('click', () => { $('folder').value = shownFolder; closePicker(); $('folder').focus({ preventScroll: true }); });
+  function drawRun() {
+    const agents = Object.entries(state.run_in || {});
+    $('runIn').hidden = !agents.length && !state.can_auto;
+    $('canAuto').hidden = !state.can_auto;
+    $('prepareNote').hidden = !agents.length;
+    $('copyTask').classList.toggle('quiet', agents.length > 0 || state.can_auto);
+    $('runWith').replaceChildren(...agents.map(([agent, name]) => make('button', { type: 'button', className: state.can_auto ? 'btn quiet' : 'btn', textContent: `Prepare to run in ${name}`, onclick: () => run(agent, name) })));
+  }
+  async function run(agent, name) {
+    const lock = on => { for (const b of [$('approve'), ...$('runWith').children]) b.disabled = on; };
+    say('runError');
+    say('runStatus', `Opening ${name}…`);
+    lock(true);
+    try {
+      const out = await call('POST', '/api/llm/run', { report: state.report.id, agent, folder: $('folder').value });
+      closePicker();
+      say('runStatus', `${out.opened} opened in its own window, in ${out.folder}. Go on there.`);
+    } catch (err) { say('runStatus'); say('runError', err.message); }
+    lock(false);
+  }
+  // --- Approve & run: Codex works by itself in a copy, and the user keeps or discards what it did ---
+  $('approve').addEventListener('click', async () => {
+    const all = [$('approve'), ...$('runWith').children];
+    say('runError');
+    say('runStatus', 'Copying the project and checking the limits…');
+    for (const b of all) b.disabled = true;
+    try {
+      state.auto = (await call('POST', '/api/llm/approve', { report: state.report.id, folder: $('folder').value })).auto;
+      closePicker();
+      $('task').hidden = $('kept').hidden = true;
+      drawAuto();
+      $('auto').scrollIntoView();
+      $('auto-h').focus({ preventScroll: true });
+    } catch (err) { say('runError', err.message); }
+    say('runStatus');
+    for (const b of all) b.disabled = false;
+  });
+  let watching = null, drawn = '';
+  function drawAuto() {
+    const run = state.auto, working = run?.state === 'working';
+    $('auto').hidden = !run;
+    clearTimeout(watching);
+    if (!run) { drawn = ''; return; }
+    if (working) watching = setTimeout(watch, 1500);
+    if (drawn === JSON.stringify(run)) return;  // so a selection or a scroll place isn't lost
+    drawn = JSON.stringify(run);
+    const changes = run.files.length > 0;
+    say('auto-h', working ? 'Codex is working on your project' : !changes ? 'Codex changed nothing' : run.state === 'done' ? 'Codex is done. Look at the changes' : 'Codex did not finish. Look at what it changed');
+    say('autoWhere', `A copy of ${run.repo}, on the branch ${run.branch}`);
+    $('autoWait').hidden = !working;
+    say('autoNow', run.steps.length ? 'Working. You can leave this page and come back.' : 'Reading the task.');
+    say('autoError', run.error);
+    const words = { ran: ['Runs', 'Ran', 'Ran, and it failed:'], edited: ['Changes', 'Changed', 'Could not change'], said: ['', '', ''] };
+    const list = $('steps'), low = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
+    list.replaceChildren(...run.steps.map(s => make('li', {}, make('b', { textContent: words[s.kind][s.ok === null ? 0 : s.ok ? 1 : 2] }), ' ',
+      make(s.kind === 'said' ? 'span' : 'code', { textContent: s.text }))));
+    if (low) list.scrollTop = list.scrollHeight;
+    $('autoSteps').hidden = !run.steps.length;
+    $('autoEnd').hidden = working;
+    if (working) return;
+    $('autoSteps').open = false;
+    const said = f => f.done ? 'Done' : f.done === false ? 'Left out' : 'Codex did not say';
+    $('autoFixes').replaceChildren(...run.fixes.map(f => make('div', { className: 'finding' },
+      make('div', { className: 'top' }, make('span', { textContent: f.title }), make('span', { textContent: said(f) })),
+      ...[f.where, f.what, f.checks && `Checks: ${f.checks}`].filter(Boolean).map((t, i) => make('p', { className: i || !f.where ? '' : 'note', textContent: t })))));
+    say('autoNote', run.note);
+    $('autoNote').hidden = !run.note;
+    say('filesHead', run.files.length === 1 ? '1 file changed' : `${run.files.length} files changed`);
+    $('files').replaceChildren(...run.files.map(f => make('li', {}, make('code', { textContent: f.path }), f.added === null ? ' (not text)' : ` +${f.added} −${f.removed}`)));
+    $('diff').replaceChildren(...run.diff.trimEnd().split('\n').map(line => make('span', { textContent: line,
+      className: /^\+(?!\+\+ )/.test(line) ? 'plus' : /^-(?!-- )/.test(line) ? 'minus' : '' })));
+    $('filesHead').parentElement.hidden = $('diffIn').hidden = $('autoCheck').hidden = $('keep').hidden = $('keepNote').hidden = !changes;
+    $('cut').hidden = !run.cut;
+    say('discard', changes ? 'Discard them' : 'Delete the copy');
+  }
+  async function watch() {
+    try {
+      state.auto = (await call('POST', '/api/llm/auto', {})).auto;
+      say('autoRefused');
+      drawAuto();
+    } catch (err) { say('autoRefused', err.message); watching = setTimeout(watch, 5000); }
+  }
+  async function end(action) {
+    const both = [$('keep'), $('discard'), $('autoStop')];
+    say('autoRefused');
+    for (const b of both) b.disabled = true;
+    try {
+      const out = await call('POST', `/api/llm/${action}`, { run: state.auto.id });
+      state.auto = action === 'auto_stop' ? out.auto : null;
+      drawAuto();
+      if (action !== 'auto_stop') {
+        say('kept-h', out.kept ? 'The changes are kept' : 'The copy and its branch are deleted');
+        say('keptText', out.kept ? `They are committed on the branch ${out.kept} of ${out.folder}. To bring them into the branch you are on, run this there:` : 'Your project is as it was.');
+        say('merge', out.merge);
+        $('merge').hidden = !out.kept;
+        $('kept').hidden = false;
+        $('kept-h').focus();
+      }
+    } catch (err) {
+      const why = err.message;
+      await watch();
+      say('autoRefused', why);
+    }
+    for (const b of both) b.disabled = false;
+  }
+  $('keep').addEventListener('click', () => end('keep'));
+  $('discard').addEventListener('click', () => end('discard'));
+  $('autoStop').addEventListener('click', () => end('auto_stop'));
+
+  $('closeTask').addEventListener('click', () => { $('task').hidden = true; $('writeTask').focus(); });
+  $('copyTask').addEventListener('click', () => {
+    const no = () => { getSelection().selectAllChildren($('taskText')); say('copied', 'Copying is blocked here. The text is selected, so copy it yourself.'); };
+    if (!navigator.clipboard) return no();
+    navigator.clipboard.writeText($('taskText').textContent).then(() => say('copied', 'Copied.'), no);
+  });
+
+  function draw() {
+    const on = Boolean(state.connected), codex = state.with === 'codex', here = on && codex === (tab === 'agent'), chat = here && Boolean(state.report);
+    const who = codex ? 'Codex' : 'Your LLM';
+    $('tabLlm').setAttribute('aria-pressed', String(tab === 'llm'));
+    $('tabAgent').setAttribute('aria-pressed', String(tab === 'agent'));
+    $('llmCard').hidden = tab !== 'llm';
+    $('codexCard').hidden = $('agent').hidden = tab !== 'agent';
+    $('codexRun').hidden = !state.codex_found;
+    $('codexMissing').hidden = state.codex_found;
+    $('replaces').hidden = !on || here || !state.report;
+    say('replaces', `You are chatting with ${state.connected}. Starting a chat here ends that one. Your decisions stay.`);
+    say('gets-h', tab === 'agent' ? 'What Codex gets here' : 'What your LLM gets');
+    say('seesPair', tab === 'agent' ? 'Codex sees' : 'Your LLM sees');
+    say('goes', tab === 'agent' ? 'Goes to Codex and its model' : 'Goes to your LLM');
+    say('theirs', codex ? 'What Codex sees' : 'What your LLM sees');
+    say('reading', `${who} is reading the report. This can take a minute.`);
+    $('noReport').hidden = Boolean(state.report);
+    $('setup').hidden = !state.report || here;
+    $('chat').hidden = !chat;
+    $('now').hidden = !on;
+    say('llmName', state.connected);
+    if (chat) say('about', `The report shown here on ${state.report.shown_on}. ${who} gets codes, and you see your real names.`);
+    else say('about', 'Connect your own LLM or coding agent and ask it about the report, on this page.');
+    $('lost').hidden = !state.report?.names_lost;
+    $('mine').setAttribute('aria-pressed', String(real));
+    $('theirs').setAttribute('aria-pressed', String(!real));
+    $('turns').replaceChildren(...state.messages.map(turn));
+    $('empty').hidden = state.messages.length > 0 || asking;
+    $('clear').hidden = !state.messages.length;
+    say('tokens', state.tokens ? `${state.tokens.toLocaleString()} tokens used in this chat` : '');
+    $('pending').hidden = !asking;
+    for (const b of [$('send'), $('clear'), $('disconnect'), ...$('ready').children]) b.disabled = asking;
+    drawDecisions();
+    drawAuto();
+  }
+
+  // --- connecting ---
+  function fields() {
+    const llm = state.llms.find(p => p.id === $('llm').value);
+    if (!llm) return;
+    say('llmNote', llm.note);
+    $('llmNote').hidden = !llm.note;
+    $('found').hidden = !llm.key_found;
+    say('foundIn', llm.key_found);
+    $('fields').replaceChildren(...llm.fields.map(f => {
+      if (f.lists) return modelField(f);
+      if (f.choices) {
+        return make('label', { className: 'field' }, f.label,
+          make('select', { name: f.id }, ...Object.entries(f.choices).map(([value, textContent]) => make('option', { value, textContent }))));
+      }
+      const input = make('input', { type: f.secret ? 'password' : 'text', name: f.id, value: f.value || '', autocomplete: 'off', spellcheck: false,
+        placeholder: f.secret && llm.key_found ? `Using ${llm.key_found}` : f.hint || '' });
+      return make('label', { className: 'field' }, f.label, input);
+    }));
+    say('connectError');
+  }
+  const filled = () => ({ llm: $('llm').value, fields: Object.fromEntries([...$('fields').querySelectorAll('[name]')].map(i => [i.name, i.value])) });
+  // the model: picked from a list, which can be filled with what the user's key can use, or typed
+  function modelField(f) {
+    const typed = make('input', { type: 'text', name: 'model', autocomplete: 'off', spellcheck: false, placeholder: "The model's exact name", ariaLabel: "The model's exact name" });
+    const pick = make('select', { id: 'model', autocomplete: 'off' });
+    const status = make('span', { className: 'note', role: 'status' });
+    const more = make('button', { type: 'button', className: 'btn quiet', textContent: f.models.length ? 'Show every model my key can use' : 'Show its models' });
+    const chosen = () => { typed.hidden = pick.value !== ''; typed.value = pick.value; };
+    const fill = models => {
+      const before = pick.value;
+      pick.replaceChildren(...models.map(m => make('option', { value: m.id, textContent: m.name === m.id ? m.id : `${m.name} (${m.id})` })),
+        make('option', { value: '', textContent: 'Another model: type its name' }));
+      pick.value = models.some(m => m.id === before) ? before : models[0]?.id || '';
+      label.hidden = !models.length;
+      name.hidden = !label.hidden;
+      chosen();
+    };
+    pick.addEventListener('change', () => { chosen(); if (!typed.hidden) typed.focus(); });
+    more.addEventListener('click', async () => {
+      const from = $('llm').value;
+      more.disabled = true;
+      status.textContent = 'Asking for the list…';
+      try {
+        const { models } = await call('POST', '/api/llm/models', filled());
+        if (from !== $('llm').value) return;
+        fill(models);
+        status.textContent = models.length === 1 ? '1 model' : `${models.length} models. Not every one can use tools: Connect checks that.`;
+        pick.focus();
+      } catch (err) { status.textContent = err.message; } finally { more.disabled = false; }
+    });
+    const name = make('span', { className: 'fieldname', textContent: f.label });  // while there is no list
+    const label = make('label', { className: 'field' }, f.label, pick);
+    const all = make('div', { className: 'model' }, label, name, typed,
+      make('div', { className: 'run' }, more, status));
+    fill(f.models);
+    return all;
+  }
+  $('llm').addEventListener('change', fields);
+  $('connectForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    say('connectError');
+    say('connecting', 'Sending the short test…');
+    $('connect').disabled = $('llm').disabled = true;
+    try {
+      state = await call('POST', '/api/llm/connect', filled());
+      fields();  // a pasted key doesn't stay on the page
+      draw();
+      $('question').focus();
+    } catch (err) {
+      say('connectError', err.message);
+    } finally {
+      say('connecting');
+      $('connect').disabled = $('llm').disabled = false;
+    }
+  });
+  $('codexConnect').addEventListener('click', async () => {
+    say('codexError');
+    say('codexStatus', 'Starting Codex and sending the short test…');
+    $('codexConnect').disabled = true;
+    try {
+      state = await call('POST', '/api/llm/connect', { llm: 'codex', fields: {} });
+      draw();
+      $('question').focus();
+    } catch (err) { say('codexError', err.message); } finally {
+      say('codexStatus');
+      $('codexConnect').disabled = false;
+    }
+  });
+  for (const [id, to] of [['tabLlm', 'llm'], ['tabAgent', 'agent']]) $(id).addEventListener('click', () => { tab = to; draw(); });
+  addEventListener('hashchange', () => { if (location.hash === '#agent') { OpenlyPage.close(); tab = 'agent'; draw(); $('agent').scrollIntoView(); } });
+
+  async function change(path) {
+    say('pageError');
+    try { state = await call('POST', path, {}); } catch (err) { say('pageError', err.message); }
+    draw();
+  }
+  $('disconnect').addEventListener('click', () => change('/api/llm/disconnect'));
+  $('clear').addEventListener('click', () => { say('askError'); change('/api/llm/clear'); });
+
+  // --- asking ---
+  let typed = 0;
+  async function preview() {
+    const text = $('question').value, at = ++typed;
+    $('leaves').hidden = !text.trim();
+    if (!text.trim()) return;
+    say('leavesText', '…');
+    await new Promise(r => setTimeout(r, 150));
+    if (at !== typed) return;
+    const out = await call('POST', '/api/llm/seal', { text }).catch(() => null);
+    if (out && at === typed) say('leavesText', out.sealed);
+  }
+  $('question').addEventListener('input', preview);
+  async function ask(text) {
+    if (asking || !text.trim()) return;
+    asking = true;
+    say('askError');
+    say('pendingText', text);
+    draw();
+    $('pending').scrollIntoView({ block: 'nearest' });
+    try {
+      const out = await call('POST', '/api/llm/ask', { text });
+      state.messages.push(out.message);
+      state.tokens = out.tokens;
+      if ($('question').value === text) { $('question').value = ''; preview(); }
+      asking = false;
+      draw();
+      $('turns').lastChild.scrollIntoView();
+    } catch (err) {
+      asking = false;
+      say('askError', err.message);
+      draw();
+    }
+  }
+  $('form').addEventListener('submit', e => { e.preventDefault(); ask($('question').value); });
+  for (const text of READY) $('ready').append(make('button', { type: 'button', className: 'btn quiet', textContent: text, onclick: () => ask(text) }));
+  for (const [id, on] of [['mine', true], ['theirs', false]]) $(id).addEventListener('click', () => { real = on; draw(); });
+
+  async function load() {
+    try {
+      state = await call('GET', '/api/llm');
+      tab ||= state.with === 'codex' ? 'agent' : 'llm';
+      const chosen = $('llm').value;
+      $('llm').replaceChildren(...state.llms.map(p => make('option', { value: p.id, textContent: p.name })));
+      $('llm').value = chosen || (state.llms.find(p => p.key_found) || state.llms[0]).id;
+      fields();
+      asking = state.busy && Boolean(state.connected);  // reloaded while an answer was on its way
+      draw();
+      if (state.busy) setTimeout(load, 2000);
+    } catch (err) { say('pageError', err.message); }
+  }
+  // the coding agent: the app runs the agent's own command, and shows the settings for any other agent
+  async function agent(path, body, busy, done) {
+    say('agentError');
+    say('agentStatus', busy);
+    const buttons = $('agent').querySelectorAll('button');
+    for (const b of buttons) b.disabled = true;
+    try {
+      say('agentStatus', done(await call('POST', path, body)));
+    } catch (e) {
+      say('agentStatus');
+      say('agentError', `${e.message[0].toUpperCase()}${e.message.slice(1)}`);
+    } finally {
+      for (const b of buttons) b.disabled = false;
+    }
+  }
+  for (const b of $('agent').querySelectorAll('[data-agent]')) b.addEventListener('click', () => agent('/api/connect',
+    { agent: b.dataset.agent || null, real_names: $('agentNames').checked },
+    b.dataset.agent ? 'Connecting…' : 'Checking…', out => {
+      say('agentCommands', Object.entries(out.commands).map(([name, line]) => `${name}:\n${line}`).join('\n\n'));
+      say('agentSettings', out.settings);
+      $('agentOther').hidden = false;
+      $('agentOther').open = !out.connected;
+      const name = b.textContent.replace('Connect ', '');
+      const shown = out.names === 'real' ? 'It sees your real names.'
+        : 'It sees codes such as h:1a2b3c4d5e6f, not your real names: to change that, choose Real names above and connect again.';
+      return out.connected ? `Connected. ${shown} Start ${name} again, in any folder, and ask: "Use the openly7 tools: what should I fix first?"`
+        + (out.has_report ? '' : ' You have not opened a report on this computer yet, so make one here first.') : 'The server works. Add it by hand:';
+    }));
+  $('agentDisconnect').addEventListener('click', () => agent('/api/disconnect', {}, 'Disconnecting…', out =>
+    (out.removed.length ? `Disconnected from ${out.removed.join(' and ')}. Your files and reports are as they were.` : 'It was not connected.')));
+  function agentState(s) {
+    $('agentMissing').hidden = !s.missing;
+    $('agentConnect').hidden = $('agentChoice').hidden = !!s.missing;
+    say('agentCommand', s.missing || '');
+    $('agentOlder').hidden = !s.older.length;
+    say('agentOlderCommands', s.older.map(o => o.command).join('\n'));
+    const found = Object.keys(s.agents);
+    for (const b of $('agent').querySelectorAll('[data-agent]')) b.hidden = b.dataset.agent !== '' && !found.includes(b.dataset.agent);
+    $('agentDisconnect').hidden = !found.length;
+    if (!found.length) say('agentStatus', 'Claude Code and Codex were not found on this computer. You can still add the server by hand.');
+    return found.length;
+  }
+  $('agentInstall').addEventListener('click', () => agent('/api/connect/install', {}, 'Installing, this can take a minute…', s =>
+    (agentState(s) ? 'Installed. Now connect your coding agent.' : 'Installed. Claude Code and Codex were not found on this computer. You can still add the server by hand.')));
+  call('GET', '/api/connect').then(agentState).catch(() => {});
+
+
+  call('GET', '/api/status').then(s => { $('lastReport').hidden = !s.report; }).catch(() => {});
+  addEventListener('pageshow', e => { if (e.persisted) load(); });
+  load();
+})();
+</script>
+</body></html>

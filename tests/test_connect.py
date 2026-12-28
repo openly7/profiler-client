@@ -13,7 +13,7 @@ import pytest
 from test_app import local, openly7, request  # noqa: F401 -- fixtures
 
 from profiler_client import app, connect
-from profiler_client.page import app_page
+from profiler_client.page import analyze_page, app_page
 
 STAND_IN = '''import json, os, sys
 from pathlib import Path
@@ -251,8 +251,9 @@ def test_the_page_connects_only_for_this_page(local, agents, home):  # noqa: F81
 
 
 def test_the_page_offers_it_with_names_hidden():
-    page = app_page()
-    assert 'id="agentMenu"' in page and 'id="disconnect"' in page
+    page = analyze_page()
+    assert 'id="agent"' in page and 'id="agentDisconnect"' in page
+    assert 'href="/analyze#agent"' in app_page() and 'data-agent="' not in app_page()  # in one place only
     assert all(f'data-agent="{a}" hidden>Connect {label}<' in page for a, (label, _, _) in connect.AGENTS.items())
     # one question, answered with codes until the user chooses otherwise, also after a reload
     assert "Real names or codes in the agent's answers?" in page

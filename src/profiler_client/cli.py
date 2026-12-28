@@ -43,6 +43,7 @@ from .names import Names
 from .pseudonym import TOKEN, Pseudonymizer, load_or_create_key, new_key
 from .readiness import is_llm, readiness, remediation, workflows
 from .report import (
+    forget_decisions,
     forget_name_lists,
     keep_last_report,
     last_report_path,
@@ -415,8 +416,10 @@ def _names(args: argparse.Namespace) -> int:
 def _forget_one(payload_sha256: str | None = None, everything: bool = False) -> str:
     names = forget_name_lists(payload_sha256=payload_sha256, everything=everything)
     refs = forget_name_lists(refs_dir(), payload_sha256=payload_sha256, everything=everything)
+    decided = forget_decisions(payload_sha256, everything)
     last = _forget_last_report(payload_sha256, everything)
-    return f"removed {names} name list(s) and {refs} event reference file(s)" + (", and the last report shown" if last else "")
+    return (f"removed {names} name list(s) and {refs} event reference file(s)"
+            + (f", the decisions about {decided} report(s)" if decided else "") + (", and the last report shown" if last else ""))
 
 
 def _forget_last_report(payload_sha256: str | None, everything: bool) -> bool:

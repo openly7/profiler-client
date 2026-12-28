@@ -28,21 +28,10 @@
   .drop:focus-within { outline: 3px solid var(--carbon); outline-offset: 2px; }
   label.check { display: flex; gap: 10px; align-items: flex-start; margin: 14px 0; }
   label.check input { width: 18px; height: 18px; margin: 3px 0 0; accent-color: var(--carbon); flex: none; }
-  .choice { border: 0; margin: 18px 0 0; padding: 0; }
-  .choice legend { padding: 0; font-weight: 600; }
-  .choice .check { margin: 10px 0; }
   .field { display: block; font-weight: 600; font-size: 15px; margin-top: 14px; }
   .field input { display: block; width: 100%; margin-top: 6px; padding: 9px 10px; font: inherit; font-weight: 400; color: var(--ink); background: var(--sheet);
     border: 1px solid var(--rule); border-radius: 6px; }
   .field + .note { margin-top: 6px; }
-  #agent h2 { margin: 0; }
-  #agent > p { margin-top: 8px; }
-  .asks { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 4px 28px; margin-top: 8px; }
-  .asks p { margin: 0; }
-  .asks ul { margin: 6px 0 0; padding-left: 20px; }
-  .asks li + li { margin-top: 4px; }
-  #agent details { margin-top: 18px; }
-  #agent details[open] summary { margin-bottom: 10px; }
   .prices { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
   .run { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin-top: 22px; }
   pre { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--paper); border: 1px solid var(--rule); border-radius: 6px; padding: 12px; margin: 0 0 16px;
@@ -136,57 +125,6 @@ replaced by pseudonyms, is sent to Openly7. The report comes back here and is sh
 </section>
 </div>
 
-<section class="flow pane" id="agent" aria-labelledby="agent-h">
-  <h2 id="agent-h" tabindex="-1">Ask your coding agent about a report</h2>
-  <p class="note">Connect Claude Code or Codex on this computer, then ask it what to fix first or where the money goes. It uses
-  the last report you opened here. For another report, or to check trace files before you send them, name the file in your question.
-  <a href="https://github.com/openly7/profiler-client/blob/main/docs/mcp.md" target="_blank" rel="noopener">How it works</a></p>
-  <div id="agentMissing" hidden>
-    <p class="note">One package is missing: <code>mcp</code>, which coding agents connect through. Install it here, once.
-    It is downloaded with pip, and nothing of yours is sent. Or run this in a terminal and reload this page:</p>
-    <pre id="agentCommand"></pre>
-    <div class="run"><button class="btn" type="button" id="agentInstall">Install it</button></div>
-  </div>
-  <div id="agentOlder" hidden>
-    <p class="note"><b>An older connection is used instead in some folders.</b> Claude Code has an <code>openly7</code> server
-    added by hand there, with its own files and name setting. To use this one, run this in a terminal and start Claude Code again:</p>
-    <pre id="agentOlderCommands"></pre>
-  </div>
-  <fieldset class="choice" id="agentChoice">
-    <legend>Real names or codes in the agent's answers?</legend>
-    <label class="check"><input type="radio" name="agentNames" value="codes" autocomplete="off" checked> <span>Codes, such as <code>h:1a2b3c4d5e6f</code>
-      <span class="note">Your workflow, agent, step and tool names stay out of the answers. The report on this computer still shows them.</span></span></label>
-    <label class="check"><input type="radio" name="agentNames" value="real" id="agentNames" autocomplete="off"> <span>Real names, as in your report
-      <span class="note">Easier to read. The names go to the model behind the agent, which usually runs at a provider such as Anthropic or OpenAI.</span></span></label>
-    <p class="note">Prompts, replies and input values are never in an answer. To change this later, choose again and connect again.</p>
-  </fieldset>
-  <div class="run" id="agentConnect">
-    <button class="btn" type="button" data-agent="claude" hidden>Connect Claude Code</button>
-    <button class="btn" type="button" data-agent="codex" hidden>Connect Codex</button>
-    <button class="btn quiet" type="button" data-agent="">Set up by hand</button>
-    <button class="btn quiet" type="button" id="disconnect" hidden>Disconnect</button>
-  </div>
-  <p class="status" id="agentStatus" role="status"></p>
-  <p class="error" id="agentError" role="alert"></p>
-  <h3>What to ask</h3>
-  <div class="asks">
-    <div><p class="note">About a report</p><ul>
-      <li>What should I fix first, and how much does it save?</li>
-      <li>Where does the money go, by agent and by step?</li>
-      <li>What do I save if I do the first three fixes together?</li></ul></div>
-    <div><p class="note">About trace files, before you send them</p><ul>
-      <li>What can the analysis find in ~/traces/events.jsonl?</li>
-      <li>Does that file have enough runs to find savings?</li>
-      <li>What should I record to get more out of my traces?</li></ul></div>
-  </div>
-  <details id="agentOther" hidden>
-    <summary>Another coding agent, or by hand</summary>
-    <p class="note">For Claude Code or Codex, run its line in a terminal (Command Prompt on Windows):</p>
-    <pre id="agentCommands"></pre>
-    <p class="note">For another agent that starts MCP servers, add this to its settings:</p>
-    <pre id="agentSettings"></pre>
-  </details>
-</section>
 </div></main>
 <script>
 /* page.js */
@@ -195,9 +133,12 @@ replaced by pseudonyms, is sent to Openly7. The report comes back here and is sh
 (function () {
   const $ = id => document.getElementById(id);
   const say = (id, text) => { $(id).textContent = text || ''; };
+  // the browser says only "Failed to fetch"
+  const GONE = 'The app doesn\'t answer. If it was stopped, run profiler-client app again and use the page it opens: this page can\'t connect to it.';
   async function call(method, path, body) {
     const res = await fetch(path, { method, headers: body instanceof Blob ? {} : { 'Content-Type': 'application/json' },
-                                    body: body instanceof Blob || body == null ? body : JSON.stringify(body) });
+                                    body: body instanceof Blob || body == null ? body : JSON.stringify(body) })
+      .catch(() => { throw new Error(GONE); });
     const data = res.headers.get('Content-Type') === 'application/json' ? await res.json() : { error: await res.text() };
     if (!res.ok) throw new Error(data.error || `request failed (${res.status})`);
     return data;
@@ -416,57 +357,6 @@ replaced by pseudonyms, is sent to Openly7. The report comes back here and is sh
     }
     location.href = '/report';
   }
-
-  // the coding agent: the app runs the agent's own command, and shows the settings for any other agent
-  async function agent(path, body, busy, done) {
-    say('agentError');
-    say('agentStatus', busy);
-    const buttons = $('agent').querySelectorAll('button');
-    for (const b of buttons) b.disabled = true;
-    try {
-      say('agentStatus', done(await call('POST', path, body)));
-    } catch (e) {
-      say('agentStatus');
-      say('agentError', `${e.message[0].toUpperCase()}${e.message.slice(1)}`);
-    } finally {
-      for (const b of buttons) b.disabled = false;
-    }
-  }
-  for (const b of $('agent').querySelectorAll('[data-agent]')) b.addEventListener('click', () => agent('/api/connect',
-    { agent: b.dataset.agent || null, real_names: $('agentNames').checked },
-    b.dataset.agent ? 'Connecting…' : 'Checking…', out => {
-      say('agentCommands', Object.entries(out.commands).map(([name, line]) => `${name}:\n${line}`).join('\n\n'));
-      say('agentSettings', out.settings);
-      $('agentOther').hidden = false;
-      $('agentOther').open = !out.connected;
-      const name = b.textContent.replace('Connect ', '');
-      const shown = out.names === 'real' ? 'It sees your real names.'
-        : 'It sees codes such as h:1a2b3c4d5e6f, not your real names: to change that, choose Real names above and connect again.';
-      return out.connected ? `Connected. ${shown} Start ${name} again, in any folder, and ask: "Use the openly7 tools: what should I fix first?"`
-        + (out.has_report ? '' : ' You have not opened a report on this computer yet, so make one here first.') : 'The server works. Add it by hand:';
-    }));
-  $('disconnect').addEventListener('click', () => agent('/api/disconnect', {}, 'Disconnecting…', out =>
-    (out.removed.length ? `Disconnected from ${out.removed.join(' and ')}. Your files and reports are as they were.` : 'It was not connected.')));
-  $('agentMenu').addEventListener('click', () => {
-    OpenlyPage.close();
-    $('agent').scrollIntoView();
-    $('agent-h').focus({ preventScroll: true });
-  });
-  function agentState(s) {
-    $('agentMissing').hidden = !s.missing;
-    $('agentConnect').hidden = $('agentChoice').hidden = !!s.missing;
-    say('agentCommand', s.missing || '');
-    $('agentOlder').hidden = !s.older.length;
-    say('agentOlderCommands', s.older.map(o => o.command).join('\n'));
-    const found = Object.keys(s.agents);
-    for (const b of $('agent').querySelectorAll('[data-agent]')) b.hidden = b.dataset.agent !== '' && !found.includes(b.dataset.agent);
-    $('disconnect').hidden = !found.length;
-    if (!found.length) say('agentStatus', 'Claude Code and Codex were not found on this computer. You can still add the server by hand.');
-    return found.length;
-  }
-  $('agentInstall').addEventListener('click', () => agent('/api/connect/install', {}, 'Installing, this can take a minute…', s =>
-    (agentState(s) ? 'Installed. Now connect your coding agent.' : 'Installed. Claude Code and Codex were not found on this computer. You can still add the server by hand.')));
-  call('GET', '/api/connect').then(agentState).catch(() => {});
 
   // coming back to this page: a report already made is in the menu, and one being made is waited for
   async function resume() {
