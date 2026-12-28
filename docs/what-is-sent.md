@@ -129,7 +129,8 @@ is what an answer can hold:
 | Input values and results of a step | Short pseudonyms, or a fixed word such as `success` or `tool_calls` | The same: never the value |
 | Counts, amounts, the kind of finding, its risk and replay result, public model ids | As they are | As they are |
 | How a workflow runs: spend per agent and step, which agent hands work to which, how often it loops back, the order of an agent's steps and how often each ran, and what the traces lack | As counts, amounts and our own words, with the names above | The same |
-| Prompts, replies, tool output, file names and paths | Never | Never |
+| Prompts, replies, tool output and full paths | Never | Never |
+| The name of a script file or a project folder, where it is part of a step or workflow name | As a code | As it is |
 
 You add it to the agent yourself: with a command, or with the Connect button of
 `profiler-client app`, which runs the agent's own `mcp add` command and
