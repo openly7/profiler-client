@@ -50,6 +50,7 @@ else:
     item("command_execution", "in_progress", "item.started", command="/bin/bash -lc 'grep -rn ask_llm .'", exit_code=None)
     item("command_execution", command="/bin/bash -lc 'grep -rn ask_llm .'", exit_code=0)
     for name, text in does.get("write", {}).items():
+        Path(name).unlink(missing_ok=True)  # Windows won't write over a hidden file, as git makes .git there
         Path(name).write_text(text, encoding="utf-8", newline="")
         item("file_change", id="i2", changes=[{"path": str(Path.cwd() / name), "kind": "update"}])
     if does.get("hang"):
