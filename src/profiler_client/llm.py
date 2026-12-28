@@ -29,6 +29,7 @@ MAX_ANSWER_BYTES = 16 * 1024**2
 MAX_TOKENS = 16_000  # of one answer, its reasoning included
 MAX_FIELD = 500
 MAX_ERROR = 300
+MAX_MODELS = 500  # in the list of what a key can use
 
 
 class LlmError(Exception):
@@ -59,11 +60,12 @@ class _NoRedirects(urllib.request.HTTPRedirectHandler):
         raise LlmError(f"the LLM's address answered with a redirect ({code}); give the address it really has")
 
 
-def _post(url: str, headers: dict[str, str], body: dict, key: str) -> dict:
+def _post(url: str, headers: dict[str, str], body: dict | None, key: str) -> dict:
+    """Send ``body`` and read the answer, or without one only read."""
     handlers: list = [_NoRedirects]
     if urllib.parse.urlsplit(url).hostname in LOCAL_HOSTS:
         handlers.append(urllib.request.ProxyHandler({}))  # a company proxy can't reach this computer
-    request = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST", headers={
+    request = urllib.request.Request(url, data=None if body is None else json.dumps(body).encode(), headers={
         "Content-Type": "application/json", "Accept": "application/json", "User-Agent": "profiler-client", **headers})
     try:
         with urllib.request.build_opener(*handlers).open(request, timeout=TIMEOUT) as response:
@@ -142,6 +144,11 @@ class Format:
     def __init__(self, base: str, model: str, key: str, headers: dict[str, str]) -> None:
         self.base, self.model, self.key, self.headers = base, model, key, headers
         self.system, self.tools, self.messages = "", [], []
+        self.effort = ""  # how much the model reasons; empty is its own setting
+
+    @property
+    def max_tokens(self) -> int:
+        return MAX_TOKENS * 2 if self.effort == "high" else MAX_TOKENS
 
     def start(self, system: str, tools: list[tuple[str, str, dict]]) -> None:
         self.system, self.tools, self.messages = system, tools, []
@@ -173,8 +180,9 @@ class Messages(Format):
 
     def turn(self) -> Turn:
         data = self.post("/v1/messages", {
-            "model": self.model, "max_tokens": MAX_TOKENS, "system": self.system, "messages": self.messages,
+            "model": self.model, "max_tokens": self.max_tokens, "system": self.system, "messages": self.messages,
             "cache_control": {"type": "ephemeral"},  # each question sends the whole chat again
+            **({"output_config": {"effort": self.effort}} if self.effort else {}),
             "tools": [{"name": n, "description": d, "input_schema": s} for n, d, s in self.tools]})
         content, stop = _dicts(data.get("content")), data.get("stop_reason")
         if stop in ("max_tokens", "model_context_window_exceeded"):
@@ -201,7 +209,7 @@ class Responses(Format):
     def turn(self) -> Turn:
         data = self.post("/responses", {
             "model": self.model, "instructions": self.system, "input": self.messages, "store": False,
-            "max_output_tokens": MAX_TOKENS, **self.extra,
+            "max_output_tokens": self.max_tokens, **self.extra, **({"reasoning": {"effort": self.effort}} if self.effort else {}),
             "tools": [{"type": "function", "name": n, "description": d, "parameters": s, "strict": False}
                       for n, d, s in self.tools]})
         if data.get("status") == "incomplete":
@@ -237,6 +245,7 @@ class ChatCompletions(Format):
     def turn(self) -> Turn:
         data = self.post("/chat/completions", {
             "model": self.model, "messages": [{"role": "system", "content": self.system}, *self.messages],
+            **({"reasoning_effort": self.effort} if self.effort else {}),
             "tools": [{"type": "function", "function": {"name": n, "description": d, "parameters": s}}
                       for n, d, s in self.tools]})
         choice = (_dicts(data.get("choices")) or [{}])[0]
@@ -296,17 +305,29 @@ class Converse(Format):
 OPENAI_FIRST = (Responses, PlainResponses, ChatCompletions)
 CHAT_FIRST = (ChatCompletions, Responses, PlainResponses)
 KEY = {"id": "key", "label": "API key", "secret": True}
+EFFORT = {"id": "effort", "label": "Reasoning effort", "optional": True, "choices": {
+    "": "The model's own setting", "low": "Low", "medium": "Medium", "high": "High: slower, and uses more tokens"}}
+
+
+def _model(**models: str) -> dict:
+    """The model field: a list to pick from, which the page can fill with what the key can use (``models`` below)."""
+    return {"id": "model", "label": "Model", "lists": True, "models": [{"id": i, "name": n} for i, n in models.items()]}
+
+
 # what the page's list offers, in its order. ``env``: where a key may already be on this computer
 PROVIDERS: dict[str, dict] = {
     "anthropic": {"name": "Anthropic (Claude)", "env": ("ANTHROPIC_API_KEY",),
-                  "fields": [KEY, {"id": "model", "label": "Model", "value": "claude-opus-5-6"}]},
+                  "fields": [KEY, _model(**{"claude-opus-5-6": "Claude Opus 5.6", "claude-sonnet-5-6": "Claude Sonnet 5.6",
+                                            "claude-haiku-5-5": "Claude Haiku 5.5", "claude-fable-5-2": "Claude Fable 5.2"}), EFFORT]},
     "openai": {"name": "OpenAI", "env": ("OPENAI_API_KEY",),
-               "fields": [KEY, {"id": "model", "label": "Model", "value": "gpt-6.3-astra"}]},
+               "fields": [KEY, _model(**{"gpt-6.3-astra": "GPT-6.3 Astra", "gpt-6.2-sol": "GPT-6.2 Sol",
+                                         "gpt-6.1-terra": "GPT-6.1 Terra", "gpt-6-luna": "GPT-6 Luna"}), EFFORT]},
     "gemini": {"name": "Google Gemini", "env": ("GEMINI_API_KEY", "GOOGLE_API_KEY"),
-               "fields": [KEY, {"id": "model", "label": "Model", "value": "gemini-3.8-flash"}]},
+               "fields": [KEY, _model(**{"gemini-3.8-flash": "Gemini 3.8 Flash", "gemini-4-argon": "Gemini 4 Argon",
+                                         "gemini-3.5-flash-lite": "Gemini 3.5 Flash-Lite"}), EFFORT]},
     "azure": {"name": "Azure OpenAI", "env": ("AZURE_OPENAI_API_KEY",),
               "fields": [{"id": "address", "label": "Resource address", "hint": "https://your-resource.openai.azure.com"},
-                         {"id": "model", "label": "Deployment name"}, KEY]},
+                         {"id": "model", "label": "Deployment name"}, KEY, EFFORT]},
     "bedrock": {"name": "Amazon Bedrock", "env": ("AWS_BEARER_TOKEN_BEDROCK",),
                 "fields": [{"id": "region", "label": "Region", "hint": "us-east-1"},
                            {"id": "model", "label": "Model ID", "hint": "us.anthropic.claude-sonnet-4-6"},
@@ -315,12 +336,12 @@ PROVIDERS: dict[str, dict] = {
               "note": "Ollama, LM Studio and others. The model must be able to use tools and read about 32,000 tokens at "
                       "once. Ollama starts with less: run it with OLLAMA_CONTEXT_LENGTH=32768.",
               "fields": [{"id": "address", "label": "Address", "value": "http://localhost:11434/v1"},
-                         {"id": "model", "label": "Model"}]},
+                         _model()]},
     "other": {"name": "Another LLM or a company gateway", "env": (),
               "note": "Any LLM that speaks OpenAI's API and can use tools. The address usually ends with /v1.",
               "fields": [{"id": "title", "label": "What do you call it?", "hint": "Our company LLM", "optional": True},
                          {"id": "address", "label": "Address", "hint": "https://llm.example.com/v1"},
-                         {"id": "model", "label": "Model"}, {**KEY, "label": "API key, if it needs one", "optional": True}]},
+                         {**KEY, "label": "API key, if it needs one", "optional": True}, _model()]},
 }
 
 
@@ -333,6 +354,11 @@ def offered() -> list[dict]:
     """The LLMs the page offers, and where a key was found. A key's value is never in it."""
     return [{"id": i, "name": p["name"], "note": p.get("note"), "key_found": key_name(i), "fields": p["fields"]}
             for i, p in PROVIDERS.items()]
+
+
+# in the list of a key's models, those that can't hold this chat
+_CHATS = {"openai": re.compile(r"(?:gpt-|o\d|chatgpt-)(?!.*(?:audio|realtime|image|tts|transcribe|search|instruct|live|translate))"),
+          "gemini": re.compile(r"(?:gemini|gemma)-(?!.*(?:image|tts|live|audio|embedding|robotics|computer-use))")}
 
 
 def _address(text: str, local: bool = False) -> urllib.parse.SplitResult:
@@ -393,12 +419,14 @@ def _test(llm: Format) -> None:
         raise LlmError("this model used the test tool, but did not read its answer. Choose another model")
 
 
-def connect(provider: Any, given: Any) -> tuple[str, Format]:
-    """The LLM's name on the page and a connection that passed the test."""
+def _values(provider: Any, given: Any, without: str = "") -> dict[str, str]:
+    """What the user filled in for this LLM, checked. ``without``: a field that isn't needed yet."""
     if not isinstance(provider, str) or provider not in PROVIDERS or not isinstance(given, dict):
         raise LlmError("choose an LLM from the list")
     spec, values = PROVIDERS[provider], {}
     for field in spec["fields"]:
+        if field["id"] == without:
+            continue
         value = given.get(field["id"])
         value = value.strip() if isinstance(value, str) else ""
         if field["id"] == "key" and not value and (found := key_name(provider)):
@@ -407,12 +435,42 @@ def connect(provider: Any, given: Any) -> tuple[str, Format]:
             raise LlmError(f"fill in: {field['label']}")
         if len(value) > (8000 if field["id"] == "key" else MAX_FIELD) or not value.isprintable():
             raise LlmError(f"this does not look right: {field['label']}")
+        if "choices" in field and value not in field["choices"]:
+            raise LlmError(f"choose from the list: {field['label']}")
         values[field["id"]] = value
-    key = values.get("key", "")
-    if not key.isascii():
+    if not values.get("key", "").isascii():
         raise LlmError("the key has a character that keys don't have; copy it again")
+    return values
+
+
+def models(provider: Any, given: Any) -> list[dict]:
+    """The models this key or address offers, for the page's list. It asks the LLM's own server, and nothing else is sent."""
+    values = _values(provider, given, without="model")
+    if not any(f.get("lists") for f in PROVIDERS[provider]["fields"]):
+        raise LlmError("this LLM has no list to show here; type the model's name")
+    llm = _formats(provider, {**values, "model": ""}, values.get("key", ""))[0]
+    path = "/v1/models?limit=1000" if provider == "anthropic" else "/models"
+    found = {}
+    for one in _dicts(_post(llm.base + path, llm.headers, None, llm.key).get("data")):
+        name = str(one.get("id") or "").removeprefix("models/" if provider == "gemini" else "")
+        if name and len(name) <= MAX_FIELD and name.isprintable() and (provider not in _CHATS or _CHATS[provider].match(name)):
+            found[name] = str(one.get("display_name") or name)[:MAX_FIELD]
+    if not found:
+        raise LlmError("the list came back without a model for this chat; type the model's name")
+    order = list(found) if provider == "anthropic" else sorted(found)  # Anthropic's comes newest first
+    return [{"id": i, "name": found[i]} for i in order[:MAX_MODELS]]
+
+
+def connect(provider: Any, given: Any) -> tuple[str, Format]:
+    """The LLM's name on the page and a connection that passed the test."""
+    values = _values(provider, given)
+    key, effort = values.get("key", ""), values.get("effort", "")
     first: LlmError | None = None
-    for llm in _formats(provider, values, key):
+    formats = _formats(provider, values, key)
+    if effort and isinstance(formats[0], Responses):  # the other formats are for models that don't reason
+        formats = formats[:1]
+    for llm in formats:
+        llm.effort = effort
         try:
             _test(llm)
         except LlmError as exc:
@@ -420,5 +478,6 @@ def connect(provider: Any, given: Any) -> tuple[str, Format]:
                 raise
             first = first or exc
             continue
-        return f"{values.get('title') or spec['name']}, {values['model']}", llm
+        name = [values.get("title") or PROVIDERS[provider]["name"], values["model"], *([f"{effort} effort"] if effort else [])]
+        return ", ".join(name), llm
     raise first or LlmError("the LLM could not be reached")

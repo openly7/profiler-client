@@ -475,3 +475,65 @@ def test_no_name_reaches_the_log(stand_in, capfd):
     _connected(stand_in).ask("What first?")
     assert capfd.readouterr() == ("", "")
     assert not [p for p in last_report_path().parent.rglob("*") if p.is_file() and p != last_report_path()], os.listdir(last_report_path().parent)
+
+
+# --- the model and how much it reasons ---
+
+def _listing(monkeypatch, answer) -> list:
+    asked = []
+    monkeypatch.setattr(llm, "_post", lambda url, headers, body, key: asked.append((url, headers, body)) or answer)
+    return asked
+
+
+@pytest.mark.parametrize("provider, ids, shown, address", [
+    ("openai", ["gpt-6-luna", "text-embedding-3-large", "gpt-realtime-2", "gpt-image-2", "o3", "whisper-1", "gpt-5.5"],
+     ["gpt-5.5", "gpt-6-luna", "o3"], "https://api.openai.com/v1/models"),
+    ("gemini", ["models/gemini-3.8-flash", "models/gemini-embedding-001", "models/gemini-3.1-flash-image"], ["gemini-3.8-flash"],
+     "https://generativelanguage.googleapis.com/v1beta/openai/models"),
+    ("anthropic", ["claude-b", "claude-a"], ["claude-b", "claude-a"], "https://api.anthropic.com/v1/models?limit=1000"),
+])
+def test_the_models_of_a_key_are_listed_and_nothing_else_is_sent(provider, ids, shown, address, monkeypatch):
+    asked = _listing(monkeypatch, {"data": [{"id": i} for i in ids] + [{"id": 5}, {"id": "x\ny"}, "z"]})
+    assert [m["id"] for m in llm.models(provider, {"key": KEY})][:len(shown)] == shown
+    [(url, headers, body)] = asked
+    assert url == address and body is None and KEY in json.dumps(headers)
+
+
+def test_a_list_that_cannot_be_had_is_said(monkeypatch):
+    _listing(monkeypatch, {"data": []})
+    for provider, given, says in (("openai", {"key": KEY}, "type the model's name"), ("bedrock", {"key": KEY, "region": "us-east-1"}, "no list"),
+                                  ("openai", {}, "fill in: API key"), ("other", {"address": "http://llm.corp.example/v1"}, "https")):
+        with pytest.raises(llm.LlmError, match=says):
+            llm.models(provider, given)
+
+
+def test_the_app_lists_models_without_connecting(local, stand_in, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(StandIn, "do_GET", lambda self: (self.server.seen.append(self.path), self.send_response(200), self.end_headers(),
+                                                         self.wfile.write(b'{"data": [{"id": "m1"}]}')), raising=False)
+    body = {"llm": "local", "fields": {"address": f"{stand_in.url}/v1"}}
+    assert request(local, "POST", "/api/llm/models", body, cookie=False)[0] == 403 and stand_in.seen == []
+    code, _, answer = request(local, "POST", "/api/llm/models", body)
+    assert code == 200 and json.loads(answer) == {"models": [{"id": "m1", "name": "m1"}]} and stand_in.seen == ["/v1/models"]
+    assert json.loads(request(local, "GET", "/api/llm")[2])["connected"] is None
+
+
+@pytest.mark.parametrize("kind, where", [
+    (llm.Messages, lambda b: b["output_config"]["effort"]), (llm.Responses, lambda b: b["reasoning"]["effort"]),
+    (llm.ChatCompletions, lambda b: b["reasoning_effort"])])
+def test_the_effort_goes_with_every_request_only_when_chosen(kind, where, stand_in, monkeypatch):
+    monkeypatch.setattr(llm, "_formats", lambda *a: [kind(stand_in.url + ("" if kind is llm.Messages else "/v1"), "m1", KEY, {})])
+    name, _ = llm.connect("openai", {"key": KEY, "model": "gpt-6-luna", "effort": "high"})
+    assert name == "OpenAI, gpt-6-luna, high effort" and [where(r["body"]) for r in stand_in.seen] == ["high", "high"]
+    stand_in.seen.clear()
+    llm.connect("openai", {"key": KEY, "model": "gpt-6-luna", "effort": ""})
+    assert "effort" not in _sent(stand_in)
+    with pytest.raises(llm.LlmError, match="choose from the list"):
+        llm.connect("openai", {"key": KEY, "model": "gpt-6-luna", "effort": "huge"})
+
+
+def test_a_refused_effort_is_said_and_not_dropped(stand_in, monkeypatch):
+    monkeypatch.setattr(llm, "_formats", lambda *a: [f(f"{stand_in.url}/v1", "m1", KEY, {}) for f in llm.OPENAI_FIRST])
+    stand_in.refuses = lambda path, body: (400, {"error": {"message": "no effort here"}}) if "reasoning" in body else None
+    with pytest.raises(llm.LlmError, match="no effort here"):
+        llm.connect("openai", {"key": KEY, "model": "gpt-4.1", "effort": "high"})
+    assert len(stand_in.seen) == 1

@@ -36,6 +36,8 @@ agreement with the LLM's provider covers what happens there.
 - **Connect** sends a short test: a fixed text that asks the model to use a
   tool. Nothing from your report is in it. For some LLMs it is sent again in
   another request format, until one works.
+- **Show every model my key can use** (or **Show its models**) asks that LLM's
+  server for its list of models, with your key and nothing else.
 - **Each question** sends the chat so far, our own instructions, and what the
   LLM asks to read from the report you opened last. It reads through the same
   tools as `mcp` [below](#mcp-what-your-coding-agent-gets), always with
@@ -57,7 +59,7 @@ agreement with the LLM's provider covers what happens there.
   app's memory, never saved and never sent back to the page, and is gone when
   you disconnect or stop the app. If a variable such as `ANTHROPIC_API_KEY` is
   already set on this computer, the page says its name, and uses it only when
-  you press Connect with the key box empty.
+  you press Connect, or ask for its models, with the key box empty.
 - An address must use https, unless the LLM is on this computer. A redirect is
   refused.
 - OpenAI and Azure OpenAI are asked not to store the requests (`store: false`)

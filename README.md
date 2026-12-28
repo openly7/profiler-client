@@ -131,7 +131,9 @@ press Connect. Then ask about the report you opened last: what to fix first,
 where the money goes, what several fixes save together. It works with
 Anthropic, OpenAI, Google Gemini, Azure OpenAI, Amazon Bedrock, a model on your
 computer (such as Ollama) and any other LLM or company gateway that speaks
-OpenAI's API. The model must be able to use tools.
+OpenAI's API. The model must be able to use tools. Pick it from the list, or let
+the page ask your provider for every model your key can use. For Anthropic, OpenAI,
+Azure OpenAI and Gemini you can also choose how much the model reasons.
 
 The chat goes straight from your computer to that LLM, and you pay for its
 tokens. The LLM gets codes such as `h:1a2b3c4d5e6f` instead of the report's

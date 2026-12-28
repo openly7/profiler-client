@@ -21,6 +21,9 @@
   .field { display: grid; gap: 6px; font-weight: 600; font-size: 15px; }
   .field input, .field select, #question { width: 100%; min-height: 46px; padding: 9px 12px; font: 400 16px var(--sans); color: var(--ink); background: var(--sheet);
     border: 1.5px solid var(--o7-edge); border-radius: 6px; }
+  .model { display: grid; gap: 8px; }
+  .fieldname { font-weight: 600; font-size: 15px; }
+  .model > input { width: 100%; min-height: 46px; padding: 9px 12px; font: 400 16px var(--sans); color: var(--ink); background: var(--sheet); border: 1.5px solid var(--o7-edge); border-radius: 6px; }
   #fields { display: grid; gap: 14px; }
   .found { padding: 12px 16px; border-radius: 8px; background: var(--pseudo); font-size: 15px; }
   .run { display: flex; gap: 12px 16px; align-items: center; flex-wrap: wrap; }
@@ -113,7 +116,7 @@
   <form id="connectForm" autocomplete="off" style="display: grid; gap: 16px">
     <label class="field">Which LLM do you use? <select id="llm"></select></label>
     <p class="note" id="llmNote" hidden></p>
-    <p class="found" id="found" hidden><b>A key is already on this computer.</b> Found in <code id="foundIn"></code>. It isn't used until you press Connect.
+    <p class="found" id="found" hidden><b>A key is already on this computer.</b> Found in <code id="foundIn"></code>. It isn't used until you press Connect or ask for its models.
       To use another key, paste it below.</p>
     <div id="fields"></div>
     <div class="run"><button class="btn" id="connect">Connect</button>
@@ -409,11 +412,53 @@
     $('found').hidden = !llm.key_found;
     say('foundIn', llm.key_found);
     $('fields').replaceChildren(...llm.fields.map(f => {
+      if (f.lists) return modelField(f);
+      if (f.choices) {
+        return make('label', { className: 'field' }, f.label,
+          make('select', { name: f.id }, ...Object.entries(f.choices).map(([value, textContent]) => make('option', { value, textContent }))));
+      }
       const input = make('input', { type: f.secret ? 'password' : 'text', name: f.id, value: f.value || '', autocomplete: 'off', spellcheck: false,
         placeholder: f.secret && llm.key_found ? `Using ${llm.key_found}` : f.hint || '' });
       return make('label', { className: 'field' }, f.label, input);
     }));
     say('connectError');
+  }
+  const filled = () => ({ llm: $('llm').value, fields: Object.fromEntries([...$('fields').querySelectorAll('[name]')].map(i => [i.name, i.value])) });
+  // the model: picked from a list, which can be filled with what the user's key can use, or typed
+  function modelField(f) {
+    const typed = make('input', { type: 'text', name: 'model', autocomplete: 'off', spellcheck: false, placeholder: "The model's exact name", ariaLabel: "The model's exact name" });
+    const pick = make('select', { id: 'model', autocomplete: 'off' });
+    const status = make('span', { className: 'note', role: 'status' });
+    const more = make('button', { type: 'button', className: 'btn quiet', textContent: f.models.length ? 'Show every model my key can use' : 'Show its models' });
+    const chosen = () => { typed.hidden = pick.value !== ''; typed.value = pick.value; };
+    const fill = models => {
+      const before = pick.value;
+      pick.replaceChildren(...models.map(m => make('option', { value: m.id, textContent: m.name === m.id ? m.id : `${m.name} (${m.id})` })),
+        make('option', { value: '', textContent: 'Another model: type its name' }));
+      pick.value = models.some(m => m.id === before) ? before : models[0]?.id || '';
+      label.hidden = !models.length;
+      name.hidden = !label.hidden;
+      chosen();
+    };
+    pick.addEventListener('change', () => { chosen(); if (!typed.hidden) typed.focus(); });
+    more.addEventListener('click', async () => {
+      const from = $('llm').value;
+      more.disabled = true;
+      status.textContent = 'Asking for the list…';
+      try {
+        const { models } = await call('POST', '/api/llm/models', filled());
+        if (from !== $('llm').value) return;
+        fill(models);
+        status.textContent = models.length === 1 ? '1 model' : `${models.length} models. Not every one can use tools: Connect checks that.`;
+        pick.focus();
+      } catch (err) { status.textContent = err.message; } finally { more.disabled = false; }
+    });
+    const name = make('span', { className: 'fieldname', textContent: f.label });  // while there is no list
+    const label = make('label', { className: 'field' }, f.label, pick);
+    const all = make('div', { className: 'model' }, label, name, typed,
+      make('div', { className: 'run' }, more, status));
+    fill(f.models);
+    return all;
   }
   $('llm').addEventListener('change', fields);
   $('connectForm').addEventListener('submit', async e => {
@@ -422,8 +467,7 @@
     say('connecting', 'Sending the short test…');
     $('connect').disabled = $('llm').disabled = true;
     try {
-      state = await call('POST', '/api/llm/connect', { llm: $('llm').value,
-        fields: Object.fromEntries([...$('fields').querySelectorAll('input')].map(i => [i.name, i.value])) });
+      state = await call('POST', '/api/llm/connect', filled());
       fields();  // a pasted key doesn't stay on the page
       draw();
       $('question').focus();

@@ -501,6 +501,8 @@ class Handler(BaseHTTPRequestHandler):
         chat = self.server.analyze
         if action == "connect":
             return self._json(200, chat.connect(body.get("llm"), body.get("fields")))
+        if action == "models":
+            return self._json(200, {"models": llm.models(body.get("llm"), body.get("fields"))})
         if action in ("disconnect", "clear"):
             return self._json(200, getattr(chat, action)())
         if action in ("seal", "ask"):
