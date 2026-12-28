@@ -68,6 +68,9 @@ def test_a_fix_made_of_several_findings_shows_all_of_them(stand_in):  # noqa: F8
     chat = _connected(stand_in)
     stand_in.says = f"The report's first recommendation is finding `{ids[0]}`."  # no brackets, and only the largest one
     assert [x["id"] for x in chat.ask("What first?")["message"]["cards"]] == ids[:MAX_CARDS]
+    stand_in.says = f"Then [{ids[1]}]."  # nor only another one of them
+    assert sorted(x["id"] for x in chat.ask("And then?")["message"]["cards"]) == sorted(ids[:MAX_CARDS])
+    stand_in.says = f"It is [{ids[0]}]."
     assert [x["id"] for x in chat.ask(f"Tell me about {ids[0]}")["message"]["cards"]] == ids[:1]
 
 

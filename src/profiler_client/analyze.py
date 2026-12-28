@@ -21,12 +21,12 @@ from typing import Any
 
 from . import codex_chat, connect, llm
 from .decisions import Decisions
-from .mcp_server import KINDS, NEXT, PSEUDONYMS, RISKS, SAVINGS_NOTE, Report, Shown, ToolProblem, Tools
+from .mcp_server import KINDS, MAX_PLAN, NEXT, PSEUDONYMS, RISKS, SAVINGS_NOTE, Report, Shown, ToolProblem, Tools
 from .pseudonym import TOKEN
 from .report import last_report_path, read_name_lists
 
 MAX_QUESTION = 4000
-MAX_CARDS = 8  # findings shown under one answer
+MAX_CARDS = MAX_PLAN  # findings shown under one answer: a whole fix, and as many as one task holds
 NO_REPORT = "no report was opened on this computer yet; make one first"
 
 # where a report holds a workflow, agent, step, tool or field name: the text itself, or the keys of an object
@@ -284,7 +284,7 @@ class Chat:
         marked |= {i for pair in _CALLED.findall(answer) for i in pair if i}
         named = [i for i in dict.fromkeys(_PLAIN.findall(answer)) if i in marked or i in looked]
         asked = set(_PLAIN.findall(question))
-        fixes = {f["finding"]: f.get("all_its_findings", []) for f in self.tools.list_findings(limit=1)["fix_first"]}
+        fixes = {i: f["all_its_findings"] for f in self.tools.list_findings(limit=1)["fix_first"] for i in f.get("all_its_findings", [])}
         whole = dict.fromkeys(x for i in named for x in (i, *(fixes.get(i, []) if i not in asked else [])))
         return [self.decisions.card(i) for i in [i for i in whole if self.decisions.has(i)][:MAX_CARDS]]
 
