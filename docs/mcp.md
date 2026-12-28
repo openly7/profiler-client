@@ -171,5 +171,6 @@ lists it in full.
 | "This file is outside the folders this server may read" | The file is not in your home folder. Move it there, or add its folder with **Set up by hand** |
 | "No report was opened on this computer yet" | Open one in `profiler-client app` or with `profiler-client open`, or name the file |
 | "Operation not permitted" or "was not allowed to start its page" | The agent's sandbox blocks it, as Codex's does by default. Approve running the command outside the sandbox, or run it yourself in a terminal and tell the agent when the report is open |
+| Codex says it can't ask to run the command outside its sandbox | Its approval policy is probably `never`. Run the command it gives you in a terminal, then go on in the same Codex session. To be asked instead, check `/permissions` in Codex, or start it with `codex --ask-for-approval on-request` |
 | The agent stops the command, or waits for it to end | Ask it to run the command in the background, or run it yourself in a terminal |
 | Names look like `h:1a2b3c4d5e6f` or `name:fc05c42a5bd6` | Real names are off. Connect again with them on |
