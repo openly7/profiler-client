@@ -187,7 +187,7 @@
       <div class="wait"><div class="spin" aria-hidden="true"></div><p role="status" id="reading"></p></div></div>
   </div>
   <div class="ask">
-    <div id="ready"></div>
+    <div id="ready" role="group" aria-label="Suggested questions"></div>
     <form id="form" autocomplete="off"><input id="question" type="text" maxlength="4000" dir="auto" aria-label="Your question" placeholder="Write a question"><button class="btn" id="send">Send</button></form>
     <p class="error" id="askError" role="alert"></p>
     <p class="leaves" id="leaves" hidden><b>Leaves this computer as:</b> <bdi id="leavesText"></bdi></p>
@@ -325,8 +325,7 @@
     return data;
   }
 
-  let state = { llms: [], messages: [] }, real = true, asking = false, tab = location.hash === '#agent' ? 'agent' : null;
-  const READY = ['What should I fix first?', 'Where does the money go?', 'What do I save if I do the first two fixes together?', 'How do my agents hand work to each other?'];
+  let state = { llms: [], messages: [], questions: [] }, real = true, asking = false, tab = location.hash === '#agent' ? 'agent' : null;
 
   // --- drawing an answer. Everything goes in as text, never as HTML: an LLM wrote it ---
   // text with its codes: the name each stands for, or the code itself in the view of what the LLM sees
@@ -598,6 +597,8 @@
     $('clear').hidden = !state.messages.length;
     say('tokens', state.tokens ? `${state.tokens.toLocaleString()} tokens used in this chat` : '');
     $('pending').hidden = !asking;
+    $('ready').replaceChildren(...state.questions.map(q => make('button', { type: 'button', className: 'btn quiet', onclick: () => ask(q.text, q.names) },
+      make('span', {}, ...leaf(q.text, q.names)))));
     for (const b of [$('send'), $('clear'), $('disconnect'), ...$('ready').children]) b.disabled = asking;
     drawDecisions();
     drawAuto();
@@ -715,17 +716,19 @@
     if (out && at === typed) say('leavesText', out.sealed);
   }
   $('question').addEventListener('input', preview);
-  async function ask(text) {
+  async function ask(text, names = {}) {
     if (asking || !text.trim()) return;
+    const picked = $('ready').contains(document.activeElement);
     asking = true;
     say('askError');
-    say('pendingText', text);
+    $('pendingText').replaceChildren(...leaf(text, names));
     draw();
     $('pending').scrollIntoView({ block: 'nearest' });
     try {
       const out = await call('POST', '/api/llm/ask', { text });
       state.messages.push(out.message);
       state.tokens = out.tokens;
+      state.questions = out.questions;
       if ($('question').value === text) { $('question').value = ''; preview(); }
       asking = false;
       draw();
@@ -735,9 +738,9 @@
       say('askError', err.message);
       draw();
     }
+    if (picked) ($('ready').querySelector('button') || $('question')).focus({ preventScroll: true });  // the picked one was drawn again
   }
   $('form').addEventListener('submit', e => { e.preventDefault(); ask($('question').value); });
-  for (const text of READY) $('ready').append(make('button', { type: 'button', className: 'btn quiet', textContent: text, onclick: () => ask(text) }));
   for (const [id, on] of [['mine', true], ['theirs', false]]) $(id).addEventListener('click', () => { real = on; draw(); });
 
   async function load() {
