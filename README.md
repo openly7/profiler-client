@@ -5,8 +5,9 @@ Prepare your AI agent traces for the AI Agent Profiler on your own machine.
 input repeated, tokens, latency, cost) and drops or pseudonymizes everything
 that identifies you, your projects or your data.
 
-It never opens a network connection. You look at the result before anything
-is sent.
+Only its page, `profiler-client app`, opens a network connection: when you press
+Send, when you ask it to install a package, and when you connect your own LLM.
+You look at the result before anything is sent.
 
 ## Install
 
@@ -122,6 +123,22 @@ the page). Printing and PDFs always use the light theme.
 Mac and Linux) for that report's datasets only. Load it in the Openly7 report page
 and your browser swaps the names in, so the page looks the same as `open`'s copy.
 The map is read by your browser and never uploaded.
+
+### Ask your own LLM about a report
+
+In `profiler-client app`, choose **Analyze** in the menu, pick your LLM and
+press Connect. Then ask about the report you opened last: what to fix first,
+where the money goes, what several fixes save together. It works with
+Anthropic, OpenAI, Google Gemini, Azure OpenAI, Amazon Bedrock, a model on your
+computer (such as Ollama) and any other LLM or company gateway that speaks
+OpenAI's API. The model must be able to use tools.
+
+The chat goes straight from your computer to that LLM, and you pay for its
+tokens. The LLM gets codes such as `h:1a2b3c4d5e6f` instead of the report's
+names, and the page puts your names back in the answer. **What your LLM sees**
+shows exactly that. What you type that isn't a name in the report goes as you
+typed it. The key is held in memory only. The details are in
+[What the client can send](docs/what-is-sent.md#analyze-what-your-own-llm-gets).
 
 ### Ask your coding agent about a report
 

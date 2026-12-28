@@ -9,7 +9,9 @@ A short list for the privacy notice. It covers profiler-client v0.62.2
 ## Only one command sends anything
 
 `profiler-client app` is the only command that opens a network connection. It
-sends your dataset when you press Send, and it can download one Python package:
+sends your dataset when you press Send. If you connect your own LLM on its
+Analyze page, it sends your questions there: see
+[what your own LLM gets](#analyze-what-your-own-llm-gets). And it can download one Python package:
 if `mcp` is missing and you press **Install it**, the page runs `pip install`
 for it, which holds nothing about your traces, reports or names. The other
 commands work on this machine only: `prepare`, `check`, `validate`, `inspect`,
@@ -23,6 +25,47 @@ on this machine, which passes the answers on to its model: see
 the file fits N MB (see the README). It adds nothing to an event or the seal;
 the kept and total run counts are only printed here and noted in the local
 manifest, which is not uploaded.
+
+### Analyze: what your own LLM gets
+
+Nothing goes to an LLM until you choose one on the Analyze page and press
+Connect. From then on the requests go from this computer straight to the
+address of that LLM, never through Openly7, which doesn't get the chat. Your
+agreement with the LLM's provider covers what happens there.
+
+- **Connect** sends a short test: a fixed text that asks the model to use a
+  tool. Nothing from your report is in it. For some LLMs it is sent again in
+  another request format, until one works.
+- **Each question** sends the chat so far, our own instructions, and what the
+  LLM asks to read from the report you opened last. It reads through the same
+  tools as `mcp` [below](#mcp-what-your-coding-agent-gets), always with
+  pseudonyms: it gets counts, amounts, kinds of finding, risks and public model
+  ids as they are, and a code for every other name, also when the report was
+  prepared with `--keep-names`. It can't open files, change anything or call
+  `forget`.
+- **Your question** goes as you typed it, except that a name from the report is
+  replaced by its code: workflow, agent, step, tool and field names, and the
+  short field values in this computer's name list, in capitals or not, with
+  spaces, `-` or `_`. The page shows the text as it will leave while you type. A
+  name that is a single character, only digits, or a word such as `from` or
+  `to` goes as it is, and so do words of the public vocabulary. So does
+  anything else: a name the report doesn't have, a misspelled one, or a prompt
+  you paste.
+- Without this computer's name list for the report, a name you type can't be
+  recognized, unless the report has it as it is. The page says so.
+- Your **key** goes to that LLM only, with each request. It is held in the
+  app's memory, never saved and never sent back to the page, and is gone when
+  you disconnect or stop the app. If a variable such as `ANTHROPIC_API_KEY` is
+  already set on this computer, the page says its name, and uses it only when
+  you press Connect with the key box empty.
+- An address must use https, unless the LLM is on this computer. A redirect is
+  refused.
+- OpenAI and Azure OpenAI are asked not to store the requests (`store: false`)
+  when their Responses API is used.
+
+The real names are put back in the answer on this computer. The chat is held in
+memory only, and is gone when you start a new one, open another report,
+disconnect or stop the app.
 
 ### `mcp`: what your coding agent gets
 
@@ -94,6 +137,8 @@ equal.
   or the names themselves if you chose to send names as they are). The send screen says how many
   tools are marked. No other name and no text is added;
 - a random `Idempotency-Key` per request, so a retried request doesn't run twice.
+
+It never sends Openly7 your chat with your own LLM, or that LLM's key.
 
 It downloads the report. The report holds pseudonyms only; the app restores
 your names on this machine.

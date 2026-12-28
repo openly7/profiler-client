@@ -9,7 +9,8 @@ to change anything, an ``Origin`` of this page. Your trace files are copied to
 a temporary folder that is deleted when the app stops. The name list and
 event references are kept as ``prepare`` keeps them, so ``open`` and
 ``show-event`` work on the report later. The Openly7 client token you type is
-kept in memory only.
+kept in memory only, and so is the key of your own LLM on the Analyze page
+(``llm.py``), which this page never sends to Openly7.
 """
 
 from __future__ import annotations
@@ -34,12 +35,13 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import connect, declare, workdirs
+from . import connect, declare, llm, workdirs
 from . import prices as token_prices
+from .analyze import Analyze
 from .cli import parse_report, prepare_dataset, prepare_readiness, repeated_line, report_title, restore_names
 from .dataset import EVENTS, NOT_TRACES, SPARE, Intake, PrepareError, read_sealed, what_is_sent
 from .names import Names
-from .page import app_page
+from .page import analyze_page, app_page
 from .pseudonym import Pseudonymizer, new_key
 from .report import keep_last_report, read_name_lists, render_html
 
@@ -366,6 +368,7 @@ class AppServer(ThreadingHTTPServer):
         super().__init__(("127.0.0.1", port), Handler)
         self.session = session
         self.connecting = threading.Lock()
+        self.analyze = Analyze()
         self.token = secrets.token_urlsafe(32)
         self.hosts = {f"127.0.0.1:{self.server_port}", f"localhost:{self.server_port}"}
 
@@ -440,6 +443,10 @@ class Handler(BaseHTTPRequestHandler):
             if route == ("GET", "/"):
                 return self._send(200, app_page().encode(),
                                   "text/html; charset=utf-8")
+            if route == ("GET", "/analyze"):
+                return self._send(200, analyze_page().encode(), "text/html; charset=utf-8")
+            if route == ("GET", "/api/llm"):
+                return self._json(200, self.server.analyze.state())
             if route == ("GET", "/report"):
                 if session.report_html is None:
                     return self._send(404, b"no report yet")
@@ -468,6 +475,8 @@ class Handler(BaseHTTPRequestHandler):
                     with self.server.connecting:  # not the session's lock: starting the agent's program takes seconds
                         return self._json(200, connect.disconnect() if url.path == "/api/disconnect"
                                           else connect.connect(body.get("agent"), body.get("real_names") is True))
+                if url.path.startswith("/api/llm/"):  # not the session's lock: an LLM can take minutes
+                    return self._llm(url.path.removeprefix("/api/llm/"), body)
                 with session.lock:
                     if url.path == "/api/reset":
                         session.clear_raw()
@@ -483,9 +492,20 @@ class Handler(BaseHTTPRequestHandler):
                 with session.lock:
                     return self._json(200, session.status())
             return self._send(404, b"not found")
-        except (ValueError, TypeError, PrepareError, RemoteError, OSError) as exc:
+        except (ValueError, TypeError, PrepareError, RemoteError, llm.LlmError, OSError) as exc:
             self.close_connection = True  # a refused upload may leave its body unread
             return self._json(400, {"error": str(exc)})
+
+    def _llm(self, action: str, body: dict) -> None:
+        """The Analyze page's chat with the user's own LLM (see analyze.py)."""
+        chat = self.server.analyze
+        if action == "connect":
+            return self._json(200, chat.connect(body.get("llm"), body.get("fields")))
+        if action in ("disconnect", "clear"):
+            return self._json(200, getattr(chat, action)())
+        if action in ("seal", "ask"):
+            return self._json(200, getattr(chat, action)(body.get("text")))
+        return self._send(404, b"not found")
 
     def _discard_body(self) -> None:
         """Read and drop a refused request's body, if it is small, so the refusal reaches the sender."""

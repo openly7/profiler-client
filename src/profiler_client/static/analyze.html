@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ask about this report · AI Agent Profiler on this computer</title>
+<!-- page head -->
+<style>
+  h1 { font-size: 32px; line-height: 1.12; font-weight: 750; letter-spacing: -.02em; margin: 12px 0 0; }
+  h2 { font-size: 21px; font-weight: 700; letter-spacing: -.01em; margin: 0; }
+  p { margin: 0; }
+  code, .code { font: 14px/1.5 var(--mono); }
+  .note { color: var(--ink-2); font-size: 14px; }
+  .page { max-width: 1080px; margin: 0 auto; }
+  .head { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: end; justify-content: space-between; }
+  .head > div:first-child { flex: 1 1 360px; }
+  .head p { color: var(--ink-2); margin-top: 8px; }
+  .now { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; font-weight: 600; overflow-wrap: anywhere; }
+  .card { background: var(--sheet); border: 1px solid var(--rule); border-radius: 8px; margin-top: 18px; }
+  .cols { display: flex; flex-wrap: wrap; gap: 0 16px; align-items: stretch; }
+  .cols .card { padding: 26px 28px 30px; display: grid; gap: 16px; align-content: start; min-width: 0; }
+  .cols .card:first-child { flex: 3 1 420px; }
+  .cols .card:last-child { flex: 2 1 300px; }
+  .field { display: grid; gap: 6px; font-weight: 600; font-size: 15px; }
+  .field input, .field select, #question { width: 100%; min-height: 46px; padding: 9px 12px; font: 400 16px var(--sans); color: var(--ink); background: var(--sheet);
+    border: 1.5px solid var(--o7-edge); border-radius: 6px; }
+  #fields { display: grid; gap: 14px; }
+  .found { padding: 12px 16px; border-radius: 8px; background: var(--pseudo); font-size: 15px; }
+  .run { display: flex; gap: 12px 16px; align-items: center; flex-wrap: wrap; }
+  .run .note { flex: 1 1 220px; }
+  .error { padding: 10px 14px; border-radius: 6px; background: var(--o7-bad-bg); color: var(--o7-bad); overflow-wrap: anywhere; }
+  .error:empty, .status:empty { display: none; }
+  .pair { display: grid; gap: 6px; }
+  .pair > div { padding: 12px 14px; border-radius: 8px; background: var(--paper); overflow-wrap: anywhere; }
+  .what { display: grid; gap: 4px; font-size: 15px; }
+  .views { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; padding: 12px 20px;
+    border-bottom: 1px solid var(--rule); border-radius: 8px 8px 0 0; background: var(--sheet); }
+  .switch { display: flex; gap: 3px; padding: 3px; border-radius: 8px; background: var(--paper); }
+  .switch button { min-height: 44px; padding: 0 16px; border: 0; border-radius: 6px; font: 600 15px var(--sans); color: var(--ink); background: transparent; cursor: pointer; }
+  .switch button[aria-pressed="true"] { background: var(--carbon); color: var(--o7-on-accent); }
+  .views .run { gap: 8px 14px; }
+  .views .note { flex: none; }
+  #log { display: grid; gap: 28px; padding: 24px 20px; }
+  .turn { display: grid; gap: 14px; scroll-margin-top: 90px; min-width: 0; }
+  .asked { justify-self: end; max-width: 82%; padding: 10px 16px; border-radius: 10px; background: var(--pseudo); overflow-wrap: anywhere; white-space: pre-wrap; }
+  .said { display: grid; gap: 12px; max-width: 70ch; min-width: 0; overflow-wrap: anywhere; }
+  .said ul, .said ol { margin: 0; padding-inline-start: 24px; }
+  .said li + li { margin-top: 6px; }
+  .name { font-weight: 650; }
+  .sealed .code { color: var(--carbon); }
+  .read summary { cursor: pointer; font-weight: 600; font-size: 15px; }
+  .read pre { max-height: 260px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.5 var(--mono); background: var(--paper); border: 1px solid var(--rule);
+    border-radius: 6px; padding: 12px; margin: 8px 0 0; }
+  .ask { display: grid; gap: 12px; padding: 16px 20px 20px; border-top: 1px solid var(--rule); }
+  #ready { display: flex; flex-wrap: wrap; gap: 8px; }
+  #ready .btn { text-align: start; }
+  #form { display: flex; gap: 8px; }
+  #question { flex: 1; min-width: 0; }
+  .leaves { font-size: 15px; overflow-wrap: anywhere; }
+  .wait { display: flex; gap: 14px; align-items: center; }
+  .spin { width: 22px; height: 22px; border-radius: 50%; border: 3px solid var(--pseudo); border-top-color: var(--carbon); animation: spin 1s linear infinite; flex: none; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
+  @media (max-width: 600px) { h1 { font-size: 27px; } .cols .card { padding: 20px 16px 24px; } }
+</style></head>
+<body>
+<!-- page top -->
+<main class="wrap"><div class="page">
+<div class="head">
+  <div><h1>Ask about this report</h1><p id="about">Connect your own LLM and ask it about the report, on this page.</p></div>
+  <div class="now" id="now" hidden><span id="llmName"></span><button class="btn quiet" type="button" id="disconnect">Disconnect</button></div>
+</div>
+<p class="error" id="pageError" role="alert" style="margin-top: 18px"></p>
+
+<section class="card" id="noReport" style="padding: 26px 28px" hidden>
+  <h2>There is no report to ask about yet</h2>
+  <p style="margin: 8px 0 18px">Make a report on this computer first, then come back here.</p>
+  <a class="btn" href="/">New report</a>
+</section>
+
+<div class="cols" id="setup" hidden>
+<section class="card" aria-labelledby="connect-h">
+  <h2 id="connect-h">Connect your LLM</h2>
+  <form id="connectForm" autocomplete="off" style="display: grid; gap: 16px">
+    <label class="field">Which LLM do you use? <select id="llm"></select></label>
+    <p class="note" id="llmNote" hidden></p>
+    <p class="found" id="found" hidden><b>A key is already on this computer.</b> Found in <code id="foundIn"></code>. It isn't used until you press Connect.
+      To use another key, paste it below.</p>
+    <div id="fields"></div>
+    <div class="run"><button class="btn" id="connect">Connect</button>
+      <span class="note">First we send a short test, with nothing from your report, to see that this LLM can work with it.</span></div>
+  </form>
+  <p class="status" id="connecting" role="status"></p>
+  <p class="error" id="connectError" role="alert"></p>
+  <p class="note">The chat goes straight from this computer to your LLM, and you pay for its tokens. Openly7 doesn't get it. A key you paste
+  is kept in this app's memory only, and is gone when you disconnect or stop the app.</p>
+  <p class="note">You can also <a href="/#agent">connect your coding agent</a> and ask in its own window.</p>
+</section>
+<section class="card" aria-labelledby="gets-h">
+  <h2 id="gets-h">What your LLM gets</h2>
+  <div class="pair"><span class="note">You see</span><div>Script the four steps of <b>support-agent</b></div></div>
+  <div class="pair"><span class="note">Your LLM sees</span><div>Script the four steps of <span class="code">h:1a2b3c4d5e6f</span></div></div>
+  <p class="what"><b>Goes to your LLM</b><span>Codes, amounts, counts, public model names, the kind of fix, and your question with the report's names replaced.</span></p>
+  <p class="what"><b>Stays on this computer</b><span>The report's workflow, agent, step and tool names, and input values. Your prompts, the replies in your traces and your code
+  aren't in the report at all.</span></p>
+</section>
+</div>
+
+<section class="card" id="chat" aria-label="Chat" hidden>
+  <div class="views">
+    <div class="switch"><button type="button" id="mine" aria-pressed="true">What you see</button><button type="button" id="theirs" aria-pressed="false">What your LLM sees</button></div>
+    <div class="run"><span class="note" id="tokens"></span><button class="btn quiet" type="button" id="clear" hidden>New chat</button></div>
+  </div>
+  <div id="log" aria-live="polite">
+    <div id="empty"><h2>What do you want to know?</h2><p>Pick a question below, or write your own.</p></div>
+    <div id="turns" style="display: contents"></div>
+    <div class="turn" id="pending" hidden><div class="asked" id="pendingText" dir="auto"></div>
+      <div class="wait"><div class="spin" aria-hidden="true"></div><p role="status">Your LLM is reading the report. This can take a minute.</p></div></div>
+  </div>
+  <div class="ask">
+    <div id="ready"></div>
+    <form id="form" autocomplete="off"><input id="question" type="text" maxlength="4000" dir="auto" aria-label="Your question" placeholder="Write a question"><button class="btn" id="send">Send</button></form>
+    <p class="error" id="askError" role="alert"></p>
+    <p class="leaves" id="leaves" hidden><b>Leaves this computer as:</b> <bdi id="leavesText"></bdi></p>
+    <p class="note">Names from your report are replaced before sending. Anything else you type goes as you typed it.
+      <span id="lost" hidden>This computer has no name list for this report, so it can't replace names or show them: codes stay codes.</span></p>
+  </div>
+</section>
+</div></main>
+<script>
+/* page.js */
+</script>
+<script>
+(function () {
+  const $ = id => document.getElementById(id);
+  const say = (id, text) => { $(id).textContent = text || ''; };
+  const upper = text => text[0].toUpperCase() + text.slice(1);
+  const make = (tag, props = {}, ...children) => {
+    const el = Object.assign(document.createElement(tag), props);
+    el.append(...children);
+    return el;
+  };
+  async function call(method, path, body) {
+    const res = await fetch(path, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
+    const data = res.headers.get('Content-Type') === 'application/json' ? await res.json() : { error: await res.text() };
+    if (!res.ok) throw new Error(upper(data.error || `the request failed (${res.status})`));
+    return data;
+  }
+
+  let state = { llms: [], messages: [] }, real = true, asking = false;
+  const READY = ['What should I fix first?', 'Where does the money go?', 'What do I save if I do the first two fixes together?', 'How do my agents hand work to each other?'];
+
+  // --- drawing an answer. Everything goes in as text, never as HTML: an LLM wrote it ---
+  // text with its codes: the name each stands for, or the code itself in the view of what the LLM sees
+  function leaf(text, names) {
+    const codes = Object.keys(names).sort((a, b) => b.length - a.length);
+    if (!codes.length) return [text];
+    return text.split(new RegExp(`(${codes.join('|')})`)).filter(Boolean).map(part => !Object.hasOwn(names, part) ? part
+      : real ? make('bdi', { className: 'name', textContent: names[part] }) : make('bdi', { className: 'code', textContent: part }));
+  }
+  function inline(text, names) {
+    return text.split(/(\*\*[^*]+\*\*|`[^`]+`)/).filter(Boolean).flatMap(part => part.startsWith('**') && part.length > 4 ? [make('b', {}, ...leaf(part.slice(2, -2), names))]
+      : part.startsWith('`') && part.length > 2 ? [make(names[part.slice(1, -1)] ? 'span' : 'code', {}, ...leaf(part.slice(1, -1), names))] : leaf(part, names));
+  }
+  function answer(text, names) {
+    const out = make('div', { className: 'said', dir: 'auto' });
+    let list = null, para = null;
+    for (const line of text.split('\n')) {
+      const item = /^\s*(?:([-*•])|(\d+)[.)])\s+(.*)$/.exec(line);
+      if (!line.trim()) { para = null; continue; }
+      if (item) {
+        const tag = item[1] ? 'UL' : 'OL';
+        if (list?.tagName !== tag) out.append(list = make(tag, tag === 'OL' ? { start: Number(item[2]) } : {}));
+        list.append(make('li', {}, ...inline(item[3], names)));
+        para = null;
+      } else if (list && /^\s{2,}/.test(line)) list.lastChild.append(make('br'), ...inline(line.trim(), names));  // more of the same item
+      else {
+        list = null;
+        const words = inline(line.replace(/^#+\s*/, ''), names);
+        if (para) para.append(make('br'), ...words); else out.append(para = make('p', {}, ...words));
+      }
+    }
+    return out;
+  }
+  function turn(m) {
+    const el = make('div', { className: real ? 'turn' : 'turn sealed' }, make('div', { className: 'asked', dir: 'auto' }, ...leaf(m.question, m.names)));
+    if (!real && m.read.length) {
+      const read = make('details', { className: 'read' }, make('summary', { textContent: `What it read from the report (${m.read.length})` }));
+      for (const r of m.read) read.append(make('pre', { textContent: `${r.tool}\n${r.answer}` }));
+      el.append(read);
+    }
+    el.append(answer(m.answer, m.names));
+    return el;
+  }
+
+  function draw() {
+    const on = Boolean(state.connected), chat = on && Boolean(state.report);
+    $('noReport').hidden = Boolean(state.report);
+    $('setup').hidden = !state.report || on;
+    $('chat').hidden = !chat;
+    $('now').hidden = !on;
+    say('llmName', state.connected);
+    if (chat) say('about', `The report shown here on ${state.report.shown_on}. Your LLM gets codes, and you see your real names.`);
+    else say('about', 'Connect your own LLM and ask it about the report, on this page.');
+    $('lost').hidden = !state.report?.names_lost;
+    $('mine').setAttribute('aria-pressed', String(real));
+    $('theirs').setAttribute('aria-pressed', String(!real));
+    $('turns').replaceChildren(...state.messages.map(turn));
+    $('empty').hidden = state.messages.length > 0 || asking;
+    $('clear').hidden = !state.messages.length;
+    say('tokens', state.tokens ? `${state.tokens.toLocaleString()} tokens used in this chat` : '');
+    $('pending').hidden = !asking;
+    for (const b of [$('send'), $('clear'), $('disconnect'), ...$('ready').children]) b.disabled = asking;
+  }
+
+  // --- connecting ---
+  function fields() {
+    const llm = state.llms.find(p => p.id === $('llm').value);
+    if (!llm) return;
+    say('llmNote', llm.note);
+    $('llmNote').hidden = !llm.note;
+    $('found').hidden = !llm.key_found;
+    say('foundIn', llm.key_found);
+    $('fields').replaceChildren(...llm.fields.map(f => {
+      const input = make('input', { type: f.secret ? 'password' : 'text', name: f.id, value: f.value || '', autocomplete: 'off', spellcheck: false,
+        placeholder: f.secret && llm.key_found ? `Using ${llm.key_found}` : f.hint || '' });
+      return make('label', { className: 'field' }, f.label, input);
+    }));
+    say('connectError');
+  }
+  $('llm').addEventListener('change', fields);
+  $('connectForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    say('connectError');
+    say('connecting', 'Sending the short test…');
+    $('connect').disabled = $('llm').disabled = true;
+    try {
+      state = await call('POST', '/api/llm/connect', { llm: $('llm').value,
+        fields: Object.fromEntries([...$('fields').querySelectorAll('input')].map(i => [i.name, i.value])) });
+      fields();  // a pasted key doesn't stay on the page
+      draw();
+      $('question').focus();
+    } catch (err) {
+      say('connectError', err.message);
+    } finally {
+      say('connecting');
+      $('connect').disabled = $('llm').disabled = false;
+    }
+  });
+  async function change(path) {
+    say('pageError');
+    try { state = await call('POST', path, {}); } catch (err) { say('pageError', err.message); }
+    draw();
+  }
+  $('disconnect').addEventListener('click', () => change('/api/llm/disconnect'));
+  $('clear').addEventListener('click', () => { say('askError'); change('/api/llm/clear'); });
+
+  // --- asking ---
+  let typed = 0;
+  async function preview() {
+    const text = $('question').value, at = ++typed;
+    $('leaves').hidden = !text.trim();
+    if (!text.trim()) return;
+    say('leavesText', '…');
+    await new Promise(r => setTimeout(r, 150));
+    if (at !== typed) return;
+    const out = await call('POST', '/api/llm/seal', { text }).catch(() => null);
+    if (out && at === typed) say('leavesText', out.sealed);
+  }
+  $('question').addEventListener('input', preview);
+  async function ask(text) {
+    if (asking || !text.trim()) return;
+    asking = true;
+    say('askError');
+    say('pendingText', text);
+    draw();
+    $('pending').scrollIntoView({ block: 'nearest' });
+    try {
+      const out = await call('POST', '/api/llm/ask', { text });
+      state.messages.push(out.message);
+      state.tokens = out.tokens;
+      if ($('question').value === text) { $('question').value = ''; preview(); }
+      asking = false;
+      draw();
+      $('turns').lastChild.scrollIntoView();
+    } catch (err) {
+      asking = false;
+      say('askError', err.message);
+      draw();
+    }
+  }
+  $('form').addEventListener('submit', e => { e.preventDefault(); ask($('question').value); });
+  for (const text of READY) $('ready').append(make('button', { type: 'button', className: 'btn quiet', textContent: text, onclick: () => ask(text) }));
+  for (const [id, on] of [['mine', true], ['theirs', false]]) $(id).addEventListener('click', () => { real = on; draw(); });
+
+  async function load() {
+    try {
+      state = await call('GET', '/api/llm');
+      const chosen = $('llm').value;
+      $('llm').replaceChildren(...state.llms.map(p => make('option', { value: p.id, textContent: p.name })));
+      $('llm').value = chosen || (state.llms.find(p => p.key_found) || state.llms[0]).id;
+      fields();
+      asking = state.busy && Boolean(state.connected);  // reloaded while an answer was on its way
+      draw();
+      if (state.busy) setTimeout(load, 2000);
+    } catch (err) { say('pageError', err.message); }
+  }
+  call('GET', '/api/status').then(s => { $('lastReport').hidden = !s.report; }).catch(() => {});
+  addEventListener('pageshow', e => { if (e.persisted) load(); });
+  load();
+})();
+</script>
+</body></html>
