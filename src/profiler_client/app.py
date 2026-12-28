@@ -513,6 +513,14 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, chat.task(body.get("report")))
         if action == "folders":
             return self._json(200, run_task.folders(body.get("folder")))
+        if action == "approve":
+            return self._json(200, {"auto": chat.approve(body.get("report"), body.get("folder"))})
+        if action == "auto":
+            return self._json(200, {"auto": chat.auto.shown()})
+        if action == "auto_stop":
+            return self._json(200, {"auto": chat.auto.stop()})
+        if action in ("keep", "discard"):
+            return self._json(200, getattr(chat.auto, action)(body.get("run")))
         if action == "run":
             return self._json(200, chat.run(body.get("report"), body.get("agent"), body.get("folder")))
         return self._send(404, b"not found")
@@ -619,6 +627,7 @@ def serve(server: str, port: int = 0, open_browser: bool = True, prices: token_p
         except KeyboardInterrupt:
             pass
         finally:
+            httpd.analyze.auto.close()
             httpd.server_close()
     finally:
         shutil.rmtree(workdir, ignore_errors=True)

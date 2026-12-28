@@ -91,6 +91,30 @@ The real names are put back in the answer on this computer. The chat is held in
 memory only, and is gone when you start a new one, open another report,
 disconnect or stop the app. Your decisions are [kept](#kept-on-this-machine-only).
 
+### Approve & run: what Codex can do
+
+**Approve & run in Codex** gives the task, with your real names, to the Codex on your
+computer. Codex sends it, and the code it reads, to its model at OpenAI on the sign-in
+it already has, as when you start it yourself. The client sends nothing to Openly7.
+
+Nobody approves single steps during the run, so it has these limits:
+
+- It works in a copy of your project (a git worktree) on a new branch.
+- The commands it runs are in Codex's own sandbox: they can write in the copy and in
+  temporary folders, and have no network. They can't commit, merge or push. They can
+  read other files that your account can read.
+- Your Codex settings, MCP servers, apps, hooks and rules, and web search, are left
+  out. Only the model and its reasoning effort are taken over. A Codex that is set to
+  another provider is refused.
+- Before each run a small program tries in that sandbox to write outside the copy and
+  to open a connection on this computer. If either works, or can't be tried, nothing
+  is run.
+
+The client stops it after an hour, when you press Stop, or when the app stops. It
+commits only when you press Keep, without your git hooks and signing, and never merges
+or pushes. What Codex says it did and checked is its own word; the changed files and
+lines come from git.
+
 ### `mcp`: what your coding agent gets
 
 `profiler-client mcp` opens no connection. It answers a coding agent that you
@@ -183,16 +207,17 @@ It never sends:
 | last report | `~/.local/share/profiler-client/last-report.json` | the report JSON you opened last in `app` or with `open`, as it came from Openly7, with pseudonyms unless you kept names, for `mcp`. The next report replaces it |
 | decisions | `~/.local/share/profiler-client/decisions/` | what you marked on the Analyze page, by finding number, and your notes, one file per report |
 | task | `~/.local/share/profiler-client/tasks/` | after **Prepare to run**: the task with your real names, and the small script that opened your agent, one folder per report. The next one replaces it |
+| run | `~/.local/share/profiler-client/runs/` | after **Approve & run**: the copy of your project and a record of what Codex did, with your real names and the changed lines, until you keep or discard the changes. `forget` doesn't delete it |
 | `manifest.json` | the dataset directory | a summary of the dataset (counts, versions, options used) |
 | name map | where `names` writes it (by default beside the report JSON) | pseudonym → name for that report's datasets, loaded into your browser by the Openly7 page; never uploaded |
 | report page | where `open` writes it (by default beside the report JSON) | the report with your names restored |
 | key file | where you put it, if you use `--key-file` | the secret key, protected as [below](#how-the-key-is-protected) |
 
-On Mac and Linux, the name list, the event references, the last report, the decisions, the task and the report page
+On Mac and Linux, the name list, the event references, the last report, the decisions, the task, the run and the report page
 are readable only by you (mode 0600, and 0700 for the script). **On Windows
 they are not protected by the client.** Windows has no such file modes, so
 each file gets the access of the folder it is in. For the name list, the
-event references, the last report, the decisions and the task, that is your user profile folder, which by default you, the
+event references, the last report, the decisions, the task and the run, that is your user profile folder, which by default you, the
 machine's administrators and Windows itself can read. The report page gets the
 access of the folder you write it to, which may be a shared folder. Protecting
 these files on Windows as the key is protected is planned.

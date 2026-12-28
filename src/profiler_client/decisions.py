@@ -20,6 +20,8 @@ MAX_ROWS = 20  # of a decision table, in the task
 VERSION = 1
 HIDDEN = ("A name or value written as a code, such as h:1a2b3c4d5e6f, is hidden in the report. Ask me what it stands for, and don't "
           "guess it.")
+HIDDEN_ALONE = ("A name or value written as a code, such as h:1a2b3c4d5e6f, is hidden in the report. Don't guess it: leave a change out "
+                "if you can't make it without knowing.")
 _HIDDEN = re.compile(r"\b(?:h|name|value):[0-9a-f]{12}\b")
 _ID = re.compile(r"[1-9]\d{0,5}-[1-9]\d{0,5}")
 
@@ -29,6 +31,11 @@ INTRO = (
     "For each change: find the code first, check what is listed under Check first, and test the change on past calls. Show me "
     "the change before you apply it, and stop and tell me if a check fails. The names are as the traces recorded them, so they "
     "may be written differently in the code.")
+
+INTRO_ALONE = (
+    "Make the changes below to our AI agents, one at a time and in this order. They come from an Openly7 report on recorded "
+    "runs of these agents. Each one is a candidate, not a proven fix. The names are as the traces recorded them, so they may be "
+    "written differently in the code.")
 
 
 class Decisions:
@@ -89,20 +96,27 @@ class Decisions:
         return {"made": [{**self.card(f), **d} for f, d in self._made.items()],
                 "saving": self._tools.plan_fixes(good)["saving_together_usd"] if good else None}
 
-    def task(self) -> str:
-        """The task for a coding agent: the Good findings in the order to try them, with their real names."""
+    def titles(self) -> list[dict]:
+        """The Good findings in short, for the page of a run."""
+        cards = [self.card(f) for f in self._good()]
+        return [{"id": c["id"], "title": c["what_to_do"], "where": " · ".join(filter(None, [c.get("workflow"), c.get("agent"), ", ".join(c.get("steps") or [])]))}
+                for c in cards]
+
+    def task(self, alone: bool = False) -> str:
+        """The task for a coding agent: the Good findings in the order to try them, with their real names. ``alone``:
+        for an agent that nobody answers while it works (see auto_run.py)."""
         good = self._good()
         if not good:
             raise ValueError("mark a finding as Good first")
         plan = self._tools.plan_fixes(good)
-        parts, covered = [INTRO], []
+        parts, covered = [INTRO_ALONE if alone else INTRO], []
         for step in plan["plan"]:
             if "covered_by" in step:
                 covered.append(f"{step['id']} (covered by {step['covered_by']})")
                 continue
             parts.append(self._change(len(parts), step))
         if _HIDDEN.search("\n".join(parts)):
-            parts.insert(1, HIDDEN)
+            parts.insert(1, HIDDEN_ALONE if alone else HIDDEN)
         if covered:
             parts.append(f"Leave these out, another change above already covers the same calls: {', '.join(covered)}.")
         parts.append(f"Together these changes would have saved {_together(plan['saving_together_usd'])} in the recorded runs. "

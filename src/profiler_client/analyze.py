@@ -19,7 +19,7 @@ import threading
 from datetime import datetime
 from typing import Any
 
-from . import codex_chat, connect, llm, run_task
+from . import auto_run, codex_chat, connect, llm, run_task
 from .decisions import Decisions
 from .mcp_server import KINDS, MAX_PLAN, NEXT, PSEUDONYMS, RISKS, SAVINGS_NOTE, Report, Shown, ToolProblem, Tools
 from .pseudonym import TOKEN
@@ -297,6 +297,7 @@ class Analyze:
         self._busy = threading.Lock()  # one request to the LLM at a time
         self._connection: llm.Format | None = None
         self._name = self._provider = ""
+        self.auto = auto_run.AutoRun()
         self._chat: Chat | None = None
         self._from: tuple[int, int] | None = None  # which report file the chat is about
 
@@ -322,7 +323,7 @@ class Analyze:
             return {"report": {"id": chat.decisions.report, "shown_on": chat.shown_on, "names_lost": chat.names.lost}
                     if chat else None,
                     "llms": llm.offered(), "codex_found": connect.program("codex") is not None,
-                    "run_in": run_task.offered(),
+                    "run_in": run_task.offered(), "can_auto": auto_run.offered(), "auto": self.auto.shown(),
                     "connected": self._name if self._connection else None,
                     "with": self._provider if self._connection else None, "busy": busy,
                     "decisions": chat.decisions.shown() if chat else None,
@@ -408,6 +409,13 @@ class Analyze:
             decisions = self._decided(report)
             task = decisions.task()
         return run_task.run(agent, folder, decisions.report, task)
+
+    def approve(self, report: Any, folder: Any) -> dict:
+        """The user approved the task: Codex makes its changes, in a copy of the project (see auto_run.py)."""
+        with self._lock:
+            decisions = self._decided(report)
+            task, findings = decisions.task(alone=True), decisions.titles()
+        return self.auto.start(folder, decisions.report, task, findings)
 
     def _decided(self, report: Any) -> Decisions:
         """The decisions about the report the page shows. Another one's findings have the same ids."""

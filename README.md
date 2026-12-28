@@ -146,9 +146,18 @@ Under an answer, the page shows the findings it is about. Mark each one Good,
 Check first or Not for us, with a note if you like. **Write the task** then makes
 one text for your coding agent from the Good ones: what to change and where, in
 which order, and what to check first. It has your real names, so the agent can find
-the code. Copy it, or pick your project's folder and press **Prepare to run**: your
-Claude Code or Codex opens on it in a window of its own, finds the code and shows
-you a plan. It can't change a file before you say so there.
+the code. Copy it, or pick your project's folder and choose:
+
+- **Approve & run in Codex**: your Codex makes the changes by itself, in a separate
+  copy of the project on a new git branch. The page shows what it does, then what it
+  changed and which findings it left out. **Keep** commits the changes to that branch,
+  for you to merge; **Discard** deletes the copy and the branch. Your own copy isn't
+  touched. It needs git, a project with everything committed, and a Codex whose
+  [limits](docs/what-is-sent.md#approve--run-what-codex-can-do) work on your computer. Files that git ignores, such as
+  `.env` or a virtual environment, aren't in the copy, so some tests may not run there.
+- **Prepare to run**: your Claude Code or Codex opens on the task in a window of its
+  own, finds the code and shows you a plan. It can't change a file before you say so
+  there.
 
 **Your coding agent**, the page's other tab, has the same chat with the Codex on
 your computer, on the sign-in it already has. There Codex gets the report's tools

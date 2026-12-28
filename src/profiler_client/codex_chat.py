@@ -69,19 +69,8 @@ class CodexChat(Format):
             self._stop()
 
     def _stop(self) -> None:
-        """End Codex at once, with the programs it started: ``codex`` itself is often a small script that starts the
-        real one, which would live on."""
         self._stopped = True
-        try:
-            if connect.WINDOWS:
-                taskkill = Path(os.environ.get("SYSTEMROOT", r"C:\Windows")) / "System32" / "taskkill.exe"
-                subprocess.run([str(taskkill), "/T", "/F", "/PID", str(self._process.pid)], capture_output=True, check=False,
-                               timeout=STOP_SECONDS, creationflags=subprocess.CREATE_NO_WINDOW)
-            else:
-                os.killpg(self._process.pid, signal.SIGKILL)
-        except (OSError, subprocess.TimeoutExpired):  # it ended by itself, or only this program can be ended
-            pass
-        self._process.kill()
+        end_with_children(self._process)
         self._process.wait()
 
     # --- the conversation, as llm.Format has it ---
@@ -218,6 +207,21 @@ class CodexChat(Format):
                     raise LlmError(OLD_CODEX)
                 raise _failure(_dict(message["error"]))
             return _dict(message.get("result"))
+
+
+def end_with_children(process: subprocess.Popen) -> None:
+    """End Codex at once, with the programs it started: ``codex`` itself is often a small script that starts the
+    real one, which would live on."""
+    try:
+        if connect.WINDOWS:
+            taskkill = Path(os.environ.get("SYSTEMROOT", r"C:\Windows")) / "System32" / "taskkill.exe"
+            subprocess.run([str(taskkill), "/T", "/F", "/PID", str(process.pid)], capture_output=True, check=False,
+                           timeout=STOP_SECONDS, creationflags=subprocess.CREATE_NO_WINDOW)
+        else:
+            os.killpg(process.pid, signal.SIGKILL)
+    except (OSError, subprocess.TimeoutExpired):  # it ended by itself, or only this program can be ended
+        pass
+    process.kill()
 
 
 def _failure(error: dict) -> LlmError:
