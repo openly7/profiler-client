@@ -168,7 +168,7 @@ VERSION_GAP = {"what": "workflow version", "hides": "Whether the traces mix old 
                "to_get_more": "Record workflow_version, such as 1.4.0, on each event."}
 LOOP_COST_OLD = "This report is from before loop costs were added, so loops have no amount."
 LOOP_COST_UNKNOWN = "A loop without an amount has model calls with no recorded cost."
-LOOP_NOTE = "What a loop costs is not a saving: some loops are the work itself, such as fixing a failed test."
+LOOP_NOTE = "What a loop costs is not a saving: some loops are the work itself, such as a second check that was needed."
 LINK_KINDS = ("reads", "handoff", "direct")
 LINK_MODES = ("both", "either", "return")
 STATUSES = ("ok", "partial", "missing", "estimated")
