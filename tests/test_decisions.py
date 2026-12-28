@@ -8,7 +8,7 @@ from test_analyze import KEPT, SEALED, _connected, _names, _sent, stand_in  # no
 from test_app import local, openly7, request  # noqa: F401 -- fixtures
 
 from profiler_client import cli
-from profiler_client.analyze import Analyze
+from profiler_client.analyze import MAX_CARDS, Analyze
 from profiler_client.mcp_server import MAX_PLAN, PSEUDONYMS, REAL, Report, Tools
 from profiler_client.pseudonym import TOKEN
 from profiler_client.report import decisions_dir, keep_last_report, write_name_list
@@ -54,10 +54,21 @@ def test_an_answer_shows_the_findings_it_is_about_and_no_other_numbers(stand_in)
     chat = _connected(stand_in)
     stand_in.plan = [("get_finding", {"finding": b})]
     stand_in.says = f"Start with [{a}]. Then {b}, in {c} days. Not [9-999], and not 2026-1-1."
-    cards = chat.ask("What first?")["message"]["cards"]
+    cards = chat.ask(f"Is {a} worth it, or {b}?")["message"]["cards"]
     assert [x["id"] for x in cards] == [a, b]
     assert cards[0]["workflow"] in _names(KEPT) and set(cards[0]["steps"]) <= _names(KEPT)  # the real names, for the page
     assert not set(cards[0]["steps"]) & set(re.findall(r"[\w-]+", _sent(stand_in)))  # and only for the page
+
+
+def test_a_fix_made_of_several_findings_shows_all_of_them(stand_in):  # noqa: F811
+    keep_last_report(KEPT)
+    several = [f["all_its_findings"] for f in Tools([]).list_findings()["fix_first"] if "all_its_findings" in f]
+    assert several
+    ids = several[0]
+    chat = _connected(stand_in)
+    stand_in.says = f"The report's first recommendation is finding `{ids[0]}`."  # no brackets, and only the largest one
+    assert [x["id"] for x in chat.ask("What first?")["message"]["cards"]] == ids[:MAX_CARDS]
+    assert [x["id"] for x in chat.ask(f"Tell me about {ids[0]}")["message"]["cards"]] == ids[:1]
 
 
 @pytest.mark.parametrize("finding, choice, note, says", [
