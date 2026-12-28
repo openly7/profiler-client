@@ -16,7 +16,7 @@
   .card { background: var(--sheet); border: 1px solid var(--rule); border-radius: 8px; margin-top: 18px; }
   .cols { display: flex; flex-wrap: wrap; gap: 0 16px; align-items: stretch; }
   .cols .card { padding: 26px 28px 30px; display: grid; gap: 16px; align-content: start; min-width: 0; }
-  .cols .card:first-child { flex: 3 1 420px; }
+  .cols .card { flex: 3 1 420px; }
   .cols .card:last-child { flex: 2 1 300px; }
   .field { display: grid; gap: 6px; font-weight: 600; font-size: 15px; }
   .field input, .field select, #question { width: 100%; min-height: 46px; padding: 9px 12px; font: 400 16px var(--sans); color: var(--ink); background: var(--sheet);
@@ -58,16 +58,48 @@
   .spin { width: 22px; height: 22px; border-radius: 50%; border: 3px solid var(--pseudo); border-top-color: var(--carbon); animation: spin 1s linear infinite; flex: none; }
   @keyframes spin { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
-  @media (max-width: 600px) { h1 { font-size: 27px; } .cols .card { padding: 20px 16px 24px; } }
+  .tabs { margin-top: 20px; width: fit-content; max-width: 100%; border: 1px solid var(--rule); background: var(--sheet); }
+  .finding { display: grid; gap: 10px; padding: 14px 16px; border: 1px solid var(--rule); border-radius: 8px; min-width: 0; overflow-wrap: anywhere; }
+  .finding .top { display: flex; flex-wrap: wrap; gap: 4px 16px; justify-content: space-between; font-weight: 650; }
+  .marks { display: flex; flex-wrap: wrap; gap: 8px; }
+  .marks button { min-height: 44px; padding: 0 16px; border: 1.5px solid var(--o7-edge); border-radius: 6px; font: 600 15px var(--sans); color: var(--ink); background: var(--sheet); cursor: pointer; }
+  .marks button[aria-pressed="true"] { background: var(--carbon); border-color: var(--carbon); color: var(--o7-on-accent); }
+  .finding input { width: 100%; min-height: 44px; padding: 8px 12px; font: 400 16px var(--sans); color: var(--ink); background: var(--sheet); border: 1.5px solid var(--o7-edge); border-radius: 6px; }
+  .pad { padding: 24px 28px 28px; display: grid; gap: 16px; }
+  .sum { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; justify-content: space-between; padding: 14px 18px; border-radius: 8px; background: var(--pseudo); }
+  .sum b { display: block; font-size: 24px; line-height: 1.2; }
+  #madeList { display: grid; gap: 12px; }
+  #taskText { max-height: 60vh; overflow: auto; margin: 0; }
+  .agent { padding: 26px 28px 30px; }
+  .agent h3 { margin: 22px 0 0; }
+  .agent .run { margin-top: 22px; }
+  pre { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--paper); border: 1px solid var(--rule); border-radius: 6px; padding: 12px; margin: 0 0 16px;
+    font: 13px/1.5 var(--mono); }
+  label.check { display: flex; gap: 10px; align-items: flex-start; margin: 14px 0; }
+  label.check input { width: 18px; height: 18px; margin: 3px 0 0; accent-color: var(--carbon); flex: none; }
+  .choice { border: 0; margin: 18px 0 0; padding: 0; }
+  .choice legend { padding: 0; font-weight: 600; }
+  .choice .check { margin: 10px 0; }
+  #agent h2 { margin: 0; }
+  #agent > p { margin-top: 8px; }
+  .asks { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 4px 28px; margin-top: 8px; }
+  .asks p { margin: 0; }
+  .asks ul { margin: 6px 0 0; padding-left: 20px; }
+  .asks li + li { margin-top: 4px; }
+  #agent details { margin-top: 18px; }
+  #agent details[open] summary { margin-bottom: 10px; }
+  @media (max-width: 600px) { h1 { font-size: 27px; } .cols .card, .pad, .agent { padding: 20px 16px 24px; } }
 </style></head>
 <body>
 <!-- page top -->
 <main class="wrap"><div class="page">
 <div class="head">
-  <div><h1>Ask about this report</h1><p id="about">Connect your own LLM and ask it about the report, on this page.</p></div>
+  <div><h1>Ask about this report</h1><p id="about">Connect your own LLM or coding agent and ask it about the report, on this page.</p></div>
   <div class="now" id="now" hidden><span id="llmName"></span><button class="btn quiet" type="button" id="disconnect">Disconnect</button></div>
 </div>
 <p class="error" id="pageError" role="alert" style="margin-top: 18px"></p>
+
+<div class="switch tabs" role="group" aria-label="Who to ask"><button type="button" id="tabLlm" aria-pressed="true">Your LLM</button><button type="button" id="tabAgent" aria-pressed="false">Your coding agent</button></div>
 
 <section class="card" id="noReport" style="padding: 26px 28px" hidden>
   <h2>There is no report to ask about yet</h2>
@@ -76,7 +108,7 @@
 </section>
 
 <div class="cols" id="setup" hidden>
-<section class="card" aria-labelledby="connect-h">
+<section class="card" id="llmCard" aria-labelledby="connect-h">
   <h2 id="connect-h">Connect your LLM</h2>
   <form id="connectForm" autocomplete="off" style="display: grid; gap: 16px">
     <label class="field">Which LLM do you use? <select id="llm"></select></label>
@@ -91,17 +123,30 @@
   <p class="error" id="connectError" role="alert"></p>
   <p class="note">The chat goes straight from this computer to your LLM, and you pay for its tokens. Openly7 doesn't get it. A key you paste
   is kept in this app's memory only, and is gone when you disconnect or stop the app.</p>
-  <p class="note">You can also <a href="/#agent">connect your coding agent</a> and ask in its own window.</p>
+</section>
+<section class="card" id="codexCard" aria-labelledby="codex-h" hidden>
+  <h2 id="codex-h">Chat with Codex here</h2>
+  <p>It uses the Codex on this computer and the sign-in it already has, so the chat counts toward your Codex plan or API key.</p>
+  <p class="note">In this chat Codex gets the report's tools and nothing else: no files, no terminal, no web, and none of your other MCP servers or
+  instruction files. If your Codex can't be limited that way, nothing is sent to it.</p>
+  <div class="run" id="codexRun"><button class="btn" type="button" id="codexConnect">Start a chat with Codex</button>
+    <span class="note">First we send a short test, with nothing from your report.</span></div>
+  <p class="found" id="codexMissing" hidden>Codex was not found on this computer. Install it, sign in with <code>codex login</code>, and reload this page.</p>
+  <p class="status" id="codexStatus" role="status"></p>
+  <p class="error" id="codexError" role="alert"></p>
+  <p class="note">Openly7 doesn't get the chat. Claude Code can't chat on this page. Connect it below and ask in its own window.</p>
 </section>
 <section class="card" aria-labelledby="gets-h">
   <h2 id="gets-h">What your LLM gets</h2>
   <div class="pair"><span class="note">You see</span><div>Script the four steps of <b>support-agent</b></div></div>
-  <div class="pair"><span class="note">Your LLM sees</span><div>Script the four steps of <span class="code">h:1a2b3c4d5e6f</span></div></div>
-  <p class="what"><b>Goes to your LLM</b><span>Codes, amounts, counts, public model names, the kind of fix, and your question with the report's names replaced.</span></p>
-  <p class="what"><b>Stays on this computer</b><span>The report's workflow, agent, step and tool names, and input values. Your prompts, the replies in your traces and your code
+  <div class="pair"><span class="note" id="seesPair">Your LLM sees</span><div>Script the four steps of <span class="code">h:1a2b3c4d5e6f</span></div></div>
+  <p class="what"><b id="goes">Goes to your LLM</b><span>Codes, amounts, counts, public model names, the kind of fix, and your question with the report's names replaced.</span></p>
+  <p class="what"><b>Stays on this computer</b><span>The report's workflow, agent, step and tool names, input values, and what you decide about the findings. Your prompts, the replies in your traces and your code
   aren't in the report at all.</span></p>
 </section>
 </div>
+
+<p class="note" id="replaces" style="margin-top: 14px" hidden></p>
 
 <section class="card" id="chat" aria-label="Chat" hidden>
   <div class="views">
@@ -112,7 +157,7 @@
     <div id="empty"><h2>What do you want to know?</h2><p>Pick a question below, or write your own.</p></div>
     <div id="turns" style="display: contents"></div>
     <div class="turn" id="pending" hidden><div class="asked" id="pendingText" dir="auto"></div>
-      <div class="wait"><div class="spin" aria-hidden="true"></div><p role="status">Your LLM is reading the report. This can take a minute.</p></div></div>
+      <div class="wait"><div class="spin" aria-hidden="true"></div><p role="status" id="reading"></p></div></div>
   </div>
   <div class="ask">
     <div id="ready"></div>
@@ -122,6 +167,74 @@
     <p class="note">Names from your report are replaced before sending. Anything else you type goes as you typed it.
       <span id="lost" hidden>This computer has no name list for this report, so it can't replace names or show them: codes stay codes.</span></p>
   </div>
+</section>
+
+<section class="card pad" id="made" aria-labelledby="made-h" hidden>
+  <div><h2 id="made-h">Your decisions</h2><p class="note">Kept on this computer. The chat doesn't get them.</p></div>
+  <p class="found" id="madeNone">Nothing yet. Ask what to fix first, then mark each finding Good, Check first or Not for us.</p>
+  <div class="sum" id="madeSum" hidden><div><b id="madeUsd"></b><span id="madeLine"></span></div><button class="btn" type="button" id="writeTask">Write the task</button></div>
+  <p class="error" id="madeError" role="alert"></p>
+  <div id="madeList"></div>
+</section>
+
+<section class="card pad" id="task" aria-labelledby="task-h" hidden>
+  <div><h2 id="task-h" tabindex="-1">A task for your coding agent</h2>
+  <p>Paste it into Claude Code or Codex, in the project of these agents. It asks the agent to show you each change before it applies it.</p></div>
+  <p class="found"><b>This text has your real names in it</b>, because the agent has to find the code. The model behind the agent you paste it into will read them.</p>
+  <pre id="taskText" tabindex="0"></pre>
+  <div class="run"><button class="btn" type="button" id="copyTask">Copy the task</button><button class="btn quiet" type="button" id="closeTask">Close</button><span role="status" id="copied"></span></div>
+</section>
+
+<section class="card agent" id="agent" aria-labelledby="agent-h">
+  <h2 id="agent-h" tabindex="-1">Ask in your coding agent's own window</h2>
+  <p class="note">Connect Claude Code or Codex on this computer, then ask it what to fix first or where the money goes. It uses
+  the last report you opened here. For another report, or to check trace files before you send them, name the file in your question.
+  <a href="https://github.com/openly7/profiler-client/blob/main/docs/mcp.md" target="_blank" rel="noopener">How it works</a></p>
+  <div id="agentMissing" hidden>
+    <p class="note">One package is missing: <code>mcp</code>, which coding agents connect through. Install it here, once.
+    It is downloaded with pip, and nothing of yours is sent. Or run this in a terminal and reload this page:</p>
+    <pre id="agentCommand"></pre>
+    <div class="run"><button class="btn" type="button" id="agentInstall">Install it</button></div>
+  </div>
+  <div id="agentOlder" hidden>
+    <p class="note"><b>An older connection is used instead in some folders.</b> Claude Code has an <code>openly7</code> server
+    added by hand there, with its own files and name setting. To use this one, run this in a terminal and start Claude Code again:</p>
+    <pre id="agentOlderCommands"></pre>
+  </div>
+  <fieldset class="choice" id="agentChoice">
+    <legend>Real names or codes in the agent's answers?</legend>
+    <label class="check"><input type="radio" name="agentNames" value="codes" autocomplete="off" checked> <span>Codes, such as <code>h:1a2b3c4d5e6f</code>
+      <span class="note">Your workflow, agent, step and tool names stay out of the answers. The report on this computer still shows them.</span></span></label>
+    <label class="check"><input type="radio" name="agentNames" value="real" id="agentNames" autocomplete="off"> <span>Real names, as in your report
+      <span class="note">Easier to read. The names go to the model behind the agent, which usually runs at a provider such as Anthropic or OpenAI.</span></span></label>
+    <p class="note">Prompts, replies and input values are never in an answer. To change this later, choose again and connect again.</p>
+  </fieldset>
+  <div class="run" id="agentConnect">
+    <button class="btn" type="button" data-agent="claude" hidden>Connect Claude Code</button>
+    <button class="btn" type="button" data-agent="codex" hidden>Connect Codex</button>
+    <button class="btn quiet" type="button" data-agent="">Set up by hand</button>
+    <button class="btn quiet" type="button" id="agentDisconnect" hidden>Disconnect</button>
+  </div>
+  <p class="status" id="agentStatus" role="status"></p>
+  <p class="error" id="agentError" role="alert"></p>
+  <h3>What to ask</h3>
+  <div class="asks">
+    <div><p class="note">About a report</p><ul>
+      <li>What should I fix first, and how much does it save?</li>
+      <li>Where does the money go, by agent and by step?</li>
+      <li>What do I save if I do the first three fixes together?</li></ul></div>
+    <div><p class="note">About trace files, before you send them</p><ul>
+      <li>What can the analysis find in ~/traces/events.jsonl?</li>
+      <li>Does that file have enough runs to find savings?</li>
+      <li>What should I record to get more out of my traces?</li></ul></div>
+  </div>
+  <details id="agentOther" hidden>
+    <summary>Another coding agent, or by hand</summary>
+    <p class="note">For Claude Code or Codex, run its line in a terminal (Command Prompt on Windows):</p>
+    <pre id="agentCommands"></pre>
+    <p class="note">For another agent that starts MCP servers, add this to its settings:</p>
+    <pre id="agentSettings"></pre>
+  </details>
 </section>
 </div></main>
 <script>
@@ -144,7 +257,7 @@
     return data;
   }
 
-  let state = { llms: [], messages: [] }, real = true, asking = false;
+  let state = { llms: [], messages: [] }, real = true, asking = false, tab = location.hash === '#agent' ? 'agent' : null;
   const READY = ['What should I fix first?', 'Where does the money go?', 'What do I save if I do the first two fixes together?', 'How do my agents hand work to each other?'];
 
   // --- drawing an answer. Everything goes in as text, never as HTML: an LLM wrote it ---
@@ -187,18 +300,94 @@
       el.append(read);
     }
     el.append(answer(m.answer, m.names));
+    if (real) el.append(...m.cards.map(card => finding(card)));
     return el;
   }
 
+  // --- what the user decides about a finding. The cards have the real names, and no LLM gets any of it ---
+  const CHOICES = [['good', 'Good'], ['check', 'Check first'], ['no', 'Not for us']];
+  const usd = n => n >= 0.01 || !n ? n.toLocaleString('en-US', { style: 'currency', currency: 'USD' }) : `$${n.toFixed(4)}`;
+  function finding(card, note = false) {
+    const made = state.decisions.made.find(d => d.id === card.id);
+    const where = [card.workflow, card.agent, (card.steps || []).join(', ')].filter(Boolean).join(' · ');
+    const el = make('div', { className: 'finding' }, make('div', { className: 'top' }, make('span', { textContent: `${card.what_to_do} [${card.id}]` }),
+      make('span', { textContent: card.saving_usd ? usd(card.saving_usd) : '' })), make('bdi', { textContent: where }));
+    if (card.risk) el.append(make('span', { className: 'note', textContent: `${upper(card.risk)} risk` }));
+    const marks = make('div', { className: 'marks', role: 'group', ariaLabel: `Your decision on finding ${card.id}` });
+    for (const [id, label] of CHOICES) {
+      const b = make('button', { type: 'button', textContent: label, onclick: () => decide(card.id, made?.choice === id ? null : id, made?.note) });
+      b.setAttribute('aria-pressed', String(made?.choice === id));
+      b.dataset.mark = `${note ? 'made' : 'chat'} ${card.id} ${id}`;
+      marks.append(b);
+    }
+    el.append(marks);
+    if (note && made) {
+      el.append(make('input', { type: 'text', maxLength: 500, dir: 'auto', value: made.note, placeholder: made.choice === 'good' ? 'A note for the task, if you want' : 'Why? If you want to remember it',
+        ariaLabel: `Your note on finding ${card.id}`, onchange: e => decide(card.id, made.choice, e.target.value) }));
+    }
+    return el;
+  }
+  async function decide(id, choice, note) {
+    say('madeError');
+    const at = document.activeElement?.dataset?.mark;
+    try {
+      state.decisions = (await call('POST', '/api/llm/decide', { report: state.report.id, finding: id, choice, note: note || '' })).decisions;
+      $('task').hidden = true;  // it was written from the decisions before this one
+    } catch (err) { say('madeError', err.message); }
+    draw();
+    if (at) document.querySelector(`[data-mark="${at}"]`)?.focus({ preventScroll: true });
+  }
+  function drawDecisions() {
+    const made = state.decisions?.made || [], good = made.filter(d => d.choice === 'good').length, saving = state.decisions?.saving;
+    $('made').hidden = !state.report || !(made.length || state.connected);
+    $('madeNone').hidden = made.length > 0;
+    $('madeSum').hidden = !good;
+    if (saving) {
+      say('madeUsd', saving.exactly !== undefined ? usd(saving.exactly) : `${usd(saving.at_least)} to ${usd(saving.at_most)}`);
+      say('madeLine', `is what the ${good === 1 ? 'finding' : `${good} findings`} you marked Good would have saved in these runs, each call counted once`);
+    }
+    $('madeList').replaceChildren(...CHOICES.flatMap(([id]) => made.filter(d => d.choice === id)).map(d => finding(d, true)));
+  }
+  $('writeTask').addEventListener('click', async () => {
+    say('madeError');
+    say('copied');
+    try {
+      say('taskText', (await call('POST', '/api/llm/task', { report: state.report.id })).task);
+      $('task').hidden = false;
+      $('task').scrollIntoView();
+      $('task-h').focus({ preventScroll: true });
+    } catch (err) { say('madeError', err.message); }
+  });
+  $('closeTask').addEventListener('click', () => { $('task').hidden = true; $('writeTask').focus(); });
+  $('copyTask').addEventListener('click', () => {
+    const no = () => { getSelection().selectAllChildren($('taskText')); say('copied', 'Copying is blocked here. The text is selected, so copy it yourself.'); };
+    if (!navigator.clipboard) return no();
+    navigator.clipboard.writeText($('taskText').textContent).then(() => say('copied', 'Copied.'), no);
+  });
+
   function draw() {
-    const on = Boolean(state.connected), chat = on && Boolean(state.report);
+    const on = Boolean(state.connected), codex = state.with === 'codex', here = on && codex === (tab === 'agent'), chat = here && Boolean(state.report);
+    const who = codex ? 'Codex' : 'Your LLM';
+    $('tabLlm').setAttribute('aria-pressed', String(tab === 'llm'));
+    $('tabAgent').setAttribute('aria-pressed', String(tab === 'agent'));
+    $('llmCard').hidden = tab !== 'llm';
+    $('codexCard').hidden = $('agent').hidden = tab !== 'agent';
+    $('codexRun').hidden = !state.codex_found;
+    $('codexMissing').hidden = state.codex_found;
+    $('replaces').hidden = !on || here || !state.report;
+    say('replaces', `You are chatting with ${state.connected}. Starting a chat here ends that one. Your decisions stay.`);
+    say('gets-h', tab === 'agent' ? 'What Codex gets here' : 'What your LLM gets');
+    say('seesPair', tab === 'agent' ? 'Codex sees' : 'Your LLM sees');
+    say('goes', tab === 'agent' ? 'Goes to Codex and its model' : 'Goes to your LLM');
+    say('theirs', codex ? 'What Codex sees' : 'What your LLM sees');
+    say('reading', `${who} is reading the report. This can take a minute.`);
     $('noReport').hidden = Boolean(state.report);
-    $('setup').hidden = !state.report || on;
+    $('setup').hidden = !state.report || here;
     $('chat').hidden = !chat;
     $('now').hidden = !on;
     say('llmName', state.connected);
-    if (chat) say('about', `The report shown here on ${state.report.shown_on}. Your LLM gets codes, and you see your real names.`);
-    else say('about', 'Connect your own LLM and ask it about the report, on this page.');
+    if (chat) say('about', `The report shown here on ${state.report.shown_on}. ${who} gets codes, and you see your real names.`);
+    else say('about', 'Connect your own LLM or coding agent and ask it about the report, on this page.');
     $('lost').hidden = !state.report?.names_lost;
     $('mine').setAttribute('aria-pressed', String(real));
     $('theirs').setAttribute('aria-pressed', String(!real));
@@ -208,6 +397,7 @@
     say('tokens', state.tokens ? `${state.tokens.toLocaleString()} tokens used in this chat` : '');
     $('pending').hidden = !asking;
     for (const b of [$('send'), $('clear'), $('disconnect'), ...$('ready').children]) b.disabled = asking;
+    drawDecisions();
   }
 
   // --- connecting ---
@@ -244,6 +434,22 @@
       $('connect').disabled = $('llm').disabled = false;
     }
   });
+  $('codexConnect').addEventListener('click', async () => {
+    say('codexError');
+    say('codexStatus', 'Starting Codex and sending the short test…');
+    $('codexConnect').disabled = true;
+    try {
+      state = await call('POST', '/api/llm/connect', { llm: 'codex', fields: {} });
+      draw();
+      $('question').focus();
+    } catch (err) { say('codexError', err.message); } finally {
+      say('codexStatus');
+      $('codexConnect').disabled = false;
+    }
+  });
+  for (const [id, to] of [['tabLlm', 'llm'], ['tabAgent', 'agent']]) $(id).addEventListener('click', () => { tab = to; draw(); });
+  addEventListener('hashchange', () => { if (location.hash === '#agent') { OpenlyPage.close(); tab = 'agent'; draw(); $('agent').scrollIntoView(); } });
+
   async function change(path) {
     say('pageError');
     try { state = await call('POST', path, {}); } catch (err) { say('pageError', err.message); }
@@ -293,6 +499,7 @@
   async function load() {
     try {
       state = await call('GET', '/api/llm');
+      tab ||= state.with === 'codex' ? 'agent' : 'llm';
       const chosen = $('llm').value;
       $('llm').replaceChildren(...state.llms.map(p => make('option', { value: p.id, textContent: p.name })));
       $('llm').value = chosen || (state.llms.find(p => p.key_found) || state.llms[0]).id;
@@ -302,6 +509,53 @@
       if (state.busy) setTimeout(load, 2000);
     } catch (err) { say('pageError', err.message); }
   }
+  // the coding agent: the app runs the agent's own command, and shows the settings for any other agent
+  async function agent(path, body, busy, done) {
+    say('agentError');
+    say('agentStatus', busy);
+    const buttons = $('agent').querySelectorAll('button');
+    for (const b of buttons) b.disabled = true;
+    try {
+      say('agentStatus', done(await call('POST', path, body)));
+    } catch (e) {
+      say('agentStatus');
+      say('agentError', `${e.message[0].toUpperCase()}${e.message.slice(1)}`);
+    } finally {
+      for (const b of buttons) b.disabled = false;
+    }
+  }
+  for (const b of $('agent').querySelectorAll('[data-agent]')) b.addEventListener('click', () => agent('/api/connect',
+    { agent: b.dataset.agent || null, real_names: $('agentNames').checked },
+    b.dataset.agent ? 'Connecting…' : 'Checking…', out => {
+      say('agentCommands', Object.entries(out.commands).map(([name, line]) => `${name}:\n${line}`).join('\n\n'));
+      say('agentSettings', out.settings);
+      $('agentOther').hidden = false;
+      $('agentOther').open = !out.connected;
+      const name = b.textContent.replace('Connect ', '');
+      const shown = out.names === 'real' ? 'It sees your real names.'
+        : 'It sees codes such as h:1a2b3c4d5e6f, not your real names: to change that, choose Real names above and connect again.';
+      return out.connected ? `Connected. ${shown} Start ${name} again, in any folder, and ask: "Use the openly7 tools: what should I fix first?"`
+        + (out.has_report ? '' : ' You have not opened a report on this computer yet, so make one here first.') : 'The server works. Add it by hand:';
+    }));
+  $('agentDisconnect').addEventListener('click', () => agent('/api/disconnect', {}, 'Disconnecting…', out =>
+    (out.removed.length ? `Disconnected from ${out.removed.join(' and ')}. Your files and reports are as they were.` : 'It was not connected.')));
+  function agentState(s) {
+    $('agentMissing').hidden = !s.missing;
+    $('agentConnect').hidden = $('agentChoice').hidden = !!s.missing;
+    say('agentCommand', s.missing || '');
+    $('agentOlder').hidden = !s.older.length;
+    say('agentOlderCommands', s.older.map(o => o.command).join('\n'));
+    const found = Object.keys(s.agents);
+    for (const b of $('agent').querySelectorAll('[data-agent]')) b.hidden = b.dataset.agent !== '' && !found.includes(b.dataset.agent);
+    $('agentDisconnect').hidden = !found.length;
+    if (!found.length) say('agentStatus', 'Claude Code and Codex were not found on this computer. You can still add the server by hand.');
+    return found.length;
+  }
+  $('agentInstall').addEventListener('click', () => agent('/api/connect/install', {}, 'Installing, this can take a minute…', s =>
+    (agentState(s) ? 'Installed. Now connect your coding agent.' : 'Installed. Claude Code and Codex were not found on this computer. You can still add the server by hand.')));
+  call('GET', '/api/connect').then(agentState).catch(() => {});
+
+
   call('GET', '/api/status').then(s => { $('lastReport').hidden = !s.report; }).catch(() => {});
   addEventListener('pageshow', e => { if (e.persisted) load(); });
   load();

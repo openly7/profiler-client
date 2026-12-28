@@ -86,18 +86,18 @@ def _filled(name: str, rows: str) -> str:
 
 
 def app_page() -> str:
-    """The app's first page: a new report, and connecting a coding agent."""
+    """The app's first page: a new report."""
     new = f'<button class="tool" id="newReport" type="button">{NEW}New report</button>'
     row = ('<a class="tool row" id="lastReport" href="/report" hidden>Open your last report</a>'
            f'<a class="tool row" href="/analyze">{ANALYZE}Analyze</a>'
-           f'<button class="tool row" id="agentMenu" type="button">{AGENT}Connect your coding agent</button>')
+           f'<a class="tool row" href="/analyze#agent">{AGENT}Connect your coding agent</a>')
     return _filled("app.html", top(new, row))
 
 
 def analyze_page() -> str:
-    """The app's Analyze page: the chat with the user's own LLM."""
+    """The app's Analyze page: the chat with the user's own LLM or Codex, and connecting a coding agent."""
     new = f'<a class="tool" href="/">{NEW}New report</a>'
     row = ('<a class="tool row" id="lastReport" href="/report" hidden>Back to the report</a>'
            f'<a class="tool row" href="/analyze" aria-current="page">{ANALYZE}Analyze</a>'
-           f'<a class="tool row" href="/#agent">{AGENT}Connect your coding agent</a>')
+           f'<a class="tool row" href="/analyze#agent">{AGENT}Connect your coding agent</a>')
     return _filled("analyze.html", top(new, row))

@@ -42,7 +42,7 @@ class LlmError(Exception):
 @dataclass(frozen=True)
 class Call:
     """One tool call the LLM asks for. ``arguments`` is None when they can't be read."""
-    id: str
+    id: Any
     name: str
     arguments: dict | None
 
@@ -137,6 +137,8 @@ DECLINED = "the LLM declined to answer this question"
 class Format:
     """One conversation in one request format. ``tools`` are (name, description, JSON schema of the arguments)."""
 
+    rounds = 12  # times one question may go back to the report
+
     def __init__(self, base: str, model: str, key: str, headers: dict[str, str]) -> None:
         self.base, self.model, self.key, self.headers = base, model, key, headers
         self.system, self.tools, self.messages = "", [], []
@@ -154,6 +156,13 @@ class Format:
     def turn(self) -> Turn:
         """Send the conversation and add the LLM's reply to it."""
         raise NotImplementedError
+
+    def take_back(self, before: int) -> None:
+        """Leave the conversation as it was when it had ``before`` messages."""
+        del self.messages[before:]
+
+    def close(self) -> None:
+        """The connection isn't used any more."""
 
     def post(self, path: str, body: dict) -> dict:
         return _post(self.base + path, self.headers, body, self.key)

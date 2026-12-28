@@ -118,6 +118,30 @@ def forget_name_lists(directory: Path | None = None, payload_sha256: str | None 
     return len(paths)
 
 
+def decisions_dir() -> Path:
+    """What the user decided about findings on the Analyze page, one file per report (see decisions.py)."""
+    return name_list_dir().parent / "decisions"
+
+
+def read_decisions(path: Path) -> dict:
+    """One report's file, or nothing when it isn't there or isn't one."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError):
+        return {}
+    good = isinstance(data, dict) and isinstance(data.get("datasets"), list) and isinstance(data.get("decisions"), dict)
+    return data if good else {}
+
+
+def forget_decisions(payload_sha256: str | None = None, everything: bool = False) -> int:
+    """Delete the decisions about every report, or about the reports made from one dataset. Returns how many files."""
+    paths = [p for p in sorted(decisions_dir().glob("*.json"))
+             if everything or (payload_sha256 and payload_sha256 in read_decisions(p).get("datasets", []))]
+    for path in paths:
+        path.unlink()
+    return len(paths)
+
+
 NAME_MAP_FORMAT = "openly7-name-map"
 NAME_MAP_VERSION = 1
 
@@ -345,7 +369,7 @@ def render_html(report: dict, title: str, restored: int | None = None, source: s
     top = shared.top(
         new=f'<a class="tool" href="/">{shared.NEW}New report</a>' if app else "",
         rows=(f'<a class="tool row" href="/analyze">{shared.ANALYZE}Analyze</a>'
-              f'<a class="tool row" href="/#agent">{shared.AGENT}Connect your coding agent</a>' if app else "")
+              f'<a class="tool row" href="/analyze#agent">{shared.AGENT}Connect your coding agent</a>' if app else "")
         + '<div id="partsWrap" hidden><h2>This report</h2><div id="parts"></div></div>',
         foot=(download if app else "") + f'<button class="tool" id="print" type="button">{shared.PRINT}Print or save as PDF</button>')
     return f"""<!doctype html>

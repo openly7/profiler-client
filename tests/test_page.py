@@ -5,7 +5,7 @@ import pytest
 from test_agent_flow import FLOW, _load
 
 from profiler_client import __version__
-from profiler_client.page import STATIC, app_page
+from profiler_client.page import STATIC, analyze_page, app_page
 from profiler_client.report import render_html
 
 
@@ -30,7 +30,8 @@ def test_the_menu_offers_only_what_its_page_can_do(pages):
     assert 'id="newReport"' in app and 'id="lastReport"' in app and "Print" not in app
     assert 'href="/"' in shown and 'href="/report.json"' in shown and 'id="parts"' in shown and 'id="print"' in shown
     assert 'href="/analyze">' in app and 'href="/analyze">' in shown
-    assert 'href="/#agent">' in shown and 'id="agent"' in pages["app"]  # connecting is on the app's first page
+    assert all('href="/analyze#agent">' in menu for menu in (app, shown))  # connecting is a part of Analyze
+    assert 'id="agent"' in analyze_page() and 'href="/analyze#agent">' in _menu(analyze_page())
     # a saved copy has no app behind it to make a report or send its JSON
     assert 'id="parts"' in saved and 'id="print"' in saved and 'href="/' not in saved
 

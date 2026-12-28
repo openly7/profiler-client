@@ -505,6 +505,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, getattr(chat, action)())
         if action in ("seal", "ask"):
             return self._json(200, getattr(chat, action)(body.get("text")))
+        if action == "decide":
+            return self._json(200, chat.decide(body.get("report"), body.get("finding"), body.get("choice"), body.get("note")))
+        if action == "task":
+            return self._json(200, chat.task(body.get("report")))
         return self._send(404, b"not found")
 
     def _discard_body(self) -> None:

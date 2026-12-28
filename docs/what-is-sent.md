@@ -63,9 +63,25 @@ agreement with the LLM's provider covers what happens there.
 - OpenAI and Azure OpenAI are asked not to store the requests (`store: false`)
   when their Responses API is used.
 
+**Codex on the same page.** "Start a chat with Codex" starts the `codex` program
+of this computer, with the sign-in it already has, which this client doesn't
+read. The rules above hold there too: the same short test, the same tools, the
+same codes. Codex asks its model as it always does, so its own settings and your
+agreement with its provider apply, and Codex may send usage data of its own. For
+this chat it is started without its own tools, your other MCP servers and your
+instruction files, and with no access to files, programs or the web. Codex says
+that it did so before it gets a question; one that doesn't is refused. If it still
+uses anything else, it is stopped. The chat isn't saved among your Codex sessions.
+
+**Your decisions** (Good, Check first, Not for us, and your notes) are never sent to
+the LLM or to Openly7. **The task** made from them holds your real names, because a
+coding agent has to find the code, and values from this computer's name list where
+a rule needs them. The client only shows it: it goes where you paste it, and the
+model behind that agent reads it.
+
 The real names are put back in the answer on this computer. The chat is held in
 memory only, and is gone when you start a new one, open another report,
-disconnect or stop the app.
+disconnect or stop the app. Your decisions are [kept](#kept-on-this-machine-only).
 
 ### `mcp`: what your coding agent gets
 
@@ -157,23 +173,24 @@ It never sends:
 | name list | `~/.local/share/profiler-client/names/` | pseudonym → original name, so reports show your names; for Claude Code and Codex sessions that includes the project folder's name, not its path |
 | event references | `~/.local/share/profiler-client/refs/` | which trace file, record and place each event came from, for `show-event` |
 | last report | `~/.local/share/profiler-client/last-report.json` | the report JSON you opened last in `app` or with `open`, as it came from Openly7, with pseudonyms unless you kept names, for `mcp`. The next report replaces it |
+| decisions | `~/.local/share/profiler-client/decisions/` | what you marked on the Analyze page, by finding number, and your notes, one file per report |
 | `manifest.json` | the dataset directory | a summary of the dataset (counts, versions, options used) |
 | name map | where `names` writes it (by default beside the report JSON) | pseudonym → name for that report's datasets, loaded into your browser by the Openly7 page; never uploaded |
 | report page | where `open` writes it (by default beside the report JSON) | the report with your names restored |
 | key file | where you put it, if you use `--key-file` | the secret key, protected as [below](#how-the-key-is-protected) |
 
-On Mac and Linux, the name list, the event references, the last report and the report page
+On Mac and Linux, the name list, the event references, the last report, the decisions and the report page
 are readable only by you (mode 0600). **On Windows
 they are not protected by the client.** Windows has no such file modes, so
 each file gets the access of the folder it is in. For the name list, the
-event references and the last report, that is your user profile folder, which by default you, the
+event references, the last report and the decisions, that is your user profile folder, which by default you, the
 machine's administrators and Windows itself can read. The report page gets the
 access of the folder you write it to, which may be a shared folder. Protecting
 these files on Windows as the key is protected is planned.
 
 `--no-name-list` skips the name list and the event references.
-`profiler-client forget` deletes them, and the last report if it is about the
-same dataset.
+`profiler-client forget` deletes them, and the last report and your decisions if
+they are about the same dataset.
 
 ## How the key is protected
 

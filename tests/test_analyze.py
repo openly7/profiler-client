@@ -15,7 +15,7 @@ import pytest
 from test_app import local, openly7, request  # noqa: F401 -- fixtures
 
 from profiler_client import llm
-from profiler_client.analyze import _SPECS, MAX_ROUNDS, SYSTEM, Analyze, _checked
+from profiler_client.analyze import _SPECS, SYSTEM, Analyze, _checked
 from profiler_client.mcp_server import ToolProblem, Tools
 from profiler_client.page import STATIC, analyze_page
 from profiler_client.pseudonym import TOKEN
@@ -406,7 +406,7 @@ def test_an_llm_that_never_answers_is_stopped(stand_in):
     stand_in.plan = [("report_quality", {})] * 100
     with pytest.raises(llm.LlmError, match="narrower"):
         chat.ask("What first?")
-    assert len(stand_in.seen) == MAX_ROUNDS and chat.state()["messages"] == []
+    assert len(stand_in.seen) == llm.Format.rounds and chat.state()["messages"] == []
 
 
 def test_another_report_starts_another_chat(stand_in):
@@ -466,7 +466,9 @@ def test_the_page_draws_an_llms_words_as_text_and_stores_nothing():
     page = (STATIC / "analyze.html").read_text(encoding="utf-8")
     for banned in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "localStorage", "sessionStorage"):
         assert banned not in page
-    assert not re.findall(r"""<link|<script[^>]+src=|https?://(?!www\.w3\.org)""", page)
+    docs = '<a href="https://github.com/openly7/profiler-client/blob/main/docs/mcp.md" target="_blank" rel="noopener">'
+    assert page.count(docs) == 1  # the one address in it: a link, opened only when it is pressed
+    assert not re.findall(r"""<link|<script[^>]+src=|https?://(?!www\.w3\.org)""", page.replace(docs, ""))
 
 
 def test_no_name_reaches_the_log(stand_in, capfd):

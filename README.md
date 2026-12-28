@@ -140,6 +140,16 @@ shows exactly that. What you type that isn't a name in the report goes as you
 typed it. The key is held in memory only. The details are in
 [What the client can send](docs/what-is-sent.md#analyze-what-your-own-llm-gets).
 
+Under an answer, the page shows the findings it is about. Mark each one Good,
+Check first or Not for us, with a note if you like. **Write the task** then makes
+one text for your coding agent from the Good ones: what to change and where, in
+which order, and what to check first. It has your real names, so the agent can find
+the code. You copy it and paste it yourself.
+
+**Your coding agent**, the page's other tab, has the same chat with the Codex on
+your computer, on the sign-in it already has. There Codex gets the report's tools
+only, not your files. An older Codex that can't be limited like that is refused.
+
 ### Ask your coding agent about a report
 
 `mcp` lets Claude Code, Codex or another coding agent on your machine read a
