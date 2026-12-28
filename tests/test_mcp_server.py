@@ -524,6 +524,15 @@ def test_pseudonyms_mode_shows_no_real_name(tmp_path, which):
     assert not TOKEN.search(text)  # pseudonyms are shortened
 
 
+def test_an_answer_with_codes_carries_the_line_that_says_how_to_see_real_names(tmp_path):
+    path, _ = _report(tmp_path, "savings")
+    line = "To see your real names here instead of codes: run profiler-client app"
+    for name, hint in (("pseudonyms", True), ("real", False)):
+        answers = [a for a in _every_answer(Tools([tmp_path], name), path) if "notes" in a]
+        assert len(answers) > 4 and all((line in json.dumps(a["notes"])) is hint for a in answers)
+    assert "end your answer with the line that the notes give" in mcp_server.INSTRUCTIONS
+
+
 def test_real_mode_restores_names_only_from_this_reports_list(tmp_path):
     path, report = _report(tmp_path, "savings")
     finding = next(iter(report["reports"].values()))["summary"]["findings"][0]

@@ -28,6 +28,9 @@
   .drop:focus-within { outline: 3px solid var(--carbon); outline-offset: 2px; }
   label.check { display: flex; gap: 10px; align-items: flex-start; margin: 14px 0; }
   label.check input { width: 18px; height: 18px; margin: 3px 0 0; accent-color: var(--carbon); flex: none; }
+  .choice { border: 0; margin: 18px 0 0; padding: 0; }
+  .choice legend { padding: 0; font-weight: 600; }
+  .choice .check { margin: 10px 0; }
   .field { display: block; font-weight: 600; font-size: 15px; margin-top: 14px; }
   .field input { display: block; width: 100%; margin-top: 6px; padding: 9px 10px; font: inherit; font-weight: 400; color: var(--ink); background: var(--sheet);
     border: 1px solid var(--rule); border-radius: 6px; }
@@ -138,9 +141,6 @@ replaced by pseudonyms, is sent to Openly7. The report comes back here and is sh
   <p class="note">Connect Claude Code or Codex on this computer, then ask it what to fix first or where the money goes. It uses
   the last report you opened here. For another report, or to check trace files before you send them, name the file in your question.
   <a href="https://github.com/openly7/profiler-client/blob/main/docs/mcp.md" target="_blank" rel="noopener">How it works</a></p>
-  <label class="check"><input type="checkbox" id="agentNames"> <span>Show the agent your real names
-    <span class="note">Off: it sees pseudonyms of your workflow, agent, step and tool names. Either way its answers go to
-    the model behind it, and never hold prompts, replies or input values.</span></span></label>
   <div id="agentMissing" hidden>
     <p class="note">One package is missing: <code>mcp</code>, which coding agents connect through. Install it here, once.
     It is downloaded with pip, and nothing of yours is sent. Or run this in a terminal and reload this page:</p>
@@ -152,6 +152,14 @@ replaced by pseudonyms, is sent to Openly7. The report comes back here and is sh
     added by hand there, with its own files and name setting. To use this one, run this in a terminal and start Claude Code again:</p>
     <pre id="agentOlderCommands"></pre>
   </div>
+  <fieldset class="choice" id="agentChoice">
+    <legend>Real names or codes in the agent's answers?</legend>
+    <label class="check"><input type="radio" name="agentNames" value="codes" autocomplete="off" checked> <span>Codes, such as <code>h:1a2b3c4d5e6f</code>
+      <span class="note">Your workflow, agent, step and tool names stay out of the answers. The report on this computer still shows them.</span></span></label>
+    <label class="check"><input type="radio" name="agentNames" value="real" id="agentNames" autocomplete="off"> <span>Real names, as in your report
+      <span class="note">Easier to read. The names go to the model behind the agent, which usually runs at a provider such as Anthropic or OpenAI.</span></span></label>
+    <p class="note">Prompts, replies and input values are never in an answer. To change this later, choose again and connect again.</p>
+  </fieldset>
   <div class="run" id="agentConnect">
     <button class="btn" type="button" data-agent="claude" hidden>Connect Claude Code</button>
     <button class="btn" type="button" data-agent="codex" hidden>Connect Codex</button>
@@ -433,7 +441,7 @@ replaced by pseudonyms, is sent to Openly7. The report comes back here and is sh
       $('agentOther').open = !out.connected;
       const name = b.textContent.replace('Connect ', '');
       const shown = out.names === 'real' ? 'It sees your real names.'
-        : 'It sees codes such as h:1a2b3c4d5e6f, not your real names: to change that, tick the box above and connect again.';
+        : 'It sees codes such as h:1a2b3c4d5e6f, not your real names: to change that, choose Real names above and connect again.';
       return out.connected ? `Connected. ${shown} Start ${name} again, in any folder, and ask: "Use the openly7 tools: what should I fix first?"`
         + (out.has_report ? '' : ' You have not opened a report on this computer yet, so make one here first.') : 'The server works. Add it by hand:';
     }));
@@ -446,7 +454,7 @@ replaced by pseudonyms, is sent to Openly7. The report comes back here and is sh
   });
   function agentState(s) {
     $('agentMissing').hidden = !s.missing;
-    $('agentConnect').hidden = !!s.missing;
+    $('agentConnect').hidden = $('agentChoice').hidden = !!s.missing;
     say('agentCommand', s.missing || '');
     $('agentOlder').hidden = !s.older.length;
     say('agentOlderCommands', s.older.map(o => o.command).join('\n'));
