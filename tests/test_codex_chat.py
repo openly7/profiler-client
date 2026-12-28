@@ -5,6 +5,7 @@ one and a stand-in model). What matters most: Codex gets the report's tools and 
 import json
 import os
 import sys
+import time
 
 import pytest
 from test_analyze import CODE, KEPT, _names
@@ -16,12 +17,17 @@ from profiler_client.analyze import Analyze
 from profiler_client.page import analyze_page
 from profiler_client.report import keep_last_report
 
-STAND_IN = '''import json, re, sys
+STAND_IN = '''import itertools, json, sys, threading, time
 from pathlib import Path
 here = Path(__file__).parent
 does = json.loads((here / "does.json").read_text(encoding="utf-8"))
 log = open(here / "got.jsonl", "a", encoding="utf-8")
 log.write(json.dumps({"started": sys.argv[1:]}) + "\\n")
+def beat():
+    for n in itertools.count():
+        (here / "beat").write_text(str(n))
+        time.sleep(0.1)
+threading.Thread(target=beat, daemon=True).start()
 sys.stdin.reconfigure(encoding="utf-8")
 threads = turns = 0
 def send(**message):
@@ -30,6 +36,7 @@ def get():
     line = sys.stdin.readline()
     if not line:
         log.write(json.dumps({"closed": True}) + "\\n")
+        log.flush()
         sys.exit()
     log.write(line)
     log.flush()
@@ -91,7 +98,7 @@ def codex(home):  # noqa: F811
     if os.name == "nt":
         (folder / "codex.cmd").write_text(f'@"{sys.executable}" "{script}" %*\r\n', encoding="utf-8")
     else:
-        (folder / "codex").write_text(f'#!/bin/sh\nexec "{sys.executable}" "{script}" "$@"\n', encoding="utf-8")
+        (folder / "codex").write_text(f'#!/bin/sh\n"{sys.executable}" "{script}" "$@"\nexit $?\n', encoding="utf-8")
         (folder / "codex").chmod(0o755)
 
     class Codex:
@@ -101,6 +108,12 @@ def codex(home):  # noqa: F811
         def got(self, method: str | None = None) -> list[dict]:
             rows = [json.loads(x) for x in (folder / "got.jsonl").read_text(encoding="utf-8").splitlines()]
             return [r for r in rows if r.get("method") == method] if method else rows
+
+        def runs(self) -> bool:
+            """Whether the program itself still runs: it writes a file over and over."""
+            before = (folder / "beat").read_text()
+            time.sleep(1)
+            return (folder / "beat").read_text() != before
 
     stand_in = Codex()
     stand_in.does()
@@ -165,9 +178,11 @@ def test_codex_is_stopped_when_it_uses_anything_else(codex, chat, kind):
     chat.connect("codex", {})
     with pytest.raises(llm.LlmError, match="something other than the report"):
         chat.ask("What first?")
+    asked = len(codex.got("turn/start"))
     with pytest.raises(llm.LlmError, match="Codex stopped"):
         chat.ask("What first?")
-    assert chat.state()["messages"] == []
+    assert chat.state()["messages"] == [] and len(codex.got("turn/start")) == asked
+    assert not codex.runs()  # not only the script that started it
 
 
 def test_what_codex_asks_of_the_user_is_refused(codex, chat):

@@ -10,7 +10,9 @@ Codex uses the sign-in it already has. This client never reads it. The thread is
 from __future__ import annotations
 
 import json
+import os
 import queue
+import signal
 import subprocess
 import threading
 import time
@@ -40,7 +42,8 @@ class CodexChat(Format):
         self._ids, self._thread, self._turn = 0, "", ""
         self._running = False  # a turn that Codex hasn't finished
         self._early: list[dict] = []  # what a turn said before Codex answered that it had started
-        flags = {"creationflags": subprocess.CREATE_NO_WINDOW} if connect.WINDOWS else {}
+        self._stopped = False
+        flags = {"creationflags": subprocess.CREATE_NO_WINDOW} if connect.WINDOWS else {"start_new_session": True}
         # from the home folder, so that no project's settings are in the way
         self._process = subprocess.Popen([str(program), "app-server"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                          stderr=subprocess.DEVNULL, cwd=Path.home(), encoding="utf-8", errors="replace", **flags)
@@ -63,8 +66,23 @@ class CodexChat(Format):
         try:
             self._process.wait(STOP_SECONDS)
         except subprocess.TimeoutExpired:
-            self._process.kill()
-            self._process.wait()
+            self._stop()
+
+    def _stop(self) -> None:
+        """End Codex at once, with the programs it started: ``codex`` itself is often a small script that starts the
+        real one, which would live on."""
+        self._stopped = True
+        try:
+            if connect.WINDOWS:
+                taskkill = Path(os.environ.get("SYSTEMROOT", r"C:\Windows")) / "System32" / "taskkill.exe"
+                subprocess.run([str(taskkill), "/T", "/F", "/PID", str(self._process.pid)], capture_output=True, check=False,
+                               timeout=STOP_SECONDS, creationflags=subprocess.CREATE_NO_WINDOW)
+            else:
+                os.killpg(self._process.pid, signal.SIGKILL)
+        except (OSError, subprocess.TimeoutExpired):  # it ended by itself, or only this program can be ended
+            pass
+        self._process.kill()
+        self._process.wait()
 
     # --- the conversation, as llm.Format has it ---
     def start(self, system: str, tools: list[tuple[str, str, dict]]) -> None:
@@ -96,7 +114,7 @@ class CodexChat(Format):
                 return Turn("", [Call(message["id"], str(given.get("tool")), arguments if isinstance(arguments, dict) else None)], tokens)
             item = _dict(given.get("item"))
             if method in ("item/started", "item/completed") and item.get("type") not in KNOWN_ITEMS:
-                self._process.kill()
+                self._stop()
                 raise LlmError("Codex tried to use something other than the report, so it was stopped. Disconnect to go on")
             if method == "item/completed" and item.get("type") == "agentMessage" and item.get("phase") != "commentary":
                 said = str(item.get("text") or "")
@@ -154,6 +172,8 @@ class CodexChat(Format):
         self._inbox.put(None)
 
     def _send(self, message: dict) -> None:
+        if self._stopped:
+            raise LlmError(STOPPED)
         try:
             self._process.stdin.write(json.dumps(message) + "\n")
             self._process.stdin.flush()
