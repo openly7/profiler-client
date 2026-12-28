@@ -72,6 +72,14 @@
   .sum { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; justify-content: space-between; padding: 14px 18px; border-radius: 8px; background: var(--pseudo); }
   .sum b { display: block; font-size: 24px; line-height: 1.2; }
   #madeList { display: grid; gap: 12px; }
+  #runIn { display: grid; gap: 12px; }
+  #runIn[hidden] { display: none; }
+  #folder { flex: 1 1 260px; min-width: 0; min-height: 46px; padding: 9px 12px; font: 400 16px var(--sans); color: var(--ink); background: var(--sheet); border: 1.5px solid var(--o7-edge); border-radius: 6px; }
+  #picker { border: 1px solid var(--rule); border-radius: 8px; padding: 14px 16px; }
+  #pickAt { overflow-wrap: anywhere; }
+  #picks { display: grid; max-height: 260px; overflow: auto; margin: 10px 0 14px; }
+  #picks button { min-height: 40px; padding: 6px 10px; border: 0; border-radius: 6px; font: 400 16px var(--sans); text-align: start; color: var(--ink); background: none; cursor: pointer; overflow-wrap: anywhere; }
+  #picks button:hover { background: var(--paper); }
   #taskText { max-height: 60vh; overflow: auto; margin: 0; }
   .agent { padding: 26px 28px 30px; }
   .agent h3 { margin: 22px 0 0; }
@@ -182,10 +190,19 @@
 
 <section class="card pad" id="task" aria-labelledby="task-h" hidden>
   <div><h2 id="task-h" tabindex="-1">A task for your coding agent</h2>
-  <p>Paste it into Claude Code or Codex, in the project of these agents. It asks the agent to show you each change before it applies it.</p></div>
-  <p class="found"><b>This text has your real names in it</b>, because the agent has to find the code. The model behind the agent you paste it into will read them.</p>
+  <p>Prepare it in Claude Code or Codex, or copy it and paste it there yourself. It asks the agent to show you each change before it applies it.</p></div>
+  <p class="found"><b>This text has your real names in it</b>, because the agent has to find the code. The model behind the agent you give it to will read them.</p>
   <pre id="taskText" tabindex="0"></pre>
-  <div class="run"><button class="btn" type="button" id="copyTask">Copy the task</button><button class="btn quiet" type="button" id="closeTask">Close</button><span role="status" id="copied"></span></div>
+  <div id="runIn" hidden>
+    <label class="field" for="folder">Your project's folder</label>
+    <div class="run"><input type="text" id="folder" spellcheck="false" autocomplete="off" placeholder="The folder with the code of these agents"><button class="btn quiet" type="button" id="pickFolder" aria-expanded="false" aria-controls="picker">Choose</button></div>
+    <div id="picker" hidden><p class="note" id="pickAt"></p><div id="picks"></div><button class="btn quiet" type="button" id="useFolder">Use this folder</button></div>
+    <div class="run" id="runWith"></div>
+    <p class="note">The agent opens in a window of its own, in that folder. It finds the code and shows you a plan, and changes no file before your OK there.</p>
+    <p class="status" id="runStatus" role="status"></p>
+    <p class="error" id="runError" role="alert"></p>
+  </div>
+  <div class="run"><button class="btn quiet" type="button" id="copyTask">Copy the task</button><button class="btn quiet" type="button" id="closeTask">Close</button><span role="status" id="copied"></span></div>
 </section>
 
 <section class="card agent" id="agent" aria-labelledby="agent-h">
@@ -359,11 +376,54 @@
     say('copied');
     try {
       say('taskText', (await call('POST', '/api/llm/task', { report: state.report.id })).task);
+      say('runStatus');
+      say('runError');
+      drawRun();
       $('task').hidden = false;
       $('task').scrollIntoView();
       $('task-h').focus({ preventScroll: true });
     } catch (err) { say('madeError', err.message); }
   });
+  // --- Prepare to run: the user's coding agent, in its own window ---
+  let shownFolder = null;
+  async function openFolder(folder) {
+    say('runError');
+    try {
+      const at = await call('POST', '/api/llm/folders', { folder });
+      shownFolder = at.folder;
+      say('pickAt', at.folder + (at.more ? ' (not all of its folders are listed)' : ''));
+      const row = (label, to) => make('button', { type: 'button', textContent: label, onclick: () => openFolder(to) });
+      $('picks').replaceChildren(...(at.up ? [row('↑ The folder above', at.up)] : []), ...at.folders.map(f => row(f.name, f.folder)));
+      $('picks').scrollTop = 0;
+      $('picker').hidden = false;
+      $('pickFolder').setAttribute('aria-expanded', 'true');
+      $('picks').querySelector('button')?.focus({ preventScroll: true });
+    } catch (err) { say('runError', err.message); }
+  }
+  function closePicker() {
+    $('picker').hidden = true;
+    $('pickFolder').setAttribute('aria-expanded', 'false');
+  }
+  $('pickFolder').addEventListener('click', () => $('picker').hidden ? openFolder($('folder').value.trim() || null) : closePicker());
+  $('useFolder').addEventListener('click', () => { $('folder').value = shownFolder; closePicker(); $('folder').focus({ preventScroll: true }); });
+  function drawRun() {
+    const agents = Object.entries(state.run_in || {});
+    $('runIn').hidden = !agents.length;
+    $('copyTask').classList.toggle('quiet', agents.length > 0);
+    $('runWith').replaceChildren(...agents.map(([agent, name]) => make('button', { type: 'button', className: 'btn', textContent: `Prepare to run in ${name}`, onclick: () => run(agent, name) })));
+  }
+  async function run(agent, name) {
+    const lock = on => { for (const b of $('runWith').children) b.disabled = on; };
+    say('runError');
+    say('runStatus', `Opening ${name}…`);
+    lock(true);
+    try {
+      const out = await call('POST', '/api/llm/run', { report: state.report.id, agent, folder: $('folder').value });
+      closePicker();
+      say('runStatus', `${out.opened} opened in its own window, in ${out.folder}. Go on there.`);
+    } catch (err) { say('runStatus'); say('runError', err.message); }
+    lock(false);
+  }
   $('closeTask').addEventListener('click', () => { $('task').hidden = true; $('writeTask').focus(); });
   $('copyTask').addEventListener('click', () => {
     const no = () => { getSelection().selectAllChildren($('taskText')); say('copied', 'Copying is blocked here. The text is selected, so copy it yourself.'); };

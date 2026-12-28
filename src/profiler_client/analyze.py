@@ -19,7 +19,7 @@ import threading
 from datetime import datetime
 from typing import Any
 
-from . import codex_chat, connect, llm
+from . import codex_chat, connect, llm, run_task
 from .decisions import Decisions
 from .mcp_server import KINDS, MAX_PLAN, NEXT, PSEUDONYMS, RISKS, SAVINGS_NOTE, Report, Shown, ToolProblem, Tools
 from .pseudonym import TOKEN
@@ -322,6 +322,7 @@ class Analyze:
             return {"report": {"id": chat.decisions.report, "shown_on": chat.shown_on, "names_lost": chat.names.lost}
                     if chat else None,
                     "llms": llm.offered(), "codex_found": connect.program("codex") is not None,
+                    "run_in": run_task.offered(),
                     "connected": self._name if self._connection else None,
                     "with": self._provider if self._connection else None, "busy": busy,
                     "decisions": chat.decisions.shown() if chat else None,
@@ -400,6 +401,13 @@ class Analyze:
     def task(self, report: Any) -> dict:
         with self._lock:
             return {"task": self._decided(report).task()}
+
+    def run(self, report: Any, agent: Any, folder: Any) -> dict:
+        """Open the user's coding agent on the task, as ``task`` writes it."""
+        with self._lock:
+            decisions = self._decided(report)
+            task = decisions.task()
+        return run_task.run(agent, folder, decisions.report, task)
 
     def _decided(self, report: Any) -> Decisions:
         """The decisions about the report the page shows. Another one's findings have the same ids."""

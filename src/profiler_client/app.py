@@ -35,7 +35,7 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import connect, declare, llm, workdirs
+from . import connect, declare, llm, run_task, workdirs
 from . import prices as token_prices
 from .analyze import Analyze
 from .cli import parse_report, prepare_dataset, prepare_readiness, repeated_line, report_title, restore_names
@@ -511,6 +511,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, chat.decide(body.get("report"), body.get("finding"), body.get("choice"), body.get("note")))
         if action == "task":
             return self._json(200, chat.task(body.get("report")))
+        if action == "folders":
+            return self._json(200, run_task.folders(body.get("folder")))
+        if action == "run":
+            return self._json(200, chat.run(body.get("report"), body.get("agent"), body.get("folder")))
         return self._send(404, b"not found")
 
     def _discard_body(self) -> None:

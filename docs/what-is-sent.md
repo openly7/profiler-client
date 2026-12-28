@@ -79,7 +79,13 @@ uses anything else, it is stopped. The chat isn't saved among your Codex session
 the LLM or to Openly7. **The task** made from them holds your real names, because a
 coding agent has to find the code, and values from this computer's name list where
 a rule needs them. The client only shows it: it goes where you paste it, and the
-model behind that agent reads it.
+model behind that agent reads it. With **Prepare to run** the client writes the task to a
+file [on this machine](#kept-on-this-machine-only) and starts your Claude Code or Codex
+in the folder you pick, in a window of its own, with that file's path. The agent reads
+the task and your project there, as when you start it yourself, on its own sign-in and
+settings, except that it starts in a mode that changes no file before you agree.
+The client doesn't see what it does. To let you pick the folder, the page lists the
+names of the folders on this computer; they stay on it.
 
 The real names are put back in the answer on this computer. The chat is held in
 memory only, and is gone when you start a new one, open another report,
@@ -176,22 +182,23 @@ It never sends:
 | event references | `~/.local/share/profiler-client/refs/` | which trace file, record and place each event came from, for `show-event` |
 | last report | `~/.local/share/profiler-client/last-report.json` | the report JSON you opened last in `app` or with `open`, as it came from Openly7, with pseudonyms unless you kept names, for `mcp`. The next report replaces it |
 | decisions | `~/.local/share/profiler-client/decisions/` | what you marked on the Analyze page, by finding number, and your notes, one file per report |
+| task | `~/.local/share/profiler-client/tasks/` | after **Prepare to run**: the task with your real names, and the small script that opened your agent, one folder per report. The next one replaces it |
 | `manifest.json` | the dataset directory | a summary of the dataset (counts, versions, options used) |
 | name map | where `names` writes it (by default beside the report JSON) | pseudonym → name for that report's datasets, loaded into your browser by the Openly7 page; never uploaded |
 | report page | where `open` writes it (by default beside the report JSON) | the report with your names restored |
 | key file | where you put it, if you use `--key-file` | the secret key, protected as [below](#how-the-key-is-protected) |
 
-On Mac and Linux, the name list, the event references, the last report, the decisions and the report page
-are readable only by you (mode 0600). **On Windows
+On Mac and Linux, the name list, the event references, the last report, the decisions, the task and the report page
+are readable only by you (mode 0600, and 0700 for the script). **On Windows
 they are not protected by the client.** Windows has no such file modes, so
 each file gets the access of the folder it is in. For the name list, the
-event references, the last report and the decisions, that is your user profile folder, which by default you, the
+event references, the last report, the decisions and the task, that is your user profile folder, which by default you, the
 machine's administrators and Windows itself can read. The report page gets the
 access of the folder you write it to, which may be a shared folder. Protecting
 these files on Windows as the key is protected is planned.
 
 `--no-name-list` skips the name list and the event references.
-`profiler-client forget` deletes them, and the last report and your decisions if
+`profiler-client forget` deletes them, and the last report, your decisions and the task if
 they are about the same dataset.
 
 ## How the key is protected

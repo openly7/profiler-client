@@ -19,6 +19,7 @@ import html
 import json
 import os
 import re
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -61,13 +62,16 @@ def write_private(directory: Path, payload_sha256: str, data: dict) -> Path:
     """Write ``<payload_sha256>.json`` in ``directory``, owner-only (0600)."""
     if not re.fullmatch(r"[a-f0-9]{64}", payload_sha256):
         raise ValueError("payload_sha256 must be a lowercase SHA-256 hex digest")
-    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
-    path = directory / f"{payload_sha256}.json"
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    return write_owner_only(directory / f"{payload_sha256}.json", json.dumps(data, ensure_ascii=False, sort_keys=True))
+
+
+def write_owner_only(path: Path, text: str, mode: int = 0o600) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
     if hasattr(os, "fchmod"):
-        os.fchmod(fd, 0o600)
+        os.fchmod(fd, mode)
     with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, sort_keys=True)
+        f.write(text)
     return path
 
 
@@ -123,6 +127,11 @@ def decisions_dir() -> Path:
     return name_list_dir().parent / "decisions"
 
 
+def task_dir(report: str) -> Path:
+    """The task that Run gave a coding agent, with the real names in it, for one report (see run_task.py)."""
+    return decisions_dir().parent / "tasks" / report
+
+
 def read_decisions(path: Path) -> dict:
     """One report's file, or nothing when it isn't there or isn't one."""
     try:
@@ -139,6 +148,7 @@ def forget_decisions(payload_sha256: str | None = None, everything: bool = False
              if everything or (payload_sha256 and payload_sha256 in read_decisions(p).get("datasets", []))]
     for path in paths:
         path.unlink()
+        shutil.rmtree(task_dir(path.stem), ignore_errors=True)
     return len(paths)
 
 

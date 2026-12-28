@@ -1,17 +1,18 @@
 """What the user decided about a report's findings, and the task for a coding agent made from it.
 
 Decisions are kept on this computer, one file per report, and no LLM of the Analyze page gets them. The task carries
-the real names, because a coding agent has to find the code: the user reads it and pastes it, nothing sends it.
+the real names, because a coding agent has to find the code: the user reads it, then pastes it or presses Run (run_task.py), and this client sends it nowhere.
 """
 from __future__ import annotations
 
 import hashlib
 import re
+import shutil
 from collections.abc import Callable
 from typing import Any
 
 from .mcp_server import MAX_PLAN, Report, ToolProblem, Tools
-from .report import decisions_dir, read_decisions, write_private
+from .report import decisions_dir, read_decisions, task_dir, write_private
 
 CHOICES = {"good": "Good", "check": "Check first", "no": "Not for us"}
 MAX_NOTE = 500
@@ -76,6 +77,7 @@ class Decisions:
             write_private(path.parent, self.report, {"version": VERSION, "datasets": self._about.hashes, "decisions": made})
         else:
             path.unlink(missing_ok=True)
+            shutil.rmtree(task_dir(self.report), ignore_errors=True)
         self._made = made
 
     def _good(self) -> list[str]:
