@@ -24,8 +24,8 @@ In Command Prompt on Windows, use double quotes instead of single ones.
 
 1. Run `profiler-client app`. A page opens in your browser.
 2. Choose **Connect your coding agent** in the menu, on this page or on a report.
-3. Leave **Show the agent your real names** off, or turn it on: see
-   [what the agent sees](#what-the-agent-sees).
+3. Choose **Codes** or **Real names** for the agent's answers. Codes are the
+   default: see [what the agent sees](#what-the-agent-sees).
 4. Press **Connect Claude Code** or **Connect Codex**. The page shows a button
    for each one it finds.
 5. Start the agent again. It has the tools in every project.
@@ -123,9 +123,9 @@ Don't open the trace files or the report yourself: use the tools.
 to the agent's model and stays in the chat's history. If you pasted it there,
 revoke it on the Openly7 site under Client tokens and make a new one.
 
-**The answers show codes such as `h:1a2b3c4d5e6f`** unless you connected the agent
-with **Show the agent your real names** on. Each time you connect, the box is
-off until you tick it.
+**The answers show codes such as `h:1a2b3c4d5e6f`**, while your report shows your
+real names, unless you connected the agent with **Real names**. The page starts
+with **Codes** each time it opens.
 
 Change the questions in step 4 to your own. For a server of your own, add
 `--server http://localhost:<port>` to the command.
@@ -173,4 +173,4 @@ lists it in full.
 | "Operation not permitted" or "was not allowed to start its page" | The agent's sandbox blocks it, as Codex's does by default. Approve running the command outside the sandbox, or run it yourself in a terminal and tell the agent when the report is open |
 | Codex says it can't ask to run the command outside its sandbox | Its approval policy is probably `never`. Run the command it gives you in a terminal, then go on in the same Codex session. To be asked instead, check `/permissions` in Codex, or start it with `codex --ask-for-approval on-request` |
 | The agent stops the command, or waits for it to end | Ask it to run the command in the background, or run it yourself in a terminal |
-| Names look like `h:1a2b3c4d5e6f` or `name:fc05c42a5bd6` | Real names are off. Connect again with them on |
+| Names look like `h:1a2b3c4d5e6f` or `name:fc05c42a5bd6` | The agent was connected with **Codes**. Choose **Real names** on the page, connect again and restart the agent |

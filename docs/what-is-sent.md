@@ -42,7 +42,7 @@ is what an answer can hold:
 
 You add it to the agent yourself: with a command, or with the Connect button of
 `profiler-client app`, which runs the agent's own `mcp add` command and
-sends nothing. Real names are off there until you tick the box.
+sends nothing. The answers use codes there unless you choose **Real names**.
 
 It reads the report you opened last in `app` or with `open`, from the copy
 [kept on this machine](#kept-on-this-machine-only). When you name another file,

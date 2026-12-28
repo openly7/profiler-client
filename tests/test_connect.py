@@ -4,6 +4,7 @@ The two agents are stand-in programs here that keep their servers in a file and 
 ``mcp remove`` do (tried on Claude Code 2.1 and Codex 0.180). The server itself is the installed ``profiler-client``."""
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -253,5 +254,9 @@ def test_the_page_offers_it_with_names_hidden():
     page = app_page()
     assert 'id="agentMenu"' in page and 'id="disconnect"' in page
     assert all(f'data-agent="{a}" hidden>Connect {label}<' in page for a, (label, _, _) in connect.AGENTS.items())
-    assert '<input type="checkbox" id="agentNames">' in page  # not ticked
+    # one question, answered with codes until the user chooses otherwise, also after a reload
+    assert "Real names or codes in the agent's answers?" in page
+    radios = re.findall(r'<input type="radio" name="agentNames"[^>]*>', page)
+    assert [("checked" in r, re.search(r'value="(\w+)"', r)[1]) for r in radios] == [(True, "codes"), (False, "real")]
+    assert 'id="agentNames"' in radios[1] and all('autocomplete="off"' in r for r in radios)
     assert '<div id="agentMissing" hidden>' in page and 'id="agentInstall">Install it<' in page
