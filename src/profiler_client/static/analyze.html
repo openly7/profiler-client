@@ -253,8 +253,11 @@
     el.append(...children);
     return el;
   };
+  // the browser says only "Failed to fetch"
+  const GONE = 'The app doesn\'t answer. If it was stopped, run profiler-client app again and use the page it opens: this page can\'t connect to it.';
   async function call(method, path, body) {
-    const res = await fetch(path, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
+    const res = await fetch(path, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) })
+      .catch(() => { throw new Error(GONE); });
     const data = res.headers.get('Content-Type') === 'application/json' ? await res.json() : { error: await res.text() };
     if (!res.ok) throw new Error(upper(data.error || `the request failed (${res.status})`));
     return data;

@@ -133,9 +133,12 @@ replaced by pseudonyms, is sent to Openly7. The report comes back here and is sh
 (function () {
   const $ = id => document.getElementById(id);
   const say = (id, text) => { $(id).textContent = text || ''; };
+  // the browser says only "Failed to fetch"
+  const GONE = 'The app doesn\'t answer. If it was stopped, run profiler-client app again and use the page it opens: this page can\'t connect to it.';
   async function call(method, path, body) {
     const res = await fetch(path, { method, headers: body instanceof Blob ? {} : { 'Content-Type': 'application/json' },
-                                    body: body instanceof Blob || body == null ? body : JSON.stringify(body) });
+                                    body: body instanceof Blob || body == null ? body : JSON.stringify(body) })
+      .catch(() => { throw new Error(GONE); });
     const data = res.headers.get('Content-Type') === 'application/json' ? await res.json() : { error: await res.text() };
     if (!res.ok) throw new Error(data.error || `request failed (${res.status})`);
     return data;
