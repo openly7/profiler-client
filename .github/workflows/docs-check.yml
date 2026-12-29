@@ -1,0 +1,30 @@
+name: docs-check
+
+# A PR that changes something users notice also updates README.md or docs/, or
+# its description says why not (scripts/docs_check.py). Its own workflow,
+# so that editing the description runs this check again and not the test suite.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-check-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  docs-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2  # the PR merged with main, and main itself
+      # HEAD^1 is the main this checkout was merged with; the event's base.sha
+      # can be older, and then other PRs' files would count as this one's
+      - run: python3 scripts/docs_check.py HEAD^1
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
