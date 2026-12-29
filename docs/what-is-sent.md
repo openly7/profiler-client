@@ -194,7 +194,7 @@ your names on this machine.
 
 It never sends:
 
-- the trace files you choose (they are copied into a temporary folder on this machine and deleted when the app exits; an interrupted app, for example one killed, or on Windows ended by a sign-out or shutdown, can leave the folder behind, and the app deletes it the next time it starts);
+- the trace files you choose (they are copied into a temporary folder on this machine and deleted when the app exits; an interrupted app, for example one killed, or on Windows ended by a sign-out or shutdown, can leave the folder behind; the next start deletes it, or prints the command to delete it when it can't tell that no app is using it);
 - `manifest.json`;
 - the name list;
 - the event references.
