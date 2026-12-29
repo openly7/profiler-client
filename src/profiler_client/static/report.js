@@ -1299,6 +1299,46 @@ function agentMapModel(data) {
            uncosted: uncostedCalls([data]) };
 }
 
+// a route's upright stretches, the longest first: [length, x, from y, to y]
+const uprights = pts => pts.slice(1).map((p, i) => [Math.abs(p[1] - pts[i][1]), p[0], pts[i][1], p[1]])
+  .filter(([len, x], i) => len && x === pts[i][0]).sort((a, b) => b[0] - a[0]);
+
+// puts each link's label where it covers no box and no other label: where it was asked for; else, for a link back,
+// further along an upright stretch of its own line; else in the nearest clear room, in the words of `away`, which say
+// whose it is. `lines`: every route's points; a moved label keeps off them, so it isn't read as another link's
+const AM_LINE = 14, AM_CHAR = 7.3;  // the labels' line height and character width (12px mono)
+function placeLabels(labels, L, lines) {
+  const taken = [...L.boxes, ...L.frames].map(b => [b.x, b.y, b.x + b.w, b.y + b.h]);
+  const rect = l => {
+    const w = AM_CHAR * Math.max(...l.words.map(s => s.length)), x = l.end ? l.x - w : l.x;
+    return [x, l.y - 11, x + w, l.y + 4 + AM_LINE * (l.words.length - 1)];
+  };
+  const hit = (a, b, by = 0) => a[0] < b[2] + by && b[0] < a[2] + by && a[1] < b[3] + by && b[1] < a[3] + by;
+  const stretches = pts => pts.slice(1).map(([x, y], i) => [Math.min(x, pts[i][0]), Math.min(y, pts[i][1]), Math.max(x, pts[i][0]), Math.max(y, pts[i][1])]);
+  const clear = (l, by) => {
+    const r = rect(l);
+    return r[0] >= 0 && r[1] >= 0 && r[2] <= L.width && r[3] <= L.height && !taken.some(b => hit(r, b, by));
+  };
+  const far = (a, b) => Math.hypot(Math.max(0, a[0] - b[2], b[0] - a[2]), Math.max(0, a[1] - b[3], b[1] - a[3]));
+  const least = (spots, cost) => spots.reduce((best, l) => { const c = cost(l); return !best || c < best[0] ? [c, l] : best; }, null)?.[1];
+  const move = l => {
+    const along = l.back ? uprights(l.pts).flatMap(([len, x, y1, y2]) => Array.from({ length: Math.floor(len / 4) + 1 }, (_, i) =>
+      ({ ...l, x: x + 6, y: Math.min(y1, y2) + 4 * i }))).filter(s => clear(s, 2)) : [];
+    if (along.length) return least(along, s => Math.abs(s.y - l.y));
+    const words = l.away || l.words, spots = [];
+    const own = stretches(l.pts), others = lines.filter(p => p !== l.pts).flatMap(stretches);
+    for (let y = 12; y < L.height; y += 4) for (let x = 4; x < L.width; x += 4) spots.push({ ...l, words, x, y, end: false });
+    return least(spots.filter(s => clear(s, 4)), s => {
+      const r = rect(s);
+      return Math.min(...own.map(o => far(r, o))) + 60 * (own.filter(o => hit(r, o, 2)).length + others.filter(o => hit(r, o, 10)).length);
+    }) || l;
+  };
+  const put = l => { taken.push(rect(l)); return l; };
+  // those that fit where they were asked for keep their place; the others then go round them
+  const placed = labels.map(l => clear(l, 0) ? put(l) : null);
+  return labels.map((l, i) => placed[i] || put(move(l)));
+}
+
 function renderAgentMap(q, data, m) {
   const { ag, items, hot } = m, L = ag.layout, runs = data.graph.run_count || 0;
   const rank = new Map(ag.agents.map(a => [a.id, a.rank]));
@@ -1313,28 +1353,31 @@ function renderAgentMap(q, data, m) {
     const main = links.find(x => x.kind !== 'reads') || links[0], back = main.mode === 'return';
     const pts = r.points, d = pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x},${y}`).join(' ');
     const skip = main.kind === 'reads' || back ? '' : skipped(main);
-    let label = '';
-    if (back) {  // right of its straight stretch, on two lines
-      const [[ax, ay], [, by]] = pts.slice(1).map((p, i) => [pts[i], p]).filter(([a, b]) => a[0] === b[0]).sort(([a, b], [c, e]) => Math.abs(e[1] - c[1]) - Math.abs(b[1] - a[1]))[0] || [pts[0], pts[1]];
+    const to = r.to.startsWith('together:') ? links.map(x => m.agentName(x.to_agent)).join(' and ') : m.agentName(main.to_agent);
+    let label = null;  // its lines, where they start (or, anchored at the end, stop) and the first one's baseline
+    if (back) {  // right of its longest upright stretch, on two lines; placeLabels moves it when it has none
+      const [, ax, ay, by] = uprights(pts)[0] || [0, pts[0][0], pts[0][1], pts[0][1]];
       const words = main.loop ? [`back: ${runPct(main.loop.share_of_runs)} of runs`, `${main.loop.passes} passes`] : [`back: ${amPct(main.share)}`];
-      const y0 = (ay + by) / 2 + 4 - 7 * (words.length - 1);
-      label = `<text class="edge-n" x="${ax + 6}" y="${y0}">${words.map((w, i) => `<tspan x="${ax + 6}" dy="${i ? 14 : 0}">${esc(w)}</tspan>`).join('')}</text>`;
+      const away = [`back to ${to}`, main.loop ? `${runPct(main.loop.share_of_runs)} of runs, ${main.loop.passes} passes` : amPct(main.share)];
+      label = { words, away, x: ax + 6, y: (ay + by) / 2 + 4 - 7 * (words.length - 1), end: false, back };
     } else if (main.kind !== 'reads') {  // at the route's start: above its first sideways stretch, else beside the line
-      const text = `${amPct(main.share)}${skip ? ` ${skip}` : ''}`;
+      const words = [`${amPct(main.share)}${skip ? ` ${skip}` : ''}`];
       const k = pts.findIndex((p, i) => i && pts[i - 1][1] === p[1] && Math.abs(p[0] - pts[i - 1][0]) >= 40);
       if (k > 0) {
         const [[x1, y1], [x2]] = [pts[k - 1], pts[k]], right = x2 > x1;
-        label = `<text class="edge-n" x="${x1 + (right ? 4 : -4)}" y="${y1 - 5}" text-anchor="${right ? 'start' : 'end'}">${esc(text)}</text>`;
+        label = { words, x: x1 + (right ? 4 : -4), y: y1 - 5, end: !right };
       } else {
         const [[x1, y1], [, y2]] = pts;
-        label = `<text class="edge-n" x="${x1 + 5}" y="${y1 + (y2 > y1 ? 14 : -6)}">${esc(text)}</text>`;
+        label = { words, x: x1 + 5, y: y1 + (y2 > y1 ? 14 : -6), end: false };
       }
     }
-    const to = r.to.startsWith('together:') ? links.map(x => m.agentName(x.to_agent)).join(' and ') : m.agentName(main.to_agent);
     const title = main.kind === 'reads' ? `${m.decisionName(main.decision)} reads the result of ${links.map(x => m.agentName(x.from_agent)).join(' and ')}`
       : `${main.kind === 'handoff' ? m.decisionName(main.decision) : m.agentName(main.from_agent)} ${back ? 'hands back' : 'hands over'} to ${to}${main.mode === 'both' && links.length > 1 ? ', together,' : ''} in ${plural(main.runs, 'run')}${skip ? `, past ${skip.slice(5)}` : ''}`;
-    return [`<path class="edge${back ? ' return' : ''}" d="${d}" marker-end="url(#amArrow)"><title>${esc(title)}</title></path>`, label];
+    return [`<path class="edge${back ? ' return' : ''}" d="${d}" marker-end="url(#amArrow)"><title>${esc(title)}</title></path>`, label && { ...label, pts }];
   });
+  const labels = placeLabels(routes.map(r => r[1]).filter(Boolean), L, L.routes.map(r => r.points)).map(l =>
+    `<text class="edge-n" x="${l.x}" y="${l.y}"${l.end ? ' text-anchor="end"' : ''}>${l.words.length === 1 ? esc(l.words[0])
+      : l.words.map((w, i) => `<tspan x="${l.x}" dy="${i ? AM_LINE : 0}">${esc(w)}</tspan>`).join('')}</text>`);
   const frames = L.frames.map(f => `<g class="together"><rect x="${f.x}" y="${f.y}" width="${f.w}" height="${f.h}" rx="8"/>` +
     `<text x="${f.x + 8}" y="${f.y + f.h - 6}">run together</text></g>`);
   const markWords = it => Object.keys(MARK).filter(k => it.kinds.has(k)).map(k => MARK[k].badge);
@@ -1386,7 +1429,7 @@ function renderAgentMap(q, data, m) {
   q('map').innerHTML = `<div class="agentmap"><div class="ammap mapscroll"><svg viewBox="0 0 ${L.width} ${L.height}" style="max-width:${L.width}px;min-width:${Math.round(L.width * MAP_MIN_SCALE)}px" ` +
     `role="group" aria-label="${esc(`Agent map: ${plural(ag.agents.length, 'agent')} and ${plural(ag.decisions.length, 'decision')} between them, across ${plural(runs, 'run')}`)}">` +
     `<defs><marker id="amArrow" ${ARROW}><path class="arrow" d="M0,0 L10,5 L0,10 z"/></marker></defs>` +
-    frames.join('') + routes.map(r => r[0]).join('') + boxes.join('') + routes.map(r => r[1]).join('') + `</svg></div>${legend}${buttons}<div class="ampanel" data-r="amPanel" aria-live="polite"></div></div>`;
+    frames.join('') + routes.map(r => r[0]).join('') + boxes.join('') + labels.join('') + `</svg></div>${legend}${buttons}<div class="ampanel" data-r="amPanel" aria-live="polite"></div></div>`;
   q('mapWhy').textContent = 'Each box is one agent, or one LLM call that decides which agent runs next. ' +
     'Links come from the trace: which result a decision read, and which agent it started. A % on a link is the share of runs reaching where it starts that take it.';
 }

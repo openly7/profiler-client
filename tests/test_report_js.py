@@ -715,3 +715,43 @@ def test_upright_links_into_one_step_keep_their_labels_apart():
             assert _covered_labels(svg) == []
         lines = re.findall(r'<path class="edge[^"]*" d="M([\d.]+),[\d.]+ L\1,', maps[2][0])
         assert len(lines) == 3 and len(set(lines)) == 1  # all three run down one line
+
+
+def _agent_map_hits(svg: str) -> tuple[list[str], list[str]]:
+    """The agent map's link labels, and those that print over a box, over each other or off the map (7.2px a character)."""
+    width, height = map(float, re.search(r'viewBox="0 0 ([\d.]+) ([\d.]+)"', svg).groups())
+    boxes = [tuple(map(float, b)) for b in re.findall(r'<g class="am [^>]*>(?:<title>[^<]*</title>)?<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"', svg)]
+    spans, bad = [], []
+    for x, y, end, body in re.findall(r'<text class="edge-n" x="([-\d.]+)" y="([-\d.]+)"( text-anchor="end")?>(.*?)</text>', svg):
+        lines = re.findall(r"<tspan[^>]*>([^<]+)</tspan>", body) or [body]
+        w = 7.2 * max(map(len, lines))
+        left = float(x) - (w if end else 0)
+        spans.append((left, float(y) - 9, left + w, float(y) + 2 + 14 * (len(lines) - 1), " / ".join(lines)))
+    assert boxes and spans
+    for i, (x1, y1, x2, y2, text) in enumerate(spans):
+        over = [(x, y, x + w, y + h) for x, y, w, h in boxes] + [s[:4] for s in spans[i + 1:]]
+        if x1 < 0 or y1 < 0 or x2 > width or y2 > height or any(x1 < c and a < x2 and y1 < d and b < y2 for a, b, c, d in over):
+            bad.append(text)
+    return [s[4] for s in spans], bad
+
+
+def test_the_agent_maps_link_labels_cover_no_box_and_no_other_label():
+    # code and tests hand work back and forth, so two short level links back run between two boxes side by side;
+    # then review hands back to code, from under it
+    events = []
+    for run in ("r1", "r2"):
+        chain = [("code", "edit"), ("tests", "run_tests"), ("code", "edit"), ("tests", "run_tests"),
+                 ("review", "check"), ("code", "edit"), ("tests", "run_tests")]
+        events.append(_decision(run, f"{run}d", "route_task", "edit", 1.0))
+        before = f"{run}d"
+        for i, (agent, step) in enumerate(chain):
+            events.append(_agent_ev(run, f"{run}e{i}", agent, step, before))
+            before = f"{run}e{i}"
+        events.append(_decision(run, f"{run}n", "next_round", "done", 1.0))
+    report = _report() | {"graph": build_graph(events, "wf", "invokes")["graph"]}
+    back = [x for x in report["graph"]["agent_graph"]["links"] if x.get("mode") == "return"]
+    assert {(x["from_agent"], x["to_agent"]) for x in back} >= {("code", "tests"), ("tests", "code")}
+    labels, bad = _agent_map_hits(_render(report)["map"])
+    assert bad == []
+    # a label with no room beside its own line says where the link goes
+    assert any(text.startswith("back to tests / 100% of runs, ") for text in labels)
