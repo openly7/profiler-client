@@ -755,3 +755,24 @@ def test_the_agent_maps_link_labels_cover_no_box_and_no_other_label():
     assert bad == []
     # a label with no room beside its own line says where the link goes
     assert any(text.startswith("back to tests / 100% of runs, ") for text in labels)
+
+
+def test_a_forward_links_label_that_has_to_move_says_where_its_link_goes():
+    report = _report()
+    ag = report["graph"]["agent_graph"]
+    layout, links = ag["layout"], ag["links"]
+    route = next(r for r in layout["routes"] if links[r["links"][0]]["kind"] == "handoff" and links[r["links"][0]]["mode"] != "return")
+    box = next(b for b in layout["boxes"] if b["kind"] == "agent")
+    assert not any(text.startswith("to ") for text in _agent_map_hits(_render(report)["map"])[0])  # it fits: no need to say
+    route["points"] = [[box["x"] + 5, box["y"] + 20], [box["x"] + 5, box["y"] + 40]]  # its label is asked for on a box
+    labels, bad = _agent_map_hits(_render(report)["map"])
+    assert bad == []
+    assert len([text for text in labels if re.match(r"to \S.* / \d+%", text)]) == 1
+
+
+def test_a_link_label_with_no_clear_room_is_left_out_not_printed_over_a_box():
+    report = _report()
+    layout = report["graph"]["agent_graph"]["layout"]
+    layout["frames"] = [{"id": "together:0", "x": 0, "y": 0, "w": layout["width"], "h": layout["height"], "agents": []}]
+    page = _render(report)["map"]
+    assert 'class="edge' in page and 'class="edge-n"' not in page

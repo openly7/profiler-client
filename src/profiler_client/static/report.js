@@ -1305,7 +1305,8 @@ const uprights = pts => pts.slice(1).map((p, i) => [Math.abs(p[1] - pts[i][1]), 
 
 // puts each link's label where it covers no box and no other label: where it was asked for; else, for a link back,
 // further along an upright stretch of its own line; else in the nearest clear room, in the words of `away`, which say
-// whose it is. `lines`: every route's points; a moved label keeps off them, so it isn't read as another link's
+// whose it is. `lines`: every route's points; a moved label keeps off them, so it isn't read as another link's.
+// With no clear room anywhere a label is left out: the link's tooltip and the details panel still tell of it
 const AM_LINE = 14, AM_CHAR = 7.3;  // the labels' line height and character width (12px mono)
 function placeLabels(labels, L, lines) {
   const taken = [...L.boxes, ...L.frames].map(b => [b.x, b.y, b.x + b.w, b.y + b.h]);
@@ -1331,12 +1332,12 @@ function placeLabels(labels, L, lines) {
     return least(spots.filter(s => clear(s, 4)), s => {
       const r = rect(s);
       return Math.min(...own.map(o => far(r, o))) + 60 * (own.filter(o => hit(r, o, 2)).length + others.filter(o => hit(r, o, 10)).length);
-    }) || l;
+    });
   };
-  const put = l => { taken.push(rect(l)); return l; };
+  const put = l => { if (l) taken.push(rect(l)); return l; };
   // those that fit where they were asked for keep their place; the others then go round them
   const placed = labels.map(l => clear(l, 0) ? put(l) : null);
-  return labels.map((l, i) => placed[i] || put(move(l)));
+  return labels.map((l, i) => placed[i] || put(move(l))).filter(Boolean);
 }
 
 function renderAgentMap(q, data, m) {
@@ -1361,14 +1362,14 @@ function renderAgentMap(q, data, m) {
       const away = [`back to ${to}`, main.loop ? `${runPct(main.loop.share_of_runs)} of runs, ${main.loop.passes} passes` : amPct(main.share)];
       label = { words, away, x: ax + 6, y: (ay + by) / 2 + 4 - 7 * (words.length - 1), end: false, back };
     } else if (main.kind !== 'reads') {  // at the route's start: above its first sideways stretch, else beside the line
-      const words = [`${amPct(main.share)}${skip ? ` ${skip}` : ''}`];
+      const words = [`${amPct(main.share)}${skip ? ` ${skip}` : ''}`], away = [`to ${to}`, ...words];
       const k = pts.findIndex((p, i) => i && pts[i - 1][1] === p[1] && Math.abs(p[0] - pts[i - 1][0]) >= 40);
       if (k > 0) {
         const [[x1, y1], [x2]] = [pts[k - 1], pts[k]], right = x2 > x1;
-        label = { words, x: x1 + (right ? 4 : -4), y: y1 - 5, end: !right };
+        label = { words, away, x: x1 + (right ? 4 : -4), y: y1 - 5, end: !right };
       } else {
         const [[x1, y1], [, y2]] = pts;
-        label = { words, x: x1 + 5, y: y1 + (y2 > y1 ? 14 : -6), end: false };
+        label = { words, away, x: x1 + 5, y: y1 + (y2 > y1 ? 14 : -6), end: false };
       }
     }
     const title = main.kind === 'reads' ? `${m.decisionName(main.decision)} reads the result of ${links.map(x => m.agentName(x.from_agent)).join(' and ')}`
