@@ -21,7 +21,8 @@ profiler-client --version
 ```
 
 Or download the wheel and its checksum from
-[openly7.com/client-terms](https://openly7.com/client-terms#install). To
+[openly7.com/downloads](https://openly7.com/downloads). The
+[user manual](https://openly7.com/docs/manual) goes from here to a report, step by step. To
 work on the client itself, install it from a clone (see Development).
 
 ## Use
@@ -36,7 +37,7 @@ profiler-client prepare spans.json --keep-names -o analysis-ready
 profiler-client inspect analysis-ready
 profiler-client validate analysis-ready
 profiler-client open report.json
-profiler-client names report.json    # a name map, to see your names on the Openly7 page; never uploaded
+profiler-client names report.json    # the pseudonyms and your names for that report, as a JSON file; never uploaded
 profiler-client forget report.json   # delete the local name list for that dataset
 profiler-client mcp --allow ~/reports   # for a coding agent to start, see below
 profiler-client version   # or profiler-client --version
@@ -120,9 +121,9 @@ remembers that choice (only the word `light` or `dark`, in its local storage for
 the page). Printing and PDFs always use the light theme.
 
 `names` exports the same names as a name map (`report.names.json`, owner-only on
-Mac and Linux) for that report's datasets only. Load it in the Openly7 report page
-and your browser swaps the names in, so the page looks the same as `open`'s copy.
-The map is read by your browser and never uploaded.
+Mac and Linux) for that report's datasets only. The file stays on your machine. The
+report page on the Openly7 site shows pseudonyms only and has no place to load it: to see
+your names, use `open` or `app`.
 
 ### Ask your own LLM about a report
 

@@ -194,7 +194,7 @@ your names on this machine.
 
 It never sends:
 
-- the trace files you choose (they are copied into a temporary folder on this machine and deleted when the app exits; an interrupted app, for example one killed, or on Windows ended by a sign-out or shutdown, can leave the folder behind, and deleting it at the next start is planned);
+- the trace files you choose (they are copied into a temporary folder on this machine and deleted when the app exits; an interrupted app, for example one killed, or on Windows ended by a sign-out or shutdown, can leave the folder behind; the next start deletes it, or prints the command to delete it when it can't tell that no app is using it);
 - `manifest.json`;
 - the name list;
 - the event references.
@@ -210,7 +210,7 @@ It never sends:
 | task | `~/.local/share/profiler-client/tasks/` | after **Prepare to run**: the task with your real names, and the small script that opened your agent, one folder per report. The next one replaces it |
 | run | `~/.local/share/profiler-client/runs/` | after **Approve & run**: the copy of your project and a record of what Codex did, with your real names and the changed lines, until you keep or discard the changes. `forget` doesn't delete it |
 | `manifest.json` | the dataset directory | a summary of the dataset (counts, versions, options used) |
-| name map | where `names` writes it (by default beside the report JSON) | pseudonym → name for that report's datasets, loaded into your browser by the Openly7 page; never uploaded |
+| name map | where `names` writes it (by default beside the report JSON) | pseudonym → name for that report's datasets. The Openly7 page doesn't load it; never uploaded |
 | report page | where `open` writes it (by default beside the report JSON) | the report with your names restored |
 | key file | where you put it, if you use `--key-file` | the secret key, protected as [below](#how-the-key-is-protected) |
 
