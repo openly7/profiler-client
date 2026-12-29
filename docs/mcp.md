@@ -90,6 +90,44 @@ The agent picks from these tools:
 | `report_quality` | the report's grade, what your traces lack, what that hides and what to record next time, and what the client leaves out on purpose |
 | `forget` | deletes the name list, event references and kept copy of one report's datasets, like `forget` |
 
+## Add the skill
+
+The tools give the agent the answers. A skill, one text file, tells it how to work with them: which tool to use
+for which question, how to read each kind of finding, and how to go from a finding to a small change that is tested
+on past calls. It has no program in it, and it changes nothing in what the tools answer or what the agent may read.
+You can read it first: [openly7-report](../skills/openly7-report/SKILL.md).
+
+It is most useful when you want the agent to make a change in your code. [Connect the agent](#connect-it) first, then save
+the file in its skills folder:
+
+| Agent | Folder |
+| --- | --- |
+| Claude Code | `~/.claude/skills/openly7-report/` |
+| Codex | `~/.agents/skills/openly7-report/` |
+
+On Linux or Mac, for Codex. For Claude Code, change the folder in the first line:
+
+```
+folder=~/.agents/skills/openly7-report
+mkdir -p "$folder"
+curl -fsSL -o "$folder/SKILL.md" https://raw.githubusercontent.com/openly7/profiler-client/main/skills/openly7-report/SKILL.md
+```
+
+In PowerShell on Windows:
+
+```
+$folder = "$HOME\.agents\skills\openly7-report"
+New-Item -ItemType Directory -Force $folder
+Invoke-WebRequest https://raw.githubusercontent.com/openly7/profiler-client/main/skills/openly7-report/SKILL.md -OutFile "$folder\SKILL.md"
+```
+
+Then ask as you did before. The agent uses the skill when your question fits. To name it yourself, write
+`/openly7-report` in Claude Code or `$openly7-report` in Codex. If the agent doesn't find it, start it again. To get
+a newer version, save the file again. To remove it, delete the folder.
+
+- "What should I fix first, and why that one?"
+- "Make the first fix in this project. Show me the plan before you edit."
+
 ## From traces to answers with one prompt
 
 Connect the agent first, then paste this. Put your own file, ZIP or folder in
@@ -144,8 +182,8 @@ command when you are done: that deletes the files it copied.
 
 ## From answers to changes
 
-These tools change none of your code. When you know what you want to fix,
-go on in `profiler-client app`:
+These tools change none of your code. When you know what you want to fix, you can ask the agent for the change in
+its own window, best with [the skill](#add-the-skill), or go on in `profiler-client app`:
 
 1. Choose **Analyze** in the menu, connect your LLM or start a chat with Codex,
    and ask what to fix first. This chat is a new one: it doesn't have what you
