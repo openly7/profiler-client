@@ -51,7 +51,9 @@ a client token from the Openly7 site and send. The page prepares the files
 exactly like `prepare`, uploads only the sealed `events.jsonl`, waits for the
 report and shows it with your names restored, as `open` does. It looks like the
 report page on the Openly7 site: a side menu holds New report, the open report's
-parts, Download JSON, Print and About, which says the client's version. It listens on
+parts, Download JSON, Print and About, which says the client's version. In a wide
+window the menu stays open until you close it, and your browser remembers that
+you did. It listens on
 127.0.0.1 only, on a random port, and the address it prints carries a
 one-time token that the page swaps for a cookie; any other host, origin or
 request without that cookie is refused. The token you paste is held in memory

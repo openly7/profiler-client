@@ -1,7 +1,9 @@
 /* The side menu of the client's own pages (the app and an opened report), as on the Openly7 site's report page.
- * OpenlyPage.close() gives the page the whole window back after a choice; OpenlyPage.report(root, data, options) draws
+ * Beside the page (a wide window) the menu stays open until the reader closes it. OpenlyPage.close(), called after a
+ * choice, closes it only where it covers the page (a phone); OpenlyPage.report(root, data, options) draws
  * the report with its parts listed in the menu, each part an entry in the browser's history. An entry holds the part's
- * id and the workflow's position in the picker, never a name. Nothing is stored and no request is made.
+ * id and the workflow's position in the picker, never a name. No request is made, and one thing is stored: whether the
+ * reader closed the menu.
  */
 (function () {
 'use strict';
@@ -12,10 +14,20 @@ function open(on) {
   $('menuBtn').setAttribute('aria-expanded', String(on));
   $('menuBtn').setAttribute('aria-label', on ? 'Close menu' : 'Open menu');
 }
-function close() {
+function shut() {
   open(false);
   $('menuBtn').focus({ preventScroll: true });
 }
+// what the reader last chose beside the page: "closed", or nothing. Without storage it lasts as long as the page is open
+const MENU_KEY = 'openly7-menu';
+let closed = false;
+try { closed = localStorage.getItem(MENU_KEY) === 'closed'; } catch { /* no storage */ }
+function keep(on) {
+  if (!WIDE.matches) return;  // over the page it is always closed again, so that says nothing
+  closed = !on;
+  try { if (closed) localStorage.setItem(MENU_KEY, 'closed'); else localStorage.removeItem(MENU_KEY); } catch { /* no storage */ }
+}
+function close() { if (!WIDE.matches) shut(); }
 
 let chosen = USUAL;  // the width, for as long as the page is open
 function width(px) {
@@ -35,10 +47,20 @@ grip.addEventListener('keydown', e => {
   const by = { ArrowRight: 20, ArrowLeft: -20 }[e.key];
   if (by) { e.preventDefault(); chosen = width($('menu').offsetWidth + by); }
 });
-$('menuBtn').addEventListener('click', () => open(!html.classList.contains('menu-open')));
-$('menuShade').addEventListener('click', close);
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && html.classList.contains('menu-open')) close(); });
-open(WIDE.matches);  // beside the page it starts open, over it (a phone) closed
+$('menuBtn').addEventListener('click', () => {
+  const on = !html.classList.contains('menu-open');
+  open(on);
+  keep(on);
+});
+$('menuShade').addEventListener('click', shut);
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape' || !html.classList.contains('menu-open')) return;
+  shut();
+  keep(false);
+});
+const start = () => open(WIDE.matches && !closed);  // beside the page it is open unless closed before, over it closed
+WIDE.addEventListener('change', start);  // a window made narrow or wide
+start();
 for (const slot of document.querySelectorAll('[data-o7-theme-toggle]')) slot.append(OpenlyTheme.toggle({ className: 'o7-toggle' }));
 
 function report(root, data, options) {
@@ -75,7 +97,10 @@ function report(root, data, options) {
   const row = (p, of) => `<button type="button" data-part="${esc(of ?? p.id)}"${of ? ` data-sub="${esc(p.id)}"` : ''}${p.selected && !p.parts ? ' aria-current="true"' : ''}>${esc(p.label)}</button>`;
   const onNav = parts => {
     shown = parts;
+    const on = $('parts').contains(document.activeElement) ? document.activeElement.dataset : null;
     $('parts').innerHTML = parts.map(p => row(p) + (p.parts ? `<div class="sub" role="group" aria-label="${esc(p.label)}">${p.parts.map(s => row(s, p.id)).join('')}</div>` : '')).join('');
+    // the rows are new: the one the keyboard was on keeps the focus
+    if (on) [...$('parts').querySelectorAll('[data-part]')].find(b => b.dataset.part === on.part && b.dataset.sub === on.sub)?.focus({ preventScroll: true });
     $('partsWrap').hidden = !parts.length;  // a report of one workflow alone is one page
     note();
   };
