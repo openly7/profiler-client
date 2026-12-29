@@ -33,11 +33,13 @@ const el = () => { const kids = new Map(); return { innerHTML: '', textContent: 
     const row = (sel.match(/^tr\\[data-row="(\\d+)"\\]$/) || [])[1];  // a findings row: only one that is drawn
     if (row != null) { if (!text(this).includes(`<tr data-row="${row}"`)) return null; const r = el(); r.dataset.node = `row ${row}`; return r; }
     if (!kids.has(sel)) kids.set(sel, el()); return kids.get(sel); },
-  querySelectorAll(sel) { const kind = (sel.match(/^(g|tr)\\[data-node\\]$/) || [])[1]; if (!kind) return [];
+  querySelectorAll(sel) { if (sel.startsWith('details.cap-how')) return how.filter(d => !d.open);
+    const kind = (sel.match(/^(g|tr)\\[data-node\\]$/) || [])[1]; if (!kind) return [];
     const html = text(this); if (this.drawn !== html) { this.drawn = html; this.nodes = nodesIn(html); }
     return this.nodes.filter(n => n.kind === kind); },
   focus() {}, scrollIntoView() { seen.push([this.dataset.node || [...slots].find(([, e]) => e === this)?.[0], openTab()]); },
   childNodes: [], append() {}, insertAdjacentHTML() {} }; };
+const how = [{ open: false }];  // the closed capacity method
 const seen = [], openTab = () => ['first', 'map', 'handoffs', 'money', 'heat', 'capacity'].find(k => slots.has(`nest-${k}`) && !slots.get(`nest-${k}`).hidden);
 const nodesIn = html => [...html.matchAll(/<(g|tr)\\b([^>]*\\bdata-node="[^>]*)>/g)].map(([, kind, attrs]) => { const n = el(); n.kind = kind;
   for (const [, k, v] of attrs.matchAll(/data-(\\w+)="([^"]*)"/g)) n.dataset[k] = v; return n; });
@@ -89,7 +91,7 @@ let input = ''; process.stdin.on('data', d => { input += d; }).on('end', () => {
   out.papers = Object.fromEntries([...slots].filter(([k]) => k.startsWith('paper-')).map(([k, e]) => [k, { html: e.innerHTML,
     ...Object.fromEntries([...e.own].map(([r, x]) => [r, text(x)])) }]));
   out.sheet = slots.get('wfReport')?.innerHTML; out.heard = heard.map(h => h[0]);
-  out.seen = seen; out.navs = navs; out.hostNav = rootClass['host-nav'];
+  out.how = how.map(d => d.open); out.seen = seen; out.navs = navs; out.hostNav = rootClass['host-nav'];
   if (slots.has('wfTabs')) out.nested = Object.fromEntries(['first', 'map', 'handoffs', 'money', 'heat', 'capacity']
     .map(v => [v, { selected: nest(v).attrs['aria-selected'], hidden: nest(v).hidden }]));
   process.stdout.write(JSON.stringify(out), () => process.exit(0));  // a live demo timer may still be queued
@@ -215,15 +217,55 @@ def test_capacity_is_a_tab_only_with_a_profile(one):
     assert "<b>4 calls</b> per run" in out["capBody"]["text"] and "saving above" not in out["capBody"]["text"]
 
 
-def test_handoffs_and_capacity_explain_themselves():
+def test_handoffs_and_capacity_explain_themselves(one):
     src = JS.read_text(encoding="utf-8")
-    handoffs = src[src.index("const HANDOFFS_INTRO"):src.index("const CAPACITY_INTRO")]
-    capacity = src[src.index("const CAPACITY_INTRO"):src.index("const WF_TABS")]
+    handoffs = src[src.index("const HANDOFFS_INTRO"):src.index("const WF_SHEET")]
     assert "Which agent hands work to which, and where you can save." in handoffs
-    assert "How many LLM calls should you allow for one run?" in capacity
-    assert "multiply this number by how many runs you expect per minute" in capacity
     sheet = src[src.index("const WF_SHEET"):src.index("// the Workflows tab's nested tabs")]
-    assert "HANDOFFS_INTRO" in sheet and "CAPACITY_INTRO" in sheet and "SHARE_WHY" in sheet
+    assert "HANDOFFS_INTRO" in sheet and "S_CAPACITY" in sheet and "SHARE_WHY" in sheet
+    data = copy.deepcopy(one)
+    _capacity(next(iter(data["reports"].values())))
+    top = _render(data, [{"tab": "workflows"}, {"nest": "capacity"}])["capTop"]["text"]
+    assert "<b>Allow 4 LLM calls per run.</b>" in top and "Runs you expect per minute" in top
+
+
+def _sized(many: dict, limits: list[float]) -> tuple[dict, list[str]]:
+    data = copy.deepcopy(many)
+    names = [r["name"] for r in data["overview"]["workflows"]]
+    for name, limit in zip(names, limits):
+        _capacity(data["reports"][name])
+        data["reports"][name]["profile"]["x"] = {"x": limit}
+    return data, names
+
+
+def test_several_workflows_limits_are_side_by_side_on_one_scale(many):
+    data, names = _sized(many, [4.0, 5.0, 12.0])  # the other three have no capacity result
+    top = _render(data, [{"show": names[0]}, {"nest": "capacity"}])["capTop"]["text"]
+    rows = re.search(r"<tbody>(.*?)</tbody>", top, re.DOTALL)[1].split("<tr")[1:]
+    limits = [re.search(r'data-label="Suggested limit">(.*?)<', r)[1] for r in rows]
+    assert limits == ["4", "12", "5"]  # the open workflow, then the highest limits first
+    assert "This workflow" in rows[0] and all("This workflow" not in r for r in rows[1:])
+    assert [re.search(r'class="cut" style="left:(.*?)"', r)[1] for r in rows] == ["33.3%", "100.0%", "41.7%"]
+    alone, names = _sized(many, [4.0])
+    assert _render(alone, [{"show": names[0]}])["capTop"]["text"].count('scope="row"') == 1
+
+
+def test_many_workflows_say_how_many_the_capacity_graph_leaves_out(many):
+    data, names = _sized(many, [4.0])
+    for i in range(10):
+        extra = f"extra-{i}"
+        data["overview"]["workflows"].append({**data["overview"]["workflows"][0], "name": extra})
+        data["reports"][extra] = copy.deepcopy(data["reports"][names[0]])
+    top = _render(data, [{"show": names[0]}])["capTop"]["text"]
+    assert top.count('scope="row"') == 9 and "2 more workflows with lower limits aren’t shown." in top
+
+
+def test_on_paper_each_workflow_prints_its_own_capacity_with_the_method_open(many):
+    data, _ = _sized(many, [4.0, 5.0])
+    out = _render(data, [{"print": "beforeprint"}])
+    assert "Allow 5 LLM calls per run." in out["papers"]["paper-1"]["capTop"] and out["how"] == [True]
+    assert out["papers"]["paper-1"]["capTop"].count('scope="row"') == 1  # no comparison repeated under each workflow
+    assert _render(data, [{"print": "beforeprint"}, {"print": "afterprint"}])["how"] == [False]  # as the reader left it
 
 
 def test_show_on_the_map_moves_to_the_map_tab(one):
