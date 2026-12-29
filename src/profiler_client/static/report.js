@@ -806,12 +806,15 @@ const S_GAPS = `
     <dl class="gaps" data-r="gaps"></dl>`;
 const SHARE_WHY = 'Share: of the runs that reach where the handoff starts. A route under 10% of runs is not drawn on the map.';
 
+// the answer and its graphs, then the method, closed until the reader opens it
+const S_CAPACITY = `<div data-r="capTop"></div>
+      <details class="cap-how"><summary>How this was worked out</summary><div data-r="capBody"></div></details>`;
 const SHEET = HEAD + S_TOP + `
   <section class="map">
     <h3>How your workflow runs</h3>` + S_MAP + `
     <details class="capacity" data-r="capacity" hidden>
       <summary>Capacity view for this workflow</summary>
-      <div data-r="capBody"></div>
+      ` + S_CAPACITY + `
     </details>
   </section>
   <section class="handoffs" data-r="handoffSection" hidden>
@@ -831,8 +834,6 @@ const SHEET = HEAD + S_TOP + `
 // the Workflows tab's explanations, at the top of their nested tabs
 const HANDOFFS_INTRO = `<div class="intro">
   <p><b>Which agent hands work to which, and where you can save.</b> If the LLM always picks the same agent, a rule may do the job. If work goes back to an earlier agent, you pay for those steps again.</p></div>`;
-const CAPACITY_INTRO = `<div class="intro">
-  <p><b>How many LLM calls should you allow for one run?</b> <span data-r="capCover"></span> To set a rate limit, multiply this number by how many runs you expect per minute.</p></div>`;
 // the nested tabs of the Workflows tab, in order: id, label. The heat map covers every workflow, so it is there only
 // when there are several to compare (heatHtml)
 const WF_TABS = [['first', 'Do these first'], ['map', 'How your workflow runs'], ['handoffs', 'Handoffs'], ['money', 'Costs and findings'], ['heat', 'Heat map'],
@@ -872,8 +873,8 @@ const WF_SHEET = uid => `
   <div role="tabpanel" id="${uid}-heat" aria-labelledby="${uid}-tab-heat" class="nest none" data-r="nest-heat" hidden></div>
   <div role="tabpanel" id="${uid}-capacity" aria-labelledby="${uid}-tab-capacity" class="nest" data-r="nest-capacity" hidden>
     <section class="capacity" data-r="capacity" hidden>
-      <h3>Capacity</h3>` + CAPACITY_INTRO + `
-      <div data-r="capBody"></div>
+      <h3>Capacity</h3>
+      ` + S_CAPACITY + `
     </section>
   </div>
   </div></div>`;
@@ -1641,7 +1642,8 @@ function renderHead(q, g, name, meta, restored = false) {
 // gets a button that hands the host its steps and the report's workflow; without it the row says how to declare them.
 // the capacity sizing for this workflow: how many LLM calls a run
 // needs at peak, what each input rests on, and how the answer moves with the one it assumes
-const capCalls = n => n == null ? '—' : `${Number(n).toFixed(Number.isInteger(+n) ? 0 : 1)} ${+n === 1 ? 'call' : 'calls'}`;
+const wholeCalls = n => Math.max(0, Math.ceil(n - 1e-6));  // rounded up, so that a limit still covers what it says; not by a float's error
+const capCalls = n => n == null ? '—' : plural(wholeCalls(n), 'call');
 const times = v => `${+(+v).toFixed(2)}×`;
 // each input the sizing rests on, in plain words: from the traces, or set because traces can't show it
 function capInputs(f, st) {
@@ -1676,26 +1678,75 @@ function capSteady(sens, size) {
 // more than it costs and the headroom lets the size reach the peak; otherwise it can be lower, so no share is claimed
 function capCover(f) {
   const u = f?.used || {}, pct = +(/^p(\d+)$/.exec(u.demand_model || '') || [])[1];
-  if (!(u.unit_value > u.unit_cost && u.capacity_headroom >= 1)) return 'The number to plan for is below.';
-  if (u.demand_model === 'max') return 'Enough for every run in this dataset.';
-  return pct ? `Enough for about ${pct}% of your runs${pct > 50 ? ', not just the typical one' : ''}.` : 'The number to plan for is below.';
+  if (!(u.unit_value > u.unit_cost && u.capacity_headroom >= 1)) return '';
+  if (u.demand_model === 'max') return 'That covers every run in this dataset.';
+  return pct ? `That covers about ${pct}% of your runs.` : '';
 }
-function renderCapacity(q, data) {
-  const p = data.profile, f = data.formula;
-  q('capacity').hidden = !p?.x;
-  if (!p?.x) { q('capBody').innerHTML = ''; return; }
+// a workflow's three figures: what a typical run makes, the limit to allow and what the largest made; null without a size
+const capFigures = data => {
+  if (!data?.profile?.x) return null;
+  const st = data.formula?.defaults?.usage_stats || {}, seen = st.count > 0 && st.p50 != null && st.max != null;
+  return { limit: wholeCalls(data.profile.x.x), typical: seen ? wholeCalls(st.p50) : null, largest: seen ? wholeCalls(st.max) : null };
+};
+// one line per workflow, all on one scale: this report's first, then the others with the highest limits. The marks
+// differ in shape, not only in colour, and every figure is also a cell of the table. `peers`: [name, figures]
+const CAP_PEERS = 8;
+function capRange(own, peers) {
+  if (own.typical == null) return '';
+  const list = peers.filter(([, x]) => x?.typical != null).sort((a, b) => b[1].limit - a[1].limit), shown = list.slice(0, CAP_PEERS);
+  const rows = [['This workflow', own], ...shown], top = Math.max(1, ...rows.flatMap(([, x]) => [x.limit, x.largest]));
+  const at = v => `${(100 * v / top).toFixed(1)}%`;
+  // a workflow's name keeps its own short form: DISPLAY's "Agent 3" is a name this report gives
+  const display = DISPLAY;
+  DISPLAY = new Map();
+  const line = ([name, x], i) => `<tr${i ? ' class="peer"' : ''}><th scope="row">${i ? stepName(name) : name}</th>` +
+    `<td class="cap-line" aria-hidden="true"><div>${x.limit ? `<i class="fill" style="width:${at(x.limit)}"></i>` : ''}<i class="big" style="left:${at(x.largest)}"></i>` +
+    `${x.limit ? `<i class="cut" style="left:${at(x.limit)}"></i>` : ''}<i class="mid" style="left:${at(x.typical)}"></i></div></td>` +
+    `<td class="num" data-label="Typical run">${count(x.typical)}</td><td class="num cap-limit" data-label="Suggested limit">${x.limit ? count(x.limit) : '—'}</td>` +
+    `<td class="num" data-label="Largest run">${count(x.largest)}</td></tr>`;
+  const html = `<table class="cap-range"><caption>LLM calls per run</caption><thead><tr><td></td><td class="cap-line"></td><th scope="col" class="num"><i class="mid"></i> Typical run</th>` +
+    `<th scope="col" class="num"><i class="cut"></i> Suggested limit</th><th scope="col" class="num"><i class="big"></i> Largest run</th></tr></thead><tbody>${rows.map(line).join('')}</tbody></table>` +
+    (list.length > shown.length ? `<p class="why peer">${plural(list.length - shown.length, 'more workflow')} with lower limits ${list.length - shown.length === 1 ? 'isn’t' : 'aren’t'} shown.</p>` : '');
+  DISPLAY = display;
+  return html;
+}
+// each agent's own calls in such a run, most first. No limit per agent: the solve shares one total among them, so an
+// agent's part of it can be 0 although it makes calls
+function capAgents(data) {
+  const list = (data.profile.by_agent?.agents || []).filter(a => a.demand > 0).sort((a, b) => b.demand - a.demand);
+  if (list.length < 2) return '';
+  const model = data.formula?.used?.demand_model || '', busy = model === 'max' || +model.slice(1) >= 75;
+  return `<h4>Which agents make the calls${busy ? ' in a busy run' : ''}</h4>
+    <ul class="cap-agents">${list.map(a => `<li><span>${stepName(a.agent)}</span><span class="cap-bar" aria-hidden="true"><i style="width:${(100 * a.demand / list[0].demand).toFixed(1)}%"></i></span>` +
+      `<b>${capCalls(a.demand)}</b></li>`).join('')}</ul>`;
+}
+// calls a minute at the reader's own traffic: worked out here, nothing is sent
+function capRates(x, runs) {
+  const n = Number(runs), ok = String(runs).trim() !== '' && Number.isFinite(n) && n >= 0;
+  const row = (label, calls) => `<div><dt>${label}</dt><dd>${ok ? `<b>${count(wholeCalls(calls * n))}</b> calls a minute` : '—'}</dd></div>`;
+  return (x.typical == null ? '' : row('If every run is typical', x.typical)) + row('If every run reaches the limit', x.limit);
+}
+const CAP_RUNS = 10;  // the runs a minute the calculator opens with
+function renderCapacity(q, data, peers = []) {
+  const p = data.profile, f = data.formula, own = capFigures(data);
+  q('capacity').hidden = !own;
+  if (!own) { q('capTop').innerHTML = q('capBody').innerHTML = ''; return; }
+  const cover = own.limit ? capCover(f) : '';
+  q('capTop').innerHTML = `
+    <p class="cap-say">${own.limit ? `<b>Allow ${plural(own.limit, 'LLM call')} per run.</b>${cover ? ` ${cover}` : ''}`
+      : '<b>There is no limit to suggest.</b> At these settings a call isn’t worth more than it costs.'}</p>
+    ${capRange(own, peers)}
+    ${capAgents(data)}
+    ${own.limit ? `<h4>Your calls per minute</h4>
+    <div class="cap-calc"><label>Runs you expect per minute <input type="number" min="0" step="any" inputmode="decimal" value="${CAP_RUNS}"></label>
+      <dl class="cap-rate" aria-live="polite">${capRates(own, CAP_RUNS)}</dl></div>` : ''}`;
+  if (own.limit) q('capTop').querySelector('.cap-calc input').addEventListener('input', e => { q('capTop').querySelector('.cap-rate').innerHTML = capRates(own, e.target.value); });
   const st = f?.defaults?.usage_stats || {}, model = f?.used?.demand_model || f?.defaults?.demand_model || '';
   const inputs = capInputs(f, st), steady = capSteady(p.sensitivity, p.x.x), sens = steady ? '' : capSensitivity(p.sensitivity);
-  const cover = q('capCover');  // only in the Workflows tab, which explains itself
-  if (cover) cover.textContent = capCover(f);
-  const agents = (p.by_agent?.agents || []).map(a =>
-    `<tr><td>${stepName(a.agent)}</td><td class="num" data-label="Peak calls per run">${capCalls(a.demand)}</td><td class="num" data-label="Size for">${capCalls(a.x)}</td></tr>`).join('');
   q('capBody').innerHTML = `
     <p>Size this workflow for <b>${capCalls(p.x.x)}</b> per run; runs used ${capCalls(p.y?.y)} at that size.
       The peak is the ${esc(model)} of ${plural(st.count, 'run')}${st.count ? ` (median ${capCalls(st.p50)}, most ${capCalls(st.max)})` : ''}.</p>
     <p class="why">This sizes capacity only. It doesn’t change any finding or saving in this report.</p>
-    ${agents ? `<p class="why">The same sizing for each agent, for when each one has its own limit.</p>
-      <table class="tbl"><thead><tr><th>Agent</th><th class="num">Peak calls per run</th><th class="num">Size for</th></tr></thead><tbody>${agents}</tbody></table>` : ''}
     ${inputs ? `<table class="tbl"><thead><tr><th>Input</th><th>Source</th><th>How</th></tr></thead><tbody>${inputs}</tbody></table>` : ''}
     ${steady ? `<p>${steady}</p>` : ''}
     ${sens ? `<p class="why">The value of a used call can’t be seen in traces, so here is how the size moves with it.</p>
@@ -1734,7 +1785,7 @@ function wireNested(q, onShow = () => {}) {
 }
 
 // With `tabbed` (the start of its ids), the report is drawn for the dataset's Workflows tab: its parts in nested tabs (WF_SHEET)
-function renderReport(root, data, { name = '', meta = [], showEvent = null, declareReadOnly = null, restored = false, brand = false, tabbed = '', heat = '', onPart } = {}) {
+function renderReport(root, data, { name = '', meta = [], showEvent = null, declareReadOnly = null, restored = false, brand = false, tabbed = '', heat = '', peers = [], onPart } = {}) {
   root.innerHTML = tabbed ? WF_SHEET(tabbed) : SHEET;
   const q = k => root.querySelector(`[data-r="${k}"]`);
   const nest = tabbed ? wireNested(q, onPart) : null;
@@ -1825,7 +1876,7 @@ function renderReport(root, data, { name = '', meta = [], showEvent = null, decl
   };
   if (am) q('handoffs').addEventListener('click', toFinding);
 
-  renderCapacity(q, data);
+  renderCapacity(q, data, peers);
   if (nest) {
     const cap = q('wfTabs').querySelector('[data-nest="capacity"]');
     cap.hidden = q('capacity').hidden;
@@ -2867,6 +2918,7 @@ function renderOverview(root, data, { name = '', meta = [], showEvent = null, de
     q('wfPick').value = wf;
     q('wfNote').textContent = note(wf);
     nest = renderReport(q('wfReport'), data.reports[wf], { name: wf, meta: metaOf(), showEvent, declareReadOnly, restored, tabbed: 'wf', heat,
+      peers: names.filter(n => n !== wf).map(n => [n, capFigures(data.reports[n])]),
       // the heat map is about every workflow, so the picker steps aside while it is open
       onPart: id => { part = id; q('wfPickRow').hidden = id === 'heat'; tellNav(); } });
   };
@@ -2898,6 +2950,9 @@ function renderOverview(root, data, { name = '', meta = [], showEvent = null, de
       for (const wf of list) renderReport(q(key(wf)), data.reports[wf], { name: wf, meta: metaOf(), showEvent, declareReadOnly, restored, tabbed: key(wf) });
     }
     DISPLAY = display;
+    const how = [...q('viewWorkflows').querySelectorAll('details.cap-how:not([open])')];  // the capacity method too
+    how.forEach(d => { d.open = true; });
+    folds.push(...how);
     if (names.length < 2) return;
     // a workflow's report runs over several pages: each of its headings says whose it is
     for (const wf of names) q(wf === current ? 'wfReport' : `paper-${names.indexOf(wf)}`).querySelectorAll('.nest h3').forEach(h => { h.dataset.wf = wf.replace(HASH, '$1'); });

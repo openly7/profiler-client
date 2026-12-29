@@ -35,13 +35,15 @@ let input = ''; process.stdin.on('data', d => { input += d; }).on('end', () => {
   if (process.argv[3]) slots.get('steps').on.click({ target: { closest: () => ({ dataset: { declare: '0' } }) } });
   // CLICK: a button's dataset to click in the steps table, after the first draw
   if (process.env.CLICK) slots.get('steps').on.click({ target: { closest: () => ({ dataset: JSON.parse(process.env.CLICK) }) } });
+  // TYPED: runs a minute typed into the capacity calculator
+  if (process.env.TYPED != null) slots.get('capTop').querySelector('.cap-calc input').on.input({ target: { value: process.env.TYPED } });
   console.log(JSON.stringify({ ...Object.fromEntries([...slots].map(([k, e]) => [k, text(e)])), declared }));
 });
 """
 
 
-def _render(report: dict, *host: str, click: dict | None = None) -> dict:
-    env = {**os.environ, "CLICK": json.dumps(click)} if click else None
+def _render(report: dict, *host: str, click: dict | None = None, typed: str | None = None) -> dict:
+    env = {**os.environ, **({"CLICK": json.dumps(click)} if click else {}), **({"TYPED": typed} if typed is not None else {})}
     out = subprocess.run(["node", "-e", HARNESS, str(JS), *host], input=json.dumps(report), capture_output=True,
                          text=True, check=True, env=env, encoding="utf-8")
     return json.loads(out.stdout)
@@ -367,6 +369,9 @@ def test_the_rows_for_print_are_hidden_on_screen():
     assert "@media screen { .sheet .allfind tr.print-row { display: none; } }" in css
 
 
+BY_AGENT = {"mode": "multi_agent", "agents": [{"agent": "kyc", "demand": 3.0, "x": 3.0}, {"agent": "sup", "demand": 5.0, "x": 5.0}]}
+
+
 def _capacity(report: dict, by_agent=None) -> dict:
     report["profile"] = {"x": {"x": 4.0}, "y": {"y": 4.0}, "by_agent": by_agent, "sensitivity": [
         {"ratio": 1.0, "x": {"x": -0.0}}, {"ratio": 1.5, "x": {"x": 4.0}}, {"ratio": 2.0, "x": {"x": 4.0}}]}
@@ -412,27 +417,109 @@ def test_capacity_sizes_that_repeat_are_merged_into_one_row():
     assert "holds whether" not in _render(report)["capBody"]
 
 
-def test_the_capacity_tab_claims_a_share_of_runs_only_when_the_size_is_that_peak():
-    def cover(**used):
+def test_the_capacity_answer_claims_a_share_of_runs_only_when_the_size_is_that_peak():
+    def answer(**used):
         report = _capacity(_report())
         report["formula"]["used"].update(used)
-        return _render(report)["capCover"]
-    assert cover() == "Enough for about 95% of your runs, not just the typical one."
-    assert cover(demand_model="p50") == "Enough for about 50% of your runs."
-    assert cover(demand_model="max") == "Enough for every run in this dataset."
+        return re.search(r'<p class="cap-say">(.*?)</p>', _render(report)["capTop"])[1]
+    allow = "<b>Allow 4 LLM calls per run.</b>"
+    assert answer() == f"{allow} That covers about 95% of your runs."
+    assert answer(demand_model="p50") == f"{allow} That covers about 50% of your runs."
+    assert answer(demand_model="max") == f"{allow} That covers every run in this dataset."
     for used in ({"unit_value": 0.01}, {"capacity_headroom": 0.5}, {"demand_model": None}):  # the size can be under the peak
-        assert cover(**used) == "The number to plan for is below."
+        assert answer(**used) == allow
 
 
-def test_the_capacity_view_splits_a_multi_agent_workflow_by_agent():
-    by_agent = {"mode": "multi_agent", "agents": [{"agent": "kyc", "demand": 3.0, "x": 3.0},
-                                                  {"agent": "sup", "demand": 5.0, "x": 5.0}]}
-    body = _render(_capacity(_report(), by_agent))["capBody"]
-    assert "Peak calls per run" in body and "kyc" in body and "5 calls" in body
+def _range(top: str) -> list[list[str]]:
+    """Each line of the calls-per-run graph: its name, then the figures printed beside it."""
+    body = re.search(r'<table class="cap-range">.*?<tbody>(.*?)</tbody>', top, re.DOTALL)[1]
+    return [[re.search(r'<th scope="row">(.*?)</th>', r)[1], *re.findall(r'<td class="num[^>]*>(.*?)</td>', r)] for r in body.split("<tr")[1:]]
+
+
+def test_the_capacity_answer_comes_before_the_method_and_in_plain_words():
+    page = _render(_capacity(_report(), BY_AGENT))
+    for term in ("p95", "headroom", "used call", "median", "Assumed"):
+        assert term not in page["capTop"], term
+    assert "p95" in page["capBody"]
+    said = re.findall(r"<p[ >].*?</p>", page["capTop"], re.DOTALL)
+    assert len(said) == 1 and re.sub("<[^>]+>", "", said[0]).count(".") == 2  # one line, two sentences
+    src = JS.read_text(encoding="utf-8")
+    assert '<details class="cap-how"><summary>How this was worked out</summary><div data-r="capBody">' in src  # closed
+    assert src.count("` + S_CAPACITY + `") == 2  # the single report and the Workflows tab
+
+
+def test_the_capacity_graph_shows_typical_limit_and_largest_with_their_numbers():
+    top = _render(_capacity(_report()))["capTop"]
+    assert _range(top) == [["This workflow", "3", "4", "6"]]
+    for mark, at in (("mid", "50.0%"), ("cut", "66.7%"), ("big", "100.0%")):
+        assert f'<i class="{mark}" style="left:{at}"></i>' in top  # on one scale, the largest run at its end
+    assert [label in top for label in ("Typical run", "Suggested limit", "Largest run")] == [True] * 3
+    assert 'class="cap-line" aria-hidden="true"' in top  # a screen reader gets the numbers, not the drawing
+
+
+def test_a_capacity_limit_is_a_whole_call_rounded_up():
+    for solved, limit in ((110.4, "111"), (4.0000000001, "4"), (0.2, "1")):
+        report = _capacity(_report())
+        report["profile"]["x"] = {"x": solved}
+        page = _render(report)
+        assert f"Allow {limit} LLM call{'' if limit == '1' else 's'} per run." in page["capTop"]
+        assert _range(page["capTop"])[0][2] == limit
+        assert f"<b>{limit} call{'' if limit == '1' else 's'}</b> per run" in page["capBody"]
+
+
+def test_each_agents_calls_are_bars_most_first_and_none_is_given_a_limit():
+    by_agent = {"agents": [{"agent": "kyc", "demand": 3.0, "x": 0.0}, {"agent": "sup", "demand": 6.0, "x": 4.0},
+                           {"agent": "idle", "demand": 0.0, "x": 0.0}]}
+    page = _render(_capacity(_report(), by_agent))
+    bars = re.findall(r'<li><span><span class="step">(.*?)</span>.*?width:([\d.]+)%.*?<b>(.*?)</b></li>', page["capTop"])
+    assert bars == [("sup", "100.0", "6 calls"), ("kyc", "50.0", "3 calls")]  # kyc's share of the solve is 0: not shown
+    assert "in a busy run" in page["capTop"] and "0 calls" not in page["capTop"] + page["capBody"]
+    typical = _capacity(_report(), by_agent)
+    typical["formula"]["used"]["demand_model"] = "p50"
+    assert "in a busy run" not in _render(typical)["capTop"]
+    one = {"agents": by_agent["agents"][:1]}
+    assert "cap-agents" not in _render(_capacity(_report(), one))["capTop"]  # one agent: nothing to split
+
+
+def test_the_capacity_calculator_turns_runs_a_minute_into_calls_a_minute():
+    def rates(typed=None):
+        out = _render(_capacity(_report()), typed=typed)["capTop"]
+        out = out if typed is None else out[out.index("</dl></div>") + len("</dl></div>"):]  # what typing drew again
+        return re.findall(r"<dt>(.*?)</dt><dd>(.*?)</dd>", out)
+    assert rates() == [("If every run is typical", "<b>30</b> calls a minute"), ("If every run reaches the limit", "<b>40</b> calls a minute")]
+    assert [v for _, v in rates("2.5")] == ["<b>8</b> calls a minute", "<b>10</b> calls a minute"]  # whole calls, rounded up
+    assert [v for _, v in rates("500")] == ["<b>1,500</b> calls a minute", "<b>2,000</b> calls a minute"]
+    for typed in ("", "-1", "abc"):
+        assert [v for _, v in rates(typed)] == ["—", "—"]
+
+
+def test_capacity_with_no_limit_or_no_run_figures_still_reads_correctly():
+    report = _capacity(_report())
+    report["profile"]["x"] = {"x": -0.0}
+    top = _render(report)["capTop"]
+    assert "There is no limit to suggest." in top and "Allow" not in top and "cap-calc" not in top
+    assert _range(top) == [["This workflow", "3", "—", "6"]] and 'class="cut" style' not in top
+    report = _capacity(_report())
+    del report["formula"]["defaults"]["usage_stats"]
+    top = _render(report)["capTop"]
+    assert "Allow 4 LLM calls per run." in top and "cap-range" not in top and "If every run is typical" not in top
+    assert "undefined" not in top and "NaN" not in top
+
+
+def test_the_capacity_graphs_follow_the_theme_the_phone_and_paper():
+    css = (JS.parent / "report.css").read_text(encoding="utf-8")
+    rules = css[css.index(".sheet .cap-say {"):css.index("\n}", css.index(".sheet .capacity p.peer"))]
+    assert not re.search(r"#[0-9a-fA-F]{3,8}\b|rgb", rules)  # colours come from the theme, so dark mode has its own
+    assert "@media (max-width: 700px)" in rules and "content: attr(data-label)" in rules
+    assert "print-color-adjust: exact" in rules
+    # the three marks differ in shape, not only in colour
+    assert "i.mid { width: 14px; height: 14px; border-radius: 50%" in rules and "i.cut { width: 6px; height: 24px" in rules
+    assert re.search(r"i\.big \{[^}]*rotate\(45deg\)", rules)
 
 
 def test_a_result_without_a_capacity_solve_has_no_capacity_view():
-    assert _render(_report())["capBody"] == ""
+    page = _render(_report())
+    assert page["capBody"] == page["capTop"] == ""
 
 
 def _linked_report(parent_by):

@@ -342,6 +342,60 @@
 .sheet details.capacity { margin-top:16px }
 .sheet details.capacity > summary { cursor:pointer; color:var(--carbon); text-decoration:underline; text-underline-offset:3px; min-height:44px; display:flex; align-items:center }
 .sheet details.capacity .tbl { margin:8px 0 }
+.sheet .cap-say { font-size: 20px; line-height: 1.4; margin: 8px 0 20px; max-width: 60ch; }
+.sheet .capacity h4 { margin: 28px 0 10px; }
+/* calls per run: a line per workflow with three marks, each a shape of its own (dot, upright bar, diamond) */
+.sheet .cap-range { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 15px; }
+.sheet .cap-range caption { text-align: left; font-weight: 600; margin-bottom: 4px; }
+.sheet .cap-range th { text-align: left; font-weight: 400; padding: 10px 16px 10px 0; overflow-wrap: anywhere; }
+.sheet .cap-range thead th { color: var(--ink-2); font-size: 14px; }
+.sheet .cap-range thead i { position: static; display: inline-block; transform: none; vertical-align: -2px; margin-right: 2px; }
+.sheet .cap-range thead i.big { transform: rotate(45deg); vertical-align: 0; margin-right: 4px; }
+.sheet .cap-range .num { text-align: right; padding-left: 14px; padding-right: 0; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sheet .cap-range tbody tr:first-child th, .sheet .cap-range .cap-limit { font-weight: 700; }
+.sheet .cap-range tbody tr + tr > * { border-top: 1px solid var(--rule); }
+.sheet .cap-range .cap-line { padding: 0 8px; }
+.sheet .cap-range thead td:first-child { width: 26%; }
+.sheet .cap-range thead .num { width: 98px; white-space: normal; vertical-align: bottom; }
+.sheet .cap-line div { position: relative; height: 28px; }
+.sheet .cap-line div::before { content: ""; position: absolute; left: 0; right: 0; top: 11px; height: 6px; border-radius: 3px; background: var(--rule); }
+.sheet .cap-range i { position: absolute; top: 14px; transform: translate(-50%, -50%); box-sizing: border-box; }
+.sheet .cap-range i.fill { left: 0; height: 6px; border-radius: 3px; background: var(--o7-accent-mid); transform: translateY(-50%); }
+.sheet .cap-range i.mid { width: 14px; height: 14px; border-radius: 50%; background: var(--sheet); border: 3px solid var(--carbon); }
+.sheet .cap-range i.cut { width: 6px; height: 24px; border-radius: 2px; background: var(--ink); }
+.sheet .cap-range thead i.cut { height: 14px; }
+.sheet .cap-range i.big { width: 11px; height: 11px; background: var(--ink-2); transform: translate(-50%, -50%) rotate(45deg); }
+.sheet .cap-agents { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; font-size: 15px; }
+.sheet .cap-agents li { display: grid; grid-template-columns: minmax(0, 30%) minmax(0, 1fr) 90px; gap: 14px; align-items: center; }
+.sheet .cap-agents li > :first-child { overflow-wrap: anywhere; }
+.sheet .cap-agents b { text-align: right; font-variant-numeric: tabular-nums; }
+.sheet .cap-bar i { display: block; height: 14px; min-width: 3px; border-radius: 3px; background: var(--carbon); }
+.sheet .cap-calc { display: flex; flex-wrap: wrap; gap: 14px 40px; align-items: end; }
+.sheet .cap-calc label { display: grid; gap: 6px; font-size: 15px; }
+.sheet .cap-calc input { width: 140px; min-height: 44px; font: 600 17px var(--mono); padding: 8px 10px; border: 1px solid var(--edge, var(--ink-2)); border-radius: 8px; background: var(--paper); color: var(--ink); }
+.sheet .cap-rate { display: flex; flex-wrap: wrap; gap: 14px 40px; margin: 0; }
+.sheet .cap-rate dt { color: var(--ink-2); font-size: 14px; }
+.sheet .cap-rate dd { margin: 0; }
+.sheet .cap-rate b { font-size: 22px; font-variant-numeric: tabular-nums; }
+.sheet .cap-how { margin-top: 24px; }
+.sheet .cap-how > summary { cursor: pointer; color: var(--carbon); min-height: 44px; line-height: 44px; }
+@media (max-width: 700px) {
+  .sheet .cap-range thead { display: none; }
+  .sheet .cap-range, .sheet .cap-range caption, .sheet .cap-range tbody { display: block; }
+  .sheet .cap-range tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 10px 0; }
+  .sheet .cap-range tbody tr + tr { border-top: 1px solid var(--rule); }
+  .sheet .cap-range tbody tr + tr > * { border-top: 0; }
+  .sheet .cap-range tbody th, .sheet .cap-range tbody .cap-line { grid-column: 1 / -1; width: auto; padding-top: 0; padding-bottom: 4px; }
+  .sheet .cap-range tbody .num { text-align: left; padding: 0 6px 0 0; white-space: normal; }
+  .sheet .cap-range tbody .num::before { content: attr(data-label); display: block; font-weight: 400; font-size: 13px; color: var(--ink-2); }
+  .sheet .cap-agents li { grid-template-columns: minmax(0, 1fr) auto; gap: 2px 14px; }
+  .sheet .cap-agents .cap-bar { grid-column: 1 / -1; grid-row: 2; }
+}
+@media print {
+  .sheet .cap-range .peer, .sheet .capacity p.peer { display: none; }  /* each workflow prints its own */
+  .sheet .cap-range, .sheet .cap-agents li, .sheet .cap-calc { break-inside: avoid; }
+  .sheet .cap-range i, .sheet .cap-line div::before, .sheet .cap-bar i { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
 
 /* Openly7 brand: shown when the host asks (profiler-client open and app); the Openly7 site has its own */
 .sheet .brandbar { display: flex; align-items: center; gap: 10px; margin: -6px 0 18px; padding-bottom: 12px; border-bottom: 1px solid var(--rule); flex-wrap: wrap; }
