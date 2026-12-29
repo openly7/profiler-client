@@ -1326,13 +1326,32 @@ function placeLabels(labels, L, lines) {
     const along = l.back ? uprights(l.pts).flatMap(([len, x, y1, y2]) => Array.from({ length: Math.floor(len / 4) + 1 }, (_, i) =>
       ({ ...l, x: x + 6, y: Math.min(y1, y2) + 4 * i }))).filter(s => clear(s, 2)) : [];
     if (along.length) return least(along, s => Math.abs(s.y - l.y));
-    const words = l.away || l.words, spots = [];
-    const own = stretches(l.pts), others = lines.filter(p => p !== l.pts).flatMap(stretches);
-    for (let y = 12; y < L.height; y += 4) for (let x = 4; x < L.width; x += 4) spots.push({ ...l, words, x, y, end: false });
-    return least(spots.filter(s => clear(s, 4)), s => {
-      const r = rect(s);
-      return Math.min(...own.map(o => far(r, o))) + 60 * (own.filter(o => hit(r, o, 2)).length + others.filter(o => hit(r, o, 10)).length);
-    });
+    const words = l.away || l.words, own = stretches(l.pts), others = lines.filter(p => p !== l.pts).flatMap(stretches);
+    // outwards from the link, so that the search ends once everything left is further away than the best spot
+    const reach = [0, 1, 2, 3].map(i => (i < 2 ? Math.min : Math.max)(...own.map(o => o[i])));
+    const [ox, oy, ow, oh] = rect({ ...l, words, x: 0, y: 0, end: false });
+    const away = (from, size, lo, hi, end, start) => Array.from({ length: Math.ceil((end - start) / 4) }, (_, i) => start + 4 * i)
+      .map(v => [Math.max(0, v + from - hi, lo - v - size), v]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const ys = away(oy, oh, reach[1], reach[3], L.height, 12), xs = away(ox, ow, reach[0], reach[2], L.width, 4);
+    let best = Infinity, spot = null;
+    for (const [dy, y] of ys) {
+      if (dy > best) break;
+      if (y + oy < 0 || y + oh > L.height) continue;
+      const row = [0, y + oy, L.width, y + oh], level = taken.filter(b => hit(row, b, 4));  // only what this row can meet
+      const mine = own.filter(o => hit(row, o, 2)), theirs = others.filter(o => hit(row, o, 10));
+      for (const [dx, x] of xs) {
+        if (Math.hypot(dx, dy) > best) break;
+        const r = [x + ox, y + oy, x + ow, y + oh];
+        if (r[2] > L.width || level.some(b => hit(r, b, 4))) continue;
+        let cost = 0;
+        for (const o of mine) if (hit(r, o, 2)) cost += 60;
+        for (const o of theirs) if (hit(r, o, 10)) cost += 60;
+        if (cost + Math.hypot(dx, dy) > best) continue;
+        cost += Math.min(...own.map(o => far(r, o)));
+        if (cost < best || (cost === best && (y < spot.y || (y === spot.y && x < spot.x)))) [best, spot] = [cost, { ...l, words, x, y, end: false }];  // a tie: the topmost, then leftmost
+      }
+    }
+    return spot;
   };
   const put = l => { if (l) taken.push(rect(l)); return l; };
   // those that fit where they were asked for keep their place; the others then go round them
