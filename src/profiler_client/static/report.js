@@ -1309,7 +1309,9 @@ const uprights = pts => pts.slice(1).map((p, i) => [Math.abs(p[1] - pts[i][1]), 
 // With no clear room anywhere a label is left out: the link's tooltip and the details panel still tell of it
 const AM_LINE = 14, AM_CHAR = 7.3;  // the labels' line height and character width (12px mono)
 function placeLabels(labels, L, lines) {
-  const taken = [...L.boxes, ...L.frames].map(b => [b.x, b.y, b.x + b.w, b.y + b.h]);
+  const area = b => [b.x, b.y, b.x + b.w, b.y + b.h];
+  // a label on its own line may cross a "run together" frame, but not its title; one moved away stays out of frames
+  const frames = L.frames.map(area), taken = [...L.boxes.map(area), ...L.frames.map(f => [f.x + 8, f.y + f.h - 17, f.x + 8 + AM_CHAR * 12, f.y + f.h - 2])];
   const rect = l => {
     const w = AM_CHAR * Math.max(...l.words.map(s => s.length)), x = l.end ? l.x - w : l.x;
     return [x, l.y - 11, x + w, l.y + 4 + AM_LINE * (l.words.length - 1)];
@@ -1337,7 +1339,7 @@ function placeLabels(labels, L, lines) {
     for (const [dy, y] of ys) {
       if (dy > best) break;
       if (y + oy < 0 || y + oh > L.height) continue;
-      const row = [0, y + oy, L.width, y + oh], level = taken.filter(b => hit(row, b, 4));  // only what this row can meet
+      const row = [0, y + oy, L.width, y + oh], level = [...taken, ...frames].filter(b => hit(row, b, 4));  // only what this row can meet
       const mine = own.filter(o => hit(row, o, 2)), theirs = others.filter(o => hit(row, o, 10));
       for (const [dx, x] of xs) {
         if (Math.hypot(dx, dy) > best) break;

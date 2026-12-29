@@ -773,6 +773,20 @@ def test_a_forward_links_label_that_has_to_move_says_where_its_link_goes():
 def test_a_link_label_with_no_clear_room_is_left_out_not_printed_over_a_box():
     report = _report()
     layout = report["graph"]["agent_graph"]["layout"]
-    layout["frames"] = [{"id": "together:0", "x": 0, "y": 0, "w": layout["width"], "h": layout["height"], "agents": []}]
+    layout["boxes"][0].update(x=0, y=0, w=layout["width"], h=layout["height"])
     page = _render(report)["map"]
     assert 'class="edge' in page and 'class="edge-n"' not in page
+
+
+def test_a_link_label_that_crosses_a_run_together_frame_stays_unless_it_covers_the_title():
+    report = _report()
+    layout = report["graph"]["agent_graph"]["layout"]
+    frame = {"id": "together:0", "x": 0, "y": 0, "w": layout["width"], "h": layout["height"], "agents": []}
+
+    def drawn(frames):
+        layout["frames"] = frames
+        return re.findall(r'<text class="edge-n".*?</text>', _render(report)["map"])
+    alone = drawn([])
+    assert alone and drawn([frame]) == alone  # every label is inside this frame, and none has to move for it
+    x, y = map(float, re.search(r'x="([\d.]+)" y="([\d.]+)"', alone[0]).groups())
+    assert drawn([{**frame, "x": x - 8, "y": y - 40, "w": 160, "h": 46}])[0] != alone[0]  # its title is right there
