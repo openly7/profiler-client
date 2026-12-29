@@ -3,4 +3,4 @@
 Only ``profiler-client app`` opens a network connection. ``prepare``,
 ``validate`` and ``inspect`` work offline, and the tests prove it.
 """
-__version__ = "0.63.0"
+__version__ = "0.64.0"
