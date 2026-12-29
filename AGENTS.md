@@ -48,6 +48,13 @@ logs. Never put server code, secrets, real traces or personal data in them.
 - Run the tests with every change. If they fail, fix the cause and run them
   again, at most 3 rounds; then stop and report what still fails. Never skip,
   xfail, loosen or delete a test to get green.
+- Every change checks the docs: read `README.md` and the guides in `docs/` for
+  what the change makes wrong or leaves out, and update them in the same PR.
+  `docs-check` (`scripts/docs_check.py`) fails a PR that changes something
+  users notice and none of them, unless the PR description has the line
+  `Docs: no update needed, because <reason>`. If the change also makes a page
+  of openly7.com/docs wrong, say so in the PR: the owner updates the site
+  with the release.
 - Commits end with the agent's own line: Claude Code
   `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`, Codex
   `Co-Authored-By: Codex <noreply@openai.com>`.
@@ -81,5 +88,8 @@ For every reviewer: the review workflow, the Codex GitHub review, and
   without the owner's OK; no secrets or personal data; no network call where
   there was none; the tests prove what the issue asks and none was skipped or
   weakened; it still runs on Python 3.10 and on Windows.
+- Docs, on every PR, whatever `docs-check` says: a line in `README.md` or
+  `docs/` that the change makes wrong, or a `Docs: no update needed` reason
+  that isn't true, is a finding. Name the file and the line.
 - Report only real findings, each with file, line and a concrete failure.
   Blocking first. If there are none, say so in one line.
