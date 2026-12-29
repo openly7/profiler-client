@@ -45,9 +45,11 @@ def test_the_pages_have_the_sites_colours_and_font_and_load_nothing(pages):
         assert "<!-- page" not in page and "/* page.js */" not in page
 
 
-def test_the_menu_keeps_no_name_and_stores_nothing():
+def test_the_menu_keeps_no_name_and_stores_only_that_it_was_closed():
     js = (STATIC / "page.js").read_text(encoding="utf-8")
-    for banned in ("localStorage", "sessionStorage", "document.cookie", "fetch(", "XMLHttpRequest", "sendBeacon"):
+    assert re.findall(r"localStorage[^;]*", js) == ["localStorage.getItem(MENU_KEY) === 'closed'", "localStorage.setItem(MENU_KEY, 'closed')",
+                                                  "localStorage.removeItem(MENU_KEY)"]
+    for banned in ("sessionStorage", "document.cookie", "fetch(", "XMLHttpRequest", "sendBeacon"):
         assert banned not in js
     # an entry of the browser's history says where in the report, by position, and leaves the address as it is
     assert "history[how]({ place: now }, '')" in js
