@@ -57,10 +57,11 @@ Or download the wheel and its checksum from
 work on the client itself, install it from a clone (see Development).
 
 **Hardware:** a 64-bit processor, 4 GB of memory and 1 GB of free disk space. For traces
-over 50 MB, 8 GB of memory, and over 150 MB, 16 GB (those need `prepare --max-mb 300` when the
-prepared copy passes the upload limit). Preparing traces on the `app` page on
-Linux took 1.2 GB of memory for 58 MB, 3 GB for 143 MB and 6 GB for 287 MB, and the prepared copy was about twice their size (it depends on the traces). The memory of the whole
-computer is an estimate, with room for the system and a browser.
+over 50 MB, 8 GB of memory, and over 150 MB, 16 GB (those need `prepare --max-mb 300` when
+the prepared copy passes the upload limit). Preparing traces on the `app` page on Linux took
+1.2 GB of memory for 58 MB, 3 GB for 143 MB and 6 GB for 287 MB, and the prepared copy was
+about twice their size (it depends on the traces). The memory of the whole computer is an
+estimate, with room for the system and a browser.
 
 ## Use
 
@@ -121,7 +122,7 @@ it, and one no price covers is counted (named with `--names`).
 grades below B. `prepare` prints the same summary when it finishes.
 
 The server refuses a prepared file over its upload cap, and `prepare` makes
-the file about twice the size of the raw traces. `prepare --max-mb N`
+the file about 1.8 times the size of the raw traces. `prepare --max-mb N`
 keeps the output to N MB: for each workflow it keeps the newest whole runs
 that fit and drops the older ones, never cutting a run in half (the analysis
 looks for repeats across runs, and half a run gives false sequences), then
