@@ -215,7 +215,9 @@ In your own agents' traces, the workflow, agent, node and tool names are
 words you chose, so by default they are pseudonyms too, and the report shows
 `h:…`. With `--keep-names` they stay readable, so findings are easier to act
 on. Only single-word names (`fetch_diff`, `billing/nightly`) are kept; a
-sentence or anything with spaces stays a pseudonym. Inputs, outputs, ids,
+sentence or anything with spaces stays a pseudonym. A decision's selection or
+a trigger is kept only when it is one of those names (`fetch_diff`); any other
+word, such as the answer `refund`, stays a pseudonym. Inputs, outputs, ids,
 commands and script names are never kept. Every kept name is listed under
 `kept_names` in the manifest: check it with `inspect` before you send the
 dataset. The lint accepts no other names.

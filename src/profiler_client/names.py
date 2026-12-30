@@ -15,6 +15,10 @@ manifest, so ``inspect`` shows exactly which ones would leave the machine,
 and the lint accepts only those.
 
 Contents -- inputs, outputs, ids, commands, script names -- are never kept.
+A decision's selection and a trigger may be either: the name of a step, or
+the model's answer in one word (``refund``). They are written as pseudonyms
+(``choice``), and only those that name a step of the same dataset are put in
+clear afterwards (``show_steps``).
 
 An event log's input is written one pseudonym per field (``input_fields``),
 so the profiler can tell which field decides an answer. For ``open`` only,
@@ -79,6 +83,8 @@ class Names:
         self.llm_inputs = llm_inputs
         self.kept: set[str] = set()
         self.seen: dict[str, str] = {}
+        # word -> pseudonym: selections and triggers that may turn out to name a step
+        self._choices: dict[str, str] = {}
         # field -> {pseudonym: value}, or None once the field has too many values
         self._values: dict[str, dict[str, str] | None] = {}
 
@@ -102,9 +108,37 @@ class Names:
             return value
         return self._named(domain, value)
 
-    def steps(self, value: str, sep: str) -> str:
-        """Several step names joined by ``sep`` (``a+b``, ``a + b``)."""
-        return sep.join(self.step(part.strip()) for part in value.split(sep.strip()))
+    def choice(self, value: str, sep: str) -> str:
+        """A selection or a trigger, its parts joined by ``sep`` (``a+b``,
+        ``a + b``): each a pseudonym, even with ``--keep-names``, until
+        ``show_steps`` finds that it names a step."""
+        return sep.join(self._choice(part.strip()) for part in value.split(sep.strip()))
+
+    def _choice(self, word: str) -> str:
+        if word in self._choices:  # a log repeats few words many times
+            return self._choices[word]
+        token = self._named("name", word)
+        if self.keep and KEEPABLE.fullmatch(word):
+            self._choices[word] = token
+        return token
+
+    def show_steps(self, events: list[dict]) -> None:
+        """With ``--keep-names``, put a selection or a trigger of ``events``
+        in clear when it is the kept name of a workflow, agent, node or tool
+        in them, so it still matches that step. Any other word is an answer
+        of the model and stays a pseudonym."""
+        if not self._choices:
+            return
+        steps = {n for e in events
+                 for n in (e["workflow"], e.get("agent"), e["node"], (e.get("tool") or {}).get("name"))} & self.kept
+        shown = {token: word for word, token in self._choices.items() if word in steps}
+        if not shown:
+            return
+        for e in events:
+            if e.get("decision"):
+                e["decision"]["selected"] = "+".join(shown.get(p, p) for p in e["decision"]["selected"].split("+"))
+            if e.get("trigger"):
+                e["trigger"] = " + ".join(shown.get(p, p) for p in e["trigger"].split(" + "))
 
     def conversation(self) -> Conversation:
         return Conversation(self.llm_inputs)

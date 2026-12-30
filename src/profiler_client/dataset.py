@@ -285,6 +285,8 @@ def convert_files(paths: list[Path], names: Names, skip: frozenset[str] = SPARE,
     intake.left_out = [(paths[i], dropped[i].code, dropped[i].message) for i in sorted(dropped)]
     if dropped and not parts:
         raise dropped[min(dropped)]
+    if len(parts) > 1:  # a choice may name a step that only another file has
+        names.show_steps([event for part in parts for event in part.conversion.events])
     where: dict[str, int] = {}
     more: set[str] = set()
     for part in parts:
