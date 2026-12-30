@@ -16,7 +16,7 @@ use the [`mcp` command](#ask-your-coding-agent-about-a-report)). Install a relea
 GitHub and check the version:
 
 ```
-pip install https://github.com/openly7/profiler-client/archive/refs/tags/v0.64.0.tar.gz
+pip install https://github.com/openly7/profiler-client/archive/refs/tags/v0.65.0.tar.gz
 profiler-client --version
 ```
 
