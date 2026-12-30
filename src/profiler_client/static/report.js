@@ -806,12 +806,15 @@ const S_GAPS = `
     <dl class="gaps" data-r="gaps"></dl>`;
 const SHARE_WHY = 'Share: of the runs that reach where the handoff starts. A route under 10% of runs is not drawn on the map.';
 
+// the answer and its graphs, then the method, closed until the reader opens it
+const S_CAPACITY = `<div data-r="capTop"></div>
+      <details class="cap-how"><summary>How this was worked out</summary><div data-r="capBody"></div></details>`;
 const SHEET = HEAD + S_TOP + `
   <section class="map">
     <h3>How your workflow runs</h3>` + S_MAP + `
     <details class="capacity" data-r="capacity" hidden>
       <summary>Capacity view for this workflow</summary>
-      <div data-r="capBody"></div>
+      ` + S_CAPACITY + `
     </details>
   </section>
   <section class="handoffs" data-r="handoffSection" hidden>
@@ -831,8 +834,6 @@ const SHEET = HEAD + S_TOP + `
 // the Workflows tab's explanations, at the top of their nested tabs
 const HANDOFFS_INTRO = `<div class="intro">
   <p><b>Which agent hands work to which, and where you can save.</b> If the LLM always picks the same agent, a rule may do the job. If work goes back to an earlier agent, you pay for those steps again.</p></div>`;
-const CAPACITY_INTRO = `<div class="intro">
-  <p><b>How many LLM calls should you allow for one run?</b> <span data-r="capCover"></span> To set a rate limit, multiply this number by how many runs you expect per minute.</p></div>`;
 // the nested tabs of the Workflows tab, in order: id, label. The heat map covers every workflow, so it is there only
 // when there are several to compare (heatHtml)
 const WF_TABS = [['first', 'Do these first'], ['map', 'How your workflow runs'], ['handoffs', 'Handoffs'], ['money', 'Costs and findings'], ['heat', 'Heat map'],
@@ -872,8 +873,8 @@ const WF_SHEET = uid => `
   <div role="tabpanel" id="${uid}-heat" aria-labelledby="${uid}-tab-heat" class="nest none" data-r="nest-heat" hidden></div>
   <div role="tabpanel" id="${uid}-capacity" aria-labelledby="${uid}-tab-capacity" class="nest" data-r="nest-capacity" hidden>
     <section class="capacity" data-r="capacity" hidden>
-      <h3>Capacity</h3>` + CAPACITY_INTRO + `
-      <div data-r="capBody"></div>
+      <h3>Capacity</h3>
+      ` + S_CAPACITY + `
     </section>
   </div>
   </div></div>`;
@@ -1299,6 +1300,68 @@ function agentMapModel(data) {
            uncosted: uncostedCalls([data]) };
 }
 
+// a route's upright stretches, the longest first: [length, x, from y, to y]
+const uprights = pts => pts.slice(1).map((p, i) => [Math.abs(p[1] - pts[i][1]), p[0], pts[i][1], p[1]])
+  .filter(([len, x], i) => len && x === pts[i][0]).sort((a, b) => b[0] - a[0]);
+
+// puts each link's label where it covers no box and no other label: where it was asked for; else, for a link back,
+// further along an upright stretch of its own line; else in the nearest clear room, in the words of `away`, which say
+// whose it is. `lines`: every route's points; a moved label keeps off them, so it isn't read as another link's.
+// With no clear room anywhere a label is left out: the link's tooltip and the details panel still tell of it
+const AM_LINE = 14, AM_CHAR = 7.3;  // the labels' line height and character width (12px mono)
+function placeLabels(labels, L, lines) {
+  const area = b => [b.x, b.y, b.x + b.w, b.y + b.h];
+  // a label on its own line may cross a "run together" frame, but not its title; one moved away stays out of frames
+  const frames = L.frames.map(area), taken = [...L.boxes.map(area), ...L.frames.map(f => [f.x + 8, f.y + f.h - 17, f.x + 8 + AM_CHAR * 12, f.y + f.h - 2])];
+  const rect = l => {
+    const w = AM_CHAR * Math.max(...l.words.map(s => s.length)), x = l.end ? l.x - w : l.x;
+    return [x, l.y - 11, x + w, l.y + 4 + AM_LINE * (l.words.length - 1)];
+  };
+  const hit = (a, b, by = 0) => a[0] < b[2] + by && b[0] < a[2] + by && a[1] < b[3] + by && b[1] < a[3] + by;
+  const stretches = pts => pts.slice(1).map(([x, y], i) => [Math.min(x, pts[i][0]), Math.min(y, pts[i][1]), Math.max(x, pts[i][0]), Math.max(y, pts[i][1])]);
+  const clear = (l, by) => {
+    const r = rect(l);
+    return r[0] >= 0 && r[1] >= 0 && r[2] <= L.width && r[3] <= L.height && !taken.some(b => hit(r, b, by));
+  };
+  const far = (a, b) => Math.hypot(Math.max(0, a[0] - b[2], b[0] - a[2]), Math.max(0, a[1] - b[3], b[1] - a[3]));
+  const least = (spots, cost) => spots.reduce((best, l) => { const c = cost(l); return !best || c < best[0] ? [c, l] : best; }, null)?.[1];
+  const move = l => {
+    const along = l.back ? uprights(l.pts).flatMap(([len, x, y1, y2]) => Array.from({ length: Math.floor(len / 4) + 1 }, (_, i) =>
+      ({ ...l, x: x + 6, y: Math.min(y1, y2) + 4 * i }))).filter(s => clear(s, 2)) : [];
+    if (along.length) return least(along, s => Math.abs(s.y - l.y));
+    const words = l.away || l.words, own = stretches(l.pts), others = lines.filter(p => p !== l.pts).flatMap(stretches);
+    // outwards from the link, so that the search ends once everything left is further away than the best spot
+    const reach = [0, 1, 2, 3].map(i => (i < 2 ? Math.min : Math.max)(...own.map(o => o[i])));
+    const [ox, oy, ow, oh] = rect({ ...l, words, x: 0, y: 0, end: false });
+    const away = (from, size, lo, hi, end, start) => Array.from({ length: Math.ceil((end - start) / 4) }, (_, i) => start + 4 * i)
+      .map(v => [Math.max(0, v + from - hi, lo - v - size), v]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const ys = away(oy, oh, reach[1], reach[3], L.height, 12), xs = away(ox, ow, reach[0], reach[2], L.width, 4);
+    let best = Infinity, spot = null;
+    for (const [dy, y] of ys) {
+      if (dy > best) break;
+      if (y + oy < 0 || y + oh > L.height) continue;
+      const row = [0, y + oy, L.width, y + oh], level = [...taken, ...frames].filter(b => hit(row, b, 4));  // only what this row can meet
+      const mine = own.filter(o => hit(row, o, 2)), theirs = others.filter(o => hit(row, o, 10));
+      for (const [dx, x] of xs) {
+        if (Math.hypot(dx, dy) > best) break;
+        const r = [x + ox, y + oy, x + ow, y + oh];
+        if (r[2] > L.width || level.some(b => hit(r, b, 4))) continue;
+        let cost = 0;
+        for (const o of mine) if (hit(r, o, 2)) cost += 60;
+        for (const o of theirs) if (hit(r, o, 10)) cost += 60;
+        if (cost + Math.hypot(dx, dy) > best) continue;
+        cost += Math.min(...own.map(o => far(r, o)));
+        if (cost < best || (cost === best && (y < spot.y || (y === spot.y && x < spot.x)))) [best, spot] = [cost, { ...l, words, x, y, end: false }];  // a tie: the topmost, then leftmost
+      }
+    }
+    return spot;
+  };
+  const put = l => { if (l) taken.push(rect(l)); return l; };
+  // those that fit where they were asked for keep their place; the others then go round them
+  const placed = labels.map(l => clear(l, 0) ? put(l) : null);
+  return labels.map((l, i) => placed[i] || put(move(l))).filter(Boolean);
+}
+
 function renderAgentMap(q, data, m) {
   const { ag, items, hot } = m, L = ag.layout, runs = data.graph.run_count || 0;
   const rank = new Map(ag.agents.map(a => [a.id, a.rank]));
@@ -1313,28 +1376,31 @@ function renderAgentMap(q, data, m) {
     const main = links.find(x => x.kind !== 'reads') || links[0], back = main.mode === 'return';
     const pts = r.points, d = pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x},${y}`).join(' ');
     const skip = main.kind === 'reads' || back ? '' : skipped(main);
-    let label = '';
-    if (back) {  // right of its straight stretch, on two lines
-      const [[ax, ay], [, by]] = pts.slice(1).map((p, i) => [pts[i], p]).filter(([a, b]) => a[0] === b[0]).sort(([a, b], [c, e]) => Math.abs(e[1] - c[1]) - Math.abs(b[1] - a[1]))[0] || [pts[0], pts[1]];
+    const to = r.to.startsWith('together:') ? links.map(x => m.agentName(x.to_agent)).join(' and ') : m.agentName(main.to_agent);
+    let label = null;  // its lines, where they start (or, anchored at the end, stop) and the first one's baseline
+    if (back) {  // right of its longest upright stretch, on two lines; placeLabels moves it when it has none
+      const [, ax, ay, by] = uprights(pts)[0] || [0, pts[0][0], pts[0][1], pts[0][1]];
       const words = main.loop ? [`back: ${runPct(main.loop.share_of_runs)} of runs`, `${main.loop.passes} passes`] : [`back: ${amPct(main.share)}`];
-      const y0 = (ay + by) / 2 + 4 - 7 * (words.length - 1);
-      label = `<text class="edge-n" x="${ax + 6}" y="${y0}">${words.map((w, i) => `<tspan x="${ax + 6}" dy="${i ? 14 : 0}">${esc(w)}</tspan>`).join('')}</text>`;
+      const away = [`back to ${to}`, main.loop ? `${runPct(main.loop.share_of_runs)} of runs, ${main.loop.passes} passes` : amPct(main.share)];
+      label = { words, away, x: ax + 6, y: (ay + by) / 2 + 4 - 7 * (words.length - 1), end: false, back };
     } else if (main.kind !== 'reads') {  // at the route's start: above its first sideways stretch, else beside the line
-      const text = `${amPct(main.share)}${skip ? ` ${skip}` : ''}`;
+      const words = [`${amPct(main.share)}${skip ? ` ${skip}` : ''}`], away = [`to ${to}`, ...words];
       const k = pts.findIndex((p, i) => i && pts[i - 1][1] === p[1] && Math.abs(p[0] - pts[i - 1][0]) >= 40);
       if (k > 0) {
         const [[x1, y1], [x2]] = [pts[k - 1], pts[k]], right = x2 > x1;
-        label = `<text class="edge-n" x="${x1 + (right ? 4 : -4)}" y="${y1 - 5}" text-anchor="${right ? 'start' : 'end'}">${esc(text)}</text>`;
+        label = { words, away, x: x1 + (right ? 4 : -4), y: y1 - 5, end: !right };
       } else {
         const [[x1, y1], [, y2]] = pts;
-        label = `<text class="edge-n" x="${x1 + 5}" y="${y1 + (y2 > y1 ? 14 : -6)}">${esc(text)}</text>`;
+        label = { words, away, x: x1 + 5, y: y1 + (y2 > y1 ? 14 : -6), end: false };
       }
     }
-    const to = r.to.startsWith('together:') ? links.map(x => m.agentName(x.to_agent)).join(' and ') : m.agentName(main.to_agent);
     const title = main.kind === 'reads' ? `${m.decisionName(main.decision)} reads the result of ${links.map(x => m.agentName(x.from_agent)).join(' and ')}`
       : `${main.kind === 'handoff' ? m.decisionName(main.decision) : m.agentName(main.from_agent)} ${back ? 'hands back' : 'hands over'} to ${to}${main.mode === 'both' && links.length > 1 ? ', together,' : ''} in ${plural(main.runs, 'run')}${skip ? `, past ${skip.slice(5)}` : ''}`;
-    return [`<path class="edge${back ? ' return' : ''}" d="${d}" marker-end="url(#amArrow)"><title>${esc(title)}</title></path>`, label];
+    return [`<path class="edge${back ? ' return' : ''}" d="${d}" marker-end="url(#amArrow)"><title>${esc(title)}</title></path>`, label && { ...label, pts }];
   });
+  const labels = placeLabels(routes.map(r => r[1]).filter(Boolean), L, L.routes.map(r => r.points)).map(l =>
+    `<text class="edge-n" x="${l.x}" y="${l.y}"${l.end ? ' text-anchor="end"' : ''}>${l.words.length === 1 ? esc(l.words[0])
+      : l.words.map((w, i) => `<tspan x="${l.x}" dy="${i ? AM_LINE : 0}">${esc(w)}</tspan>`).join('')}</text>`);
   const frames = L.frames.map(f => `<g class="together"><rect x="${f.x}" y="${f.y}" width="${f.w}" height="${f.h}" rx="8"/>` +
     `<text x="${f.x + 8}" y="${f.y + f.h - 6}">run together</text></g>`);
   const markWords = it => Object.keys(MARK).filter(k => it.kinds.has(k)).map(k => MARK[k].badge);
@@ -1386,7 +1452,7 @@ function renderAgentMap(q, data, m) {
   q('map').innerHTML = `<div class="agentmap"><div class="ammap mapscroll"><svg viewBox="0 0 ${L.width} ${L.height}" style="max-width:${L.width}px;min-width:${Math.round(L.width * MAP_MIN_SCALE)}px" ` +
     `role="group" aria-label="${esc(`Agent map: ${plural(ag.agents.length, 'agent')} and ${plural(ag.decisions.length, 'decision')} between them, across ${plural(runs, 'run')}`)}">` +
     `<defs><marker id="amArrow" ${ARROW}><path class="arrow" d="M0,0 L10,5 L0,10 z"/></marker></defs>` +
-    frames.join('') + routes.map(r => r[0]).join('') + boxes.join('') + routes.map(r => r[1]).join('') + `</svg></div>${legend}${buttons}<div class="ampanel" data-r="amPanel" aria-live="polite"></div></div>`;
+    frames.join('') + routes.map(r => r[0]).join('') + boxes.join('') + labels.join('') + `</svg></div>${legend}${buttons}<div class="ampanel" data-r="amPanel" aria-live="polite"></div></div>`;
   q('mapWhy').textContent = 'Each box is one agent, or one LLM call that decides which agent runs next. ' +
     'Links come from the trace: which result a decision read, and which agent it started. A % on a link is the share of runs reaching where it starts that take it.';
 }
@@ -1576,7 +1642,8 @@ function renderHead(q, g, name, meta, restored = false) {
 // gets a button that hands the host its steps and the report's workflow; without it the row says how to declare them.
 // the capacity sizing for this workflow: how many LLM calls a run
 // needs at peak, what each input rests on, and how the answer moves with the one it assumes
-const capCalls = n => n == null ? '—' : `${Number(n).toFixed(Number.isInteger(+n) ? 0 : 1)} ${+n === 1 ? 'call' : 'calls'}`;
+const wholeCalls = n => Math.max(0, Math.ceil(n - 1e-6));  // rounded up, so that a limit still covers what it says; not by a float's error
+const capCalls = n => n == null ? '—' : plural(wholeCalls(n), 'call');
 const times = v => `${+(+v).toFixed(2)}×`;
 // each input the sizing rests on, in plain words: from the traces, or set because traces can't show it
 function capInputs(f, st) {
@@ -1611,26 +1678,75 @@ function capSteady(sens, size) {
 // more than it costs and the headroom lets the size reach the peak; otherwise it can be lower, so no share is claimed
 function capCover(f) {
   const u = f?.used || {}, pct = +(/^p(\d+)$/.exec(u.demand_model || '') || [])[1];
-  if (!(u.unit_value > u.unit_cost && u.capacity_headroom >= 1)) return 'The number to plan for is below.';
-  if (u.demand_model === 'max') return 'Enough for every run in this dataset.';
-  return pct ? `Enough for about ${pct}% of your runs${pct > 50 ? ', not just the typical one' : ''}.` : 'The number to plan for is below.';
+  if (!(u.unit_value > u.unit_cost && u.capacity_headroom >= 1)) return '';
+  if (u.demand_model === 'max') return 'That covers every run in this dataset.';
+  return pct ? `That covers about ${pct}% of your runs.` : '';
 }
-function renderCapacity(q, data) {
-  const p = data.profile, f = data.formula;
-  q('capacity').hidden = !p?.x;
-  if (!p?.x) { q('capBody').innerHTML = ''; return; }
+// a workflow's three figures: what a typical run makes, the limit to allow and what the largest made; null without a size
+const capFigures = data => {
+  if (!data?.profile?.x) return null;
+  const st = data.formula?.defaults?.usage_stats || {}, seen = st.count > 0 && st.p50 != null && st.max != null;
+  return { limit: wholeCalls(data.profile.x.x), typical: seen ? wholeCalls(st.p50) : null, largest: seen ? wholeCalls(st.max) : null };
+};
+// one line per workflow, all on one scale: this report's first, then the others with the highest limits. The marks
+// differ in shape, not only in colour, and every figure is also a cell of the table. `peers`: [name, figures]
+const CAP_PEERS = 8;
+function capRange(own, peers) {
+  if (own.typical == null) return '';
+  const list = peers.filter(([, x]) => x?.typical != null).sort((a, b) => b[1].limit - a[1].limit), shown = list.slice(0, CAP_PEERS);
+  const rows = [['This workflow', own], ...shown], top = Math.max(1, ...rows.flatMap(([, x]) => [x.limit, x.largest]));
+  const at = v => `${(100 * v / top).toFixed(1)}%`;
+  // a workflow's name keeps its own short form: DISPLAY's "Agent 3" is a name this report gives
+  const display = DISPLAY;
+  DISPLAY = new Map();
+  const line = ([name, x], i) => `<tr${i ? ' class="peer"' : ''}><th scope="row">${i ? stepName(name) : name}</th>` +
+    `<td class="cap-line" aria-hidden="true"><div>${x.limit ? `<i class="fill" style="width:${at(x.limit)}"></i>` : ''}<i class="big" style="left:${at(x.largest)}"></i>` +
+    `${x.limit ? `<i class="cut" style="left:${at(x.limit)}"></i>` : ''}<i class="mid" style="left:${at(x.typical)}"></i></div></td>` +
+    `<td class="num" data-label="Typical run">${count(x.typical)}</td><td class="num cap-limit" data-label="Suggested limit">${x.limit ? count(x.limit) : '—'}</td>` +
+    `<td class="num" data-label="Largest run">${count(x.largest)}</td></tr>`;
+  const html = `<table class="cap-range"><caption>LLM calls per run</caption><thead><tr><td></td><td class="cap-line"></td><th scope="col" class="num"><i class="mid"></i> Typical run</th>` +
+    `<th scope="col" class="num"><i class="cut"></i> Suggested limit</th><th scope="col" class="num"><i class="big"></i> Largest run</th></tr></thead><tbody>${rows.map(line).join('')}</tbody></table>` +
+    (list.length > shown.length ? `<p class="why peer">${plural(list.length - shown.length, 'more workflow')} with lower limits ${list.length - shown.length === 1 ? 'isn’t' : 'aren’t'} shown.</p>` : '');
+  DISPLAY = display;
+  return html;
+}
+// each agent's own calls in such a run, most first. No limit per agent: the solve shares one total among them, so an
+// agent's part of it can be 0 although it makes calls
+function capAgents(data) {
+  const list = (data.profile.by_agent?.agents || []).filter(a => a.demand > 0).sort((a, b) => b.demand - a.demand);
+  if (list.length < 2) return '';
+  const model = data.formula?.used?.demand_model || '', busy = model === 'max' || +model.slice(1) >= 75;
+  return `<h4>Which agents make the calls${busy ? ' in a busy run' : ''}</h4>
+    <ul class="cap-agents">${list.map(a => `<li><span>${stepName(a.agent)}</span><span class="cap-bar" aria-hidden="true"><i style="width:${(100 * a.demand / list[0].demand).toFixed(1)}%"></i></span>` +
+      `<b>${capCalls(a.demand)}</b></li>`).join('')}</ul>`;
+}
+// calls a minute at the reader's own traffic: worked out here, nothing is sent
+function capRates(x, runs) {
+  const n = Number(runs), ok = String(runs).trim() !== '' && Number.isFinite(n) && n >= 0;
+  const row = (label, calls) => `<div><dt>${label}</dt><dd>${ok ? `<b>${count(wholeCalls(calls * n))}</b> calls a minute` : '—'}</dd></div>`;
+  return (x.typical == null ? '' : row('If every run is typical', x.typical)) + row('If every run reaches the limit', x.limit);
+}
+const CAP_RUNS = 10;  // the runs a minute the calculator opens with
+function renderCapacity(q, data, peers = []) {
+  const p = data.profile, f = data.formula, own = capFigures(data);
+  q('capacity').hidden = !own;
+  if (!own) { q('capTop').innerHTML = q('capBody').innerHTML = ''; return; }
+  const cover = own.limit ? capCover(f) : '';
+  q('capTop').innerHTML = `
+    <p class="cap-say">${own.limit ? `<b>Allow ${plural(own.limit, 'LLM call')} per run.</b>${cover ? ` ${cover}` : ''}`
+      : '<b>There is no limit to suggest.</b> At these settings a call isn’t worth more than it costs.'}</p>
+    ${capRange(own, peers)}
+    ${capAgents(data)}
+    ${own.limit ? `<h4>Your calls per minute</h4>
+    <div class="cap-calc"><label>Runs you expect per minute <input type="number" min="0" step="any" inputmode="decimal" value="${CAP_RUNS}"></label>
+      <dl class="cap-rate" aria-live="polite">${capRates(own, CAP_RUNS)}</dl></div>` : ''}`;
+  if (own.limit) q('capTop').querySelector('.cap-calc input').addEventListener('input', e => { q('capTop').querySelector('.cap-rate').innerHTML = capRates(own, e.target.value); });
   const st = f?.defaults?.usage_stats || {}, model = f?.used?.demand_model || f?.defaults?.demand_model || '';
   const inputs = capInputs(f, st), steady = capSteady(p.sensitivity, p.x.x), sens = steady ? '' : capSensitivity(p.sensitivity);
-  const cover = q('capCover');  // only in the Workflows tab, which explains itself
-  if (cover) cover.textContent = capCover(f);
-  const agents = (p.by_agent?.agents || []).map(a =>
-    `<tr><td>${stepName(a.agent)}</td><td class="num" data-label="Peak calls per run">${capCalls(a.demand)}</td><td class="num" data-label="Size for">${capCalls(a.x)}</td></tr>`).join('');
   q('capBody').innerHTML = `
     <p>Size this workflow for <b>${capCalls(p.x.x)}</b> per run; runs used ${capCalls(p.y?.y)} at that size.
       The peak is the ${esc(model)} of ${plural(st.count, 'run')}${st.count ? ` (median ${capCalls(st.p50)}, most ${capCalls(st.max)})` : ''}.</p>
     <p class="why">This sizes capacity only. It doesn’t change any finding or saving in this report.</p>
-    ${agents ? `<p class="why">The same sizing for each agent, for when each one has its own limit.</p>
-      <table class="tbl"><thead><tr><th>Agent</th><th class="num">Peak calls per run</th><th class="num">Size for</th></tr></thead><tbody>${agents}</tbody></table>` : ''}
     ${inputs ? `<table class="tbl"><thead><tr><th>Input</th><th>Source</th><th>How</th></tr></thead><tbody>${inputs}</tbody></table>` : ''}
     ${steady ? `<p>${steady}</p>` : ''}
     ${sens ? `<p class="why">The value of a used call can’t be seen in traces, so here is how the size moves with it.</p>
@@ -1669,7 +1785,7 @@ function wireNested(q, onShow = () => {}) {
 }
 
 // With `tabbed` (the start of its ids), the report is drawn for the dataset's Workflows tab: its parts in nested tabs (WF_SHEET)
-function renderReport(root, data, { name = '', meta = [], showEvent = null, declareReadOnly = null, restored = false, brand = false, tabbed = '', heat = '', onPart } = {}) {
+function renderReport(root, data, { name = '', meta = [], showEvent = null, declareReadOnly = null, restored = false, brand = false, tabbed = '', heat = '', peers = [], onPart } = {}) {
   root.innerHTML = tabbed ? WF_SHEET(tabbed) : SHEET;
   const q = k => root.querySelector(`[data-r="${k}"]`);
   const nest = tabbed ? wireNested(q, onPart) : null;
@@ -1760,7 +1876,7 @@ function renderReport(root, data, { name = '', meta = [], showEvent = null, decl
   };
   if (am) q('handoffs').addEventListener('click', toFinding);
 
-  renderCapacity(q, data);
+  renderCapacity(q, data, peers);
   if (nest) {
     const cap = q('wfTabs').querySelector('[data-nest="capacity"]');
     cap.hidden = q('capacity').hidden;
@@ -2802,6 +2918,7 @@ function renderOverview(root, data, { name = '', meta = [], showEvent = null, de
     q('wfPick').value = wf;
     q('wfNote').textContent = note(wf);
     nest = renderReport(q('wfReport'), data.reports[wf], { name: wf, meta: metaOf(), showEvent, declareReadOnly, restored, tabbed: 'wf', heat,
+      peers: names.filter(n => n !== wf).map(n => [n, capFigures(data.reports[n])]),
       // the heat map is about every workflow, so the picker steps aside while it is open
       onPart: id => { part = id; q('wfPickRow').hidden = id === 'heat'; tellNav(); } });
   };
@@ -2833,6 +2950,9 @@ function renderOverview(root, data, { name = '', meta = [], showEvent = null, de
       for (const wf of list) renderReport(q(key(wf)), data.reports[wf], { name: wf, meta: metaOf(), showEvent, declareReadOnly, restored, tabbed: key(wf) });
     }
     DISPLAY = display;
+    const how = [...q('viewWorkflows').querySelectorAll('details.cap-how:not([open])')];  // the capacity method too
+    how.forEach(d => { d.open = true; });
+    folds.push(...how);
     if (names.length < 2) return;
     // a workflow's report runs over several pages: each of its headings says whose it is
     for (const wf of names) q(wf === current ? 'wfReport' : `paper-${names.indexOf(wf)}`).querySelectorAll('.nest h3').forEach(h => { h.dataset.wf = wf.replace(HASH, '$1'); });

@@ -1,6 +1,6 @@
 # What the client can send
 
-A short list for the privacy notice. It covers profiler-client v0.62.2
+A short list for the privacy notice. It covers profiler-client v0.65.0
 (contract 2, policy 5). The code that decides it is
 [`policy.py`](../src/profiler_client/policy.py) for the clear-text words and
 [`contract.py`](../src/profiler_client/contract.py) for the event fields. The
@@ -129,7 +129,8 @@ is what an answer can hold:
 | Input values and results of a step | Short pseudonyms, or a fixed word such as `success` or `tool_calls` | The same: never the value |
 | Counts, amounts, the kind of finding, its risk and replay result, public model ids | As they are | As they are |
 | How a workflow runs: spend per agent and step, which agent hands work to which, how often it loops back, the order of an agent's steps and how often each ran, and what the traces lack | As counts, amounts and our own words, with the names above | The same |
-| Prompts, replies, tool output, file names and paths | Never | Never |
+| Prompts, replies, tool output and full paths | Never | Never |
+| The name of a script file or a project folder, where it is part of a step or workflow name | As a code | As it is |
 
 You add it to the agent yourself: with a command, or with the Connect button of
 `profiler-client app`, which runs the agent's own `mcp add` command and
@@ -154,7 +155,7 @@ the key without revealing it. Then there is one line per LLM call or tool call.
 | Option | What is sent | What never leaves the machine |
 | --- | --- | --- |
 | **Default** (`prepare`, no options; the app with both boxes off) | Each call's **numbers**: token counts, latency, cost.<br>Its **kind** (`decision` or `tool_call`) and outcome (`success`, `error` or a stop reason).<br>**Clear text from the public vocabulary only**: built-in tool names, well-known programs and sub-commands, file types, `claude-*`/`gpt-*`/`o`-series model ids, and the word `respond` for a model call that answered instead of picking a next step.<br>**Pseudonyms** (`h:` + HMAC-SHA256) of everything else: workflow, agent, step and tool names; session, run, trace, span and call ids; every tool input and output; your own event log's field names and values.<br>The **order** of calls and which call started which. | Prompts and model replies.<br>Your request text.<br>Tool output text, file contents, paths and working directories, commands' arguments.<br>Timestamps (durations are kept).<br>The key, unless you give it to someone. |
-| **`--keep-names`** ("Send workflow, agent, step and tool names as they are") | Everything in the default, but workflow, agent, step and tool names, and your event log's field names, are in **clear text**. This applies only to single words of up to 80 characters (letters, digits, `_ . / -`); a longer name stays a pseudonym. Every kept name is listed in the seal. | Values: tool inputs and outputs, and your event log's field values, are still pseudonyms. Prompts, replies and text, as in the default. |
+| **`--keep-names`** ("Send workflow, agent, step and tool names as they are") | Everything in the default, but workflow, agent, step and tool names, and your event log's field names, are in **clear text**. What a decision selected and what triggered a call are in clear text only when they name a workflow, agent, step or tool of the same dataset. This applies only to single words of up to 80 characters (letters, digits, `_ . / -`); a longer name stays a pseudonym. Every kept name is listed in the seal. | Values: tool inputs and outputs, and your event log's field values, are still pseudonyms. So is an answer of the model in one word: a selection or a trigger such as `refund` that names no step of yours. Prompts, replies and text, as in the default. |
 | **`--llm-fingerprint`** ("Include a fingerprint of what the model read (no text is sent)"; old name `--llm-inputs`) | Everything in the default, plus **one pseudonym per LLM call** of everything the model had read so far in its conversation. It only says whether two calls read exactly the same thing. Claude Code, Codex, chat trajectories, and Langfuse and LangSmith exports only. | The prompt, the conversation and the reply. The pseudonym can't be turned back into text without the key, and even with the key only a guessed text can be checked. |
 | **A kept key** (`--key-file FILE`, `--key-env VAR` or `--key-command COMMAND`) | The same fields as the default. Because the key is the same every time, the same value gets the same pseudonym across datasets, so datasets can be compared over time. The seal's `key_id` shows which datasets share a key. | The key itself: it is never written to the dataset, the manifest or the seal. [How the key is protected](#how-the-key-is-protected) says what keeps it on this machine. Without one of these options, a fresh key is made for each `prepare` and then thrown away. |
 
@@ -193,7 +194,7 @@ your names on this machine.
 
 It never sends:
 
-- the trace files you choose (they are copied into a temporary folder on this machine and deleted when the app exits; an interrupted app, for example one killed, or on Windows ended by a sign-out or shutdown, can leave the folder behind, and deleting it at the next start is planned);
+- the trace files you choose (they are copied into a temporary folder on this machine and deleted when the app exits; an interrupted app, for example one killed, or on Windows ended by a sign-out or shutdown, can leave the folder behind; the next start deletes it, or prints the command to delete it when it can't tell that no app is using it);
 - `manifest.json`;
 - the name list;
 - the event references.
@@ -209,7 +210,7 @@ It never sends:
 | task | `~/.local/share/profiler-client/tasks/` | after **Prepare to run**: the task with your real names, and the small script that opened your agent, one folder per report. The next one replaces it |
 | run | `~/.local/share/profiler-client/runs/` | after **Approve & run**: the copy of your project and a record of what Codex did, with your real names and the changed lines, until you keep or discard the changes. `forget` doesn't delete it |
 | `manifest.json` | the dataset directory | a summary of the dataset (counts, versions, options used) |
-| name map | where `names` writes it (by default beside the report JSON) | pseudonym → name for that report's datasets, loaded into your browser by the Openly7 page; never uploaded |
+| name map | where `names` writes it (by default beside the report JSON) | pseudonym → name for that report's datasets. The Openly7 page doesn't load it; never uploaded |
 | report page | where `open` writes it (by default beside the report JSON) | the report with your names restored |
 | key file | where you put it, if you use `--key-file` | the secret key, protected as [below](#how-the-key-is-protected) |
 

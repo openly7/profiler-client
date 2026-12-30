@@ -19,6 +19,7 @@ from test_decisions import _ids, _open
 from profiler_client import auto_run
 from profiler_client.analyze import Analyze
 from profiler_client.decisions import INTRO, INTRO_ALONE
+from profiler_client.page import analyze_page
 
 STAND_IN = '''import json, os, subprocess, sys, time
 from pathlib import Path
@@ -50,6 +51,7 @@ else:
     item("command_execution", "in_progress", "item.started", command="/bin/bash -lc 'grep -rn ask_llm .'", exit_code=None)
     item("command_execution", command="/bin/bash -lc 'grep -rn ask_llm .'", exit_code=0)
     for name, text in does.get("write", {}).items():
+        Path(name).unlink(missing_ok=True)  # Windows won't write over a hidden file, as git makes .git there
         Path(name).write_text(text, encoding="utf-8", newline="")
         item("file_change", id="i2", changes=[{"path": str(Path.cwd() / name), "kind": "update"}])
     if does.get("hang"):
@@ -305,6 +307,11 @@ def test_a_folder_inside_the_project_is_named_in_the_prompt(codex, project):
     run = _ended(chat)
     assert "The code is in agents of it." in (at / "prompt.txt").read_text(encoding="utf-8") and Path(run["repo"]).samefile(project)
     chat.auto.discard(run["id"])
+
+
+def test_the_page_says_what_codex_reads_beside_the_button():
+    box = analyze_page().split('id="canAuto"')[1].split("</div>\n    <div")[0]
+    assert "goes to its model at OpenAI" in box and "files outside this project" in box
 
 
 def test_the_page_starts_and_ends_a_run(codex, project, local):  # noqa: F811

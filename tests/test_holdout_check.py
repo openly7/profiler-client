@@ -506,7 +506,7 @@ GROUPED_WHY = {
 
 
 # the tabbed layout's own slots, which no page had before, and the two it removed
-NEW_LAYOUT = {"svSays", "svSaysSec", "wfPick", "wfPickWrap", "wfOne", "wfNote", "wfReport", "wfTabs", "viewWorkflows", "viewCalc", "capCover",
+NEW_LAYOUT = {"svSays", "svSaysSec", "wfPick", "wfPickWrap", "wfOne", "wfNote", "wfReport", "wfTabs", "viewWorkflows", "viewCalc", "capTop",
               "svFacts", "svMissing", "svCounted", "svHeldTop", "svAll", "svCalc", "svPrice", "viewSavings", "stepsWhy", "savesWhy", "onlySaves",
               "svHeat", "wfPickRow"}
 REMOVED = {"workflows", "back", "all", "allSection"}  # each finding is now in the steps table (checked below)
@@ -575,7 +575,7 @@ def test_without_the_key_every_page_is_as_today_but_the_skip_the_llm_sentence(na
             if slot in NEW_LAYOUT or slot.startswith("nest-") or (page and slot in now[""] and slot not in today[page]):
                 continue
             if slot == "capBody":
-                got = {**got, "text": got["text"].replace(CAP_NOTE, CAP_NOTE_WAS)}
+                got = {**got, "text": got["text"].replace(f"{CAP_NOTE}</p>", f"{CAP_NOTE_WAS}</p>\n    ")}  # and a blank line
                 if got["text"]:
                     text, n = CAP_STEADY.subn(lambda m: CAP_TABLE_WAS.format(m[1]).lstrip("\n "), got["text"])
                     assert n == 1, page

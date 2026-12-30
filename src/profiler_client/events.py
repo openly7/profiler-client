@@ -8,7 +8,9 @@ Every record needs a trace, run, workflow, event type and node. Then:
 
 * **Ids** (trace, run, the event's own id, parent) are pseudonyms.
 * **Names** -- workflow, agent, node, tool, event type, decision type and
-  selection, trigger -- are pseudonyms unless ``--keep-names``.
+  selection, trigger -- are pseudonyms unless ``--keep-names``. Even then a
+  selection or trigger that names no step of the log is one: it is an answer
+  of the model (``Names.show_steps``).
   ``llm``/``llm_call``/``chat``/``completion`` events become ``decision``
   and ``tool``/``function_call`` events ``tool_call``. A decision with no
   ``decision.selected`` gets the one the log shows from what followed it
@@ -136,10 +138,10 @@ def _convert(raw: dict, names: Names) -> dict:
         # chose: it stays, as in the other formats, or the analysis takes every answer for a choice a rule could make
         answered = kind == "next_action" and selected == "respond"
         event["decision"] = {"type": kind if kind == "next_action" else names.step(kind),
-                             "selected": selected if answered else names.steps(selected, "+")}
+                             "selected": selected if answered else names.choice(selected, "+")}
     trigger = _get(raw, "trigger")
     if trigger is not None:
-        event["trigger"] = "user_prompt" if trigger == "user_prompt" else names.steps(str(trigger), " + ")
+        event["trigger"] = "user_prompt" if trigger == "user_prompt" else names.choice(str(trigger), " + ")
     if isinstance(raw.get("input_state"), dict):
         event["input_state"] = names.input_fields(raw["input_state"])
     result, error = _get(raw, "result"), raw.get("error")
@@ -356,6 +358,7 @@ def convert_event_logs(logs: Iterable[tuple[int, list]], names: Names) -> tuple[
             times.append(nanoseconds(next((raw[k] for k in _TIMES if raw.get(k) is not None), None)))
     order = _in_order(events, files, times)
     events, finishes, files = ([column[i] for i in order] for column in (events, finishes, files))
+    names.show_steps(events)
     fill_selections(events, finishes)
     split_shared_llm_names(events)
     traces = {e["trace_id"] for e in events}

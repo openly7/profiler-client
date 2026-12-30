@@ -8,6 +8,11 @@ none of your code, reports or traces.
 
 It works on Linux, Windows and Mac, with Python 3.10 or later.
 
+This guide is about asking in your agent's own window. You can also ask on the
+**Analyze** page of `profiler-client app`, with your own LLM or with Codex, and
+turn the findings into a task for your coding agent there: see
+[Ask your own LLM about a report](../README.md#ask-your-own-llm-about-a-report).
+
 ## What you need
 
 The client, and one more package, `mcp`. If it is missing, the page in the
@@ -24,6 +29,7 @@ In Command Prompt on Windows, use double quotes instead of single ones.
 
 1. Run `profiler-client app`. A page opens in your browser.
 2. Choose **Connect your coding agent** in the menu, on this page or on a report.
+   The Analyze page opens at **Ask in your coding agent's own window**.
 3. Choose **Codes** or **Real names** for the agent's answers. Codes are the
    default: see [what the agent sees](#what-the-agent-sees).
 4. Press **Connect Claude Code** or **Connect Codex**. The page shows a button
@@ -84,6 +90,44 @@ The agent picks from these tools:
 | `report_quality` | the report's grade, what your traces lack, what that hides and what to record next time, and what the client leaves out on purpose |
 | `forget` | deletes the name list, event references and kept copy of one report's datasets, like `forget` |
 
+## Add the skill
+
+The tools give the agent the answers. A skill, one text file, tells it how to work with them: which tool to use
+for which question, how to read each kind of finding, and how to go from a finding to a small change that is tested
+on past calls. It has no program in it, and it changes nothing in what the tools answer or what the agent may read.
+You can read it first: [openly7-report](../skills/openly7-report/SKILL.md).
+
+It is most useful when you want the agent to make a change in your code. [Connect the agent](#connect-it) first, then save
+the file in its skills folder:
+
+| Agent | Folder |
+| --- | --- |
+| Claude Code | `~/.claude/skills/openly7-report/` |
+| Codex | `~/.agents/skills/openly7-report/` |
+
+On Linux or Mac, for Codex. For Claude Code, change the folder in the first line:
+
+```
+folder=~/.agents/skills/openly7-report
+mkdir -p "$folder"
+curl -fsSL -o "$folder/SKILL.md" https://raw.githubusercontent.com/openly7/profiler-client/main/skills/openly7-report/SKILL.md
+```
+
+In PowerShell on Windows:
+
+```
+$folder = "$HOME\.agents\skills\openly7-report"
+New-Item -ItemType Directory -Force $folder
+Invoke-WebRequest https://raw.githubusercontent.com/openly7/profiler-client/main/skills/openly7-report/SKILL.md -OutFile "$folder\SKILL.md"
+```
+
+Then ask as you did before. The agent uses the skill when your question fits. To name it yourself, write
+`/openly7-report` in Claude Code or `$openly7-report` in Codex. If the agent doesn't find it, start it again. To get
+a newer version, save the file again. To remove it, delete the folder.
+
+- "What should I fix first, and why that one?"
+- "Make the first fix in this project. Show me the plan before you edit."
+
 ## From traces to answers with one prompt
 
 Connect the agent first, then paste this. Put your own file, ZIP or folder in
@@ -135,6 +179,25 @@ nothing is sent before that. The agent may ask you to approve the command,
 because it opens your browser. If it can't run a command in the background, run
 it yourself in a terminal and tell the agent when the report is open. Stop the
 command when you are done: that deletes the files it copied.
+
+## From answers to changes
+
+These tools change none of your code. When you know what you want to fix, you can ask the agent for the change in
+its own window, best with [the skill](#add-the-skill), or go on in `profiler-client app`:
+
+1. Choose **Analyze** in the menu, connect your LLM or start a chat with Codex,
+   and ask what to fix first. This chat is a new one: it doesn't have what you
+   asked in your agent's window.
+2. Mark each finding under the answer **Good**, **Check first** or **Not for us**.
+3. Press **Write the task**. It makes one text for your coding agent from the
+   Good ones, with your real names so that the agent can find the code.
+4. Copy it, or choose your project's folder and press **Prepare to run** (your
+   agent shows you a plan first) or **Approve & run in Codex** (Codex makes the
+   changes on a new git branch, and you keep or discard them).
+
+[The README](../README.md#ask-your-own-llm-about-a-report) says what each one
+needs, and [What the client can send](what-is-sent.md) says what goes to the
+model behind it.
 
 ## What the agent sees
 

@@ -387,8 +387,8 @@ def _show_event(args: argparse.Namespace) -> int:
 
 
 def _names(args: argparse.Namespace) -> int:
-    """Export a report's name map, to load into the Openly7 page in a browser so it shows your names
-    the way ``open`` does. The file holds names; it stays on this machine and is never uploaded."""
+    """Export a report's name map as a JSON file. The Openly7 page doesn't load it; ``open`` shows the
+    report with your names. The file holds names; it stays on this machine and is never uploaded."""
     source = Path(args.report)
     hashes = _dataset_hashes(_read_report(source))
     if not hashes:
@@ -408,8 +408,8 @@ def _names(args: argparse.Namespace) -> int:
         if digest not in mapping["datasets"]:
             print(f"no name list on this machine for dataset {digest[:12]}…, so its names are not in the map")
     print(f"wrote {len(mapping['names'])} name(s) to {output}")
-    print("Keep it on this machine. Load it in the Openly7 report page to see your names there; "
-          "it is read by your browser and never uploaded.")
+    print("Keep it on this machine: it holds your real names and is never uploaded. To see the report with your names, use: "
+          "profiler-client open <report.json>")
     return 0
 
 
@@ -568,7 +568,7 @@ def main(argv: list[str] | None = None) -> int:
     se.add_argument("event_id", help="the event id from the report (h:...)")
     se.set_defaults(run=_show_event)
 
-    nm = sub.add_parser("names", help="export a report's name map, to see your names on the Openly7 page; "
+    nm = sub.add_parser("names", help="export a report's pseudonyms and your names for them, as a JSON file; "
                                       "it stays on this machine and is never uploaded")
     nm.add_argument("report", help="downloaded report JSON")
     nm.add_argument("-o", "--output", help="name map file to write (default: beside the report, .names.json)")

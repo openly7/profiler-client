@@ -16,12 +16,13 @@ use the [`mcp` command](#ask-your-coding-agent-about-a-report)). Install a relea
 GitHub and check the version:
 
 ```
-pip install https://github.com/openly7/profiler-client/archive/refs/tags/v0.62.2.tar.gz
+pip install https://github.com/openly7/profiler-client/archive/refs/tags/v0.65.0.tar.gz
 profiler-client --version
 ```
 
 Or download the wheel and its checksum from
-[openly7.com/client-terms](https://openly7.com/client-terms#install). To
+[openly7.com/downloads](https://openly7.com/downloads). The
+[user manual](https://openly7.com/docs/manual) goes from here to a report, step by step. To
 work on the client itself, install it from a clone (see Development).
 
 ## Use
@@ -36,7 +37,7 @@ profiler-client prepare spans.json --keep-names -o analysis-ready
 profiler-client inspect analysis-ready
 profiler-client validate analysis-ready
 profiler-client open report.json
-profiler-client names report.json    # a name map, to see your names on the Openly7 page; never uploaded
+profiler-client names report.json    # the pseudonyms and your names for that report, as a JSON file; never uploaded
 profiler-client forget report.json   # delete the local name list for that dataset
 profiler-client mcp --allow ~/reports   # for a coding agent to start, see below
 profiler-client version   # or profiler-client --version
@@ -50,7 +51,9 @@ a client token from the Openly7 site and send. The page prepares the files
 exactly like `prepare`, uploads only the sealed `events.jsonl`, waits for the
 report and shows it with your names restored, as `open` does. It looks like the
 report page on the Openly7 site: a side menu holds New report, the open report's
-parts, Download JSON, Print and About, which says the client's version. It listens on
+parts, Download JSON, Print and About, which says the client's version. In a wide
+window the menu stays open until you close it, and your browser remembers that
+you did. It listens on
 127.0.0.1 only, on a random port, and the address it prints carries a
 one-time token that the page swaps for a cookie; any other host, origin or
 request without that cookie is refused. The token you paste is held in memory
@@ -120,9 +123,9 @@ remembers that choice (only the word `light` or `dark`, in its local storage for
 the page). Printing and PDFs always use the light theme.
 
 `names` exports the same names as a name map (`report.names.json`, owner-only on
-Mac and Linux) for that report's datasets only. Load it in the Openly7 report page
-and your browser swaps the names in, so the page looks the same as `open`'s copy.
-The map is read by your browser and never uploaded.
+Mac and Linux) for that report's datasets only. The file stays on your machine. The
+report page on the Openly7 site shows pseudonyms only and has no place to load it: to see
+your names, use `open` or `app`.
 
 ### Ask your own LLM about a report
 
@@ -215,7 +218,9 @@ In your own agents' traces, the workflow, agent, node and tool names are
 words you chose, so by default they are pseudonyms too, and the report shows
 `h:…`. With `--keep-names` they stay readable, so findings are easier to act
 on. Only single-word names (`fetch_diff`, `billing/nightly`) are kept; a
-sentence or anything with spaces stays a pseudonym. Inputs, outputs, ids,
+sentence or anything with spaces stays a pseudonym. A decision's selection or
+a trigger is kept only when it is one of those names (`fetch_diff`); any other
+word, such as the answer `refund`, stays a pseudonym. Inputs, outputs, ids,
 commands and script names are never kept. Every kept name is listed under
 `kept_names` in the manifest: check it with `inspect` before you send the
 dataset. The lint accepts no other names.

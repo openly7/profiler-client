@@ -157,9 +157,9 @@ NAME_MAP_VERSION = 1
 
 
 def name_map(hashes: list[str], directory: Path | None = None) -> dict:
-    """The name map for a report's datasets, to load into the Openly7 page in a browser: the same
-    pseudonym-to-name pairs ``open`` restores from, for those datasets only. It stays on this machine;
-    the page swaps the names in the browser (report.js ``restoreNames``) and never sends them."""
+    """The name map for a report's datasets: the same pseudonym-to-name pairs ``open`` restores from,
+    for those datasets only. It stays on this machine. The Openly7 page doesn't load it; a page that
+    does swaps the names in the browser (report.js ``restoreNames``) and never sends them."""
     names: dict[str, str] = {}
     listed = []
     for digest in hashes:

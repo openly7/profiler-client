@@ -36,7 +36,8 @@ def test_a_report_opened_here_shows_the_capacity_view():
 
 def test_the_local_capacity_view_is_the_web_reports_capacity_view():
     report = _solved(BY_AGENT)
-    assert _render(_page(report)["report"])["capBody"] == _render(report)["capBody"]
+    local, web = _render(_page(report)["report"]), _render(report)
+    assert local["capBody"] == web["capBody"] and local["capTop"] == web["capTop"]
 
 
 def test_each_workflow_of_a_dataset_overview_shows_its_own_capacity_view():
@@ -45,7 +46,7 @@ def test_each_workflow_of_a_dataset_overview_shows_its_own_capacity_view():
     overview = {"overview": {"workflows": [{"name": n} for n in ("a", "b", "c")], "totals": {}},
                 "reports": {"a": solved, "b": other, "c": unsolved}}
     reports = _page(overview)["report"]["reports"]
-    assert "<b>4 calls</b> per run" in _render(reports["a"])["capBody"] and "kyc" in _render(reports["a"])["capBody"]
+    assert "<b>4 calls</b> per run" in _render(reports["a"])["capBody"] and "kyc" in _render(reports["a"])["capTop"]
     assert "<b>9 calls</b> per run" in _render(reports["b"])["capBody"]
     assert _render(reports["c"])["capBody"] == "" and "profile" not in reports["c"]
 
@@ -75,7 +76,7 @@ def test_agent_names_in_the_capacity_view_are_restored_like_every_other_name():
     found, missing = set(), set()
     restored = translate(_solved(BY_AGENT), {TOKEN: "supervisor"}, found, missing)
     page = _page(restored, restored=len(found))
-    assert "supervisor" in _render(page["report"])["capBody"] and TOKEN not in json.dumps(page["report"])
+    assert "supervisor" in _render(page["report"])["capTop"] and TOKEN not in json.dumps(page["report"])
     assert page["meta"] == ["Opened on your machine"]
 
 
