@@ -25,6 +25,11 @@ Or download the wheel and its checksum from
 [user manual](https://openly7.com/docs/manual) goes from here to a report, step by step. To
 work on the client itself, install it from a clone (see Development).
 
+**Hardware:** a 64-bit processor, 4 GB of memory and 1 GB of free disk space. For traces
+over 50 MB, 8 GB of memory, and over 150 MB, 16 GB. Preparing traces on the `app` page on
+Linux took 1.2 GB of memory for 58 MB, 3 GB for 143 MB and 6 GB for 287 MB, and the prepared copy was about twice their size. The memory of the whole
+computer is an estimate, with room for the system and a browser.
+
 ## Use
 
 ```
