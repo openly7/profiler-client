@@ -153,7 +153,7 @@ def _name_decision(llm: dict, names: Names, step: str, given: Any, chose: Any) -
         llm["input_state"] = {"input": names.token("input", given)}
     llm["input_complete"] = given is not None
     if chose is not None:
-        selected = names.steps(chose, "+") if isinstance(chose, str) else names.token("output", chose)
+        selected = names.choice(chose, "+") if isinstance(chose, str) else names.token("output", chose)
         llm["decision"] = {"type": node, "selected": selected}
         llm["result"] = f"success:{names.token('output', chose)}"
 
@@ -431,5 +431,6 @@ def convert_otel_export(rows: list[dict], names: Names) -> Conversion:
                     llm["decision"]["selected"] = "+".join(sorted(set(llm["_tools"])))
 
     cleaned = [{k: v for k, v in e.items() if v is not None and k != "_tools"} for e in events]
+    names.show_steps(cleaned)
     traces = {e["trace_id"] for e in cleaned}
     return Conversion(events=cleaned, sessions=len(traces), sessions_without_cost=len(traces - traces_with_cost))

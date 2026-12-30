@@ -262,6 +262,71 @@ def test_keep_names_keeps_single_word_names_only_and_lists_them(tmp_path):
         read_sealed(json.dumps(seal).encode() + b"\n" + lines[1])
 
 
+def _choice_log(*decisions, trace="t1"):
+    """An event log of one trace: ``triage`` calls that each selected a value, then the step ``billing``."""
+    base = {"trace_id": trace, "workflow": "support", "agent": "desk", "tokens": {"input": 9, "output": 1}}
+    rows = [{**base, "run_id": trace, "event_id": f"{trace}-{n}", "event_type": "decision", "node": "triage",
+             "input_state": {"ticket": 7}, **row} for n, row in enumerate(decisions)]
+    return [*rows, {**base, "run_id": trace, "event_id": f"{trace}-tool", "event_type": "tool_call", "node": "billing",
+                    "tool": {"name": "lookup"}}]
+
+
+def _prepare_logs(tmp_path, *logs, keep=True):
+    """The dataset's text, manifest, decisions and names, from one file per log."""
+    paths = [_write(tmp_path, f"log{n}.json", rows, document=True) for n, rows in enumerate(logs)]
+    names, out = Names(Pseudonymizer(b"k" * 32), keep=keep), tmp_path / f"out-{keep}"
+    manifest = prepare(paths, out, names)
+    text = (out / EVENTS).read_text(encoding="utf-8")
+    events = [json.loads(line) for line in text.splitlines()[1:]]
+    return text, manifest, [e for e in events if e["event_type"] == "decision"], names
+
+
+def test_keep_names_sends_a_one_word_answer_or_trigger_as_a_pseudonym(tmp_path):
+    rows = _choice_log(
+        {"decision": {"type": "choice", "selected": "refund"}, "trigger": "complaint"},
+        {"decision": {"type": "choice", "selected": "billing+refund"}, "trigger": "lookup + complaint"},
+        {"decision": {"type": "next_action", "selected": "respond"}, "trigger": "user_prompt"},
+    )
+    text, manifest, (answer, mixed, last), names = _prepare_logs(tmp_path, rows)
+    assert "refund" not in text and "complaint" not in text
+    assert manifest["kept_names"] == ["billing", "choice", "desk", "lookup", "support", "ticket", "triage"]
+    refund, complaint = answer["decision"]["selected"], answer["trigger"]
+    assert refund.startswith("h:") and complaint.startswith("h:")
+    # a step's name stays readable, also beside an answer; the format's own words stay as they are
+    assert mixed["decision"]["selected"] == f"billing+{refund}" and mixed["trigger"] == f"lookup + {complaint}"
+    assert last["decision"]["selected"] == "respond" and last["trigger"] == "user_prompt"
+    # ``open`` shows the words on this machine
+    assert names.seen[refund] == "refund" and names.seen[complaint] == "complaint"
+    # the same pseudonyms as without the option
+    _, _, (default, *_), _ = _prepare_logs(tmp_path, rows, keep=False)
+    assert (default["decision"]["selected"], default["trigger"]) == (refund, complaint)
+
+
+@pytest.mark.parametrize("step", ["workflow", "agent", "node", "tool"])
+def test_keep_names_keeps_a_selection_that_names_a_step_in_any_file(tmp_path, step):
+    picked = _choice_log({"decision": {"type": "choice", "selected": "payments"}})
+    other = _choice_log({"decision": {"type": "choice", "selected": "refund"}}, trace="t2")
+    other[-1][step] = {"name": "payments"} if step == "tool" else "payments"
+    _, _, (first, second), _ = _prepare_logs(tmp_path, picked, other)
+    assert first["decision"]["selected"] == "payments" and second["decision"]["selected"].startswith("h:")
+
+
+@pytest.mark.parametrize("agent_first", [True, False])
+def test_keep_names_reads_an_otel_choice_against_the_steps_of_every_file(tmp_path, agent_first):
+    def spans(trace, agent, output):
+        attrs = {"gen_ai.operation.name": "chat", "gen_ai.request.model": "m", "gen_ai.agent.name": agent,
+                 "traceloop.entity.name": "route", "traceloop.entity.output": json.dumps(output)}
+        return [{"resourceSpans": [{"resource": {"attributes": []}, "scopeSpans": [{"spans": [
+            {"traceId": trace, "spanId": f"{trace}-s", "name": "chat", "startTimeUnixNano": "1", "endTimeUnixNano": "2",
+             "attributes": [_attr(k, v) for k, v in attrs.items()]}]}]}]}]
+
+    logs = [spans("t1", "desk", "payments"), spans("t2", "payments", "refund")]
+    text, manifest, decisions, _ = _prepare_logs(tmp_path, *(logs[::-1] if agent_first else logs))
+    selected = {e["agent"]: e["decision"]["selected"] for e in decisions}
+    assert selected["desk"] == "payments" and selected["payments"].startswith("h:")
+    assert "refund" not in text and manifest["kept_names"] == ["desk", "otel", "payments", "route"]
+
+
 def test_keep_names_never_keeps_contents_in_codex(tmp_path):
     out, manifest, _ = _prepare(tmp_path, "codex", keep=True)
     assert manifest["kept_names"] == ["acme-secret-project", "mcp__acme_internal__lookup"]
@@ -442,8 +507,11 @@ def test_otel_a_named_decision_is_its_own_node_with_its_input_and_choice(tmp_pat
     first, again = handoffs
     assert set(first["input_state"]) == {"from", "case"} and first["input_complete"] is True
     assert first["input_state"] == again["input_state"]  # the same input ...
-    assert first["decision"] == {"type": "handoff", "selected": "review"}
-    assert again["decision"] == {"type": "handoff", "selected": "payments"}
+    # each choice is the model's answer, not a step of this trace: a pseudonym, with the word kept on this machine
+    review, payments = first["decision"].pop("selected"), again["decision"].pop("selected")
+    assert first["decision"] == again["decision"] == {"type": "handoff"}
+    assert review.startswith("h:") and payments.startswith("h:")
+    assert (names.seen[review], names.seen[payments]) == ("review", "payments")
     assert first["result"] != again["result"]  # ... a different choice
     assert first["result"].startswith("success:") and first["trigger"] == "user_prompt"
     # the tools it chose still hang under it; an unnamed call is named by its trigger
@@ -535,7 +603,7 @@ def test_one_agents_name_after_different_steps_is_split_only_when_it_routes(tmp_
 
 def _prepared(tmp_path, rows):
     path = _write(tmp_path, "events.jsonl", rows)
-    prepare([path], tmp_path / "ready", Names(Pseudonymizer(new_key()), keep=True))
+    prepare([path], tmp_path / "ready", Names(Pseudonymizer(b"k" * 32), keep=True))
     return [json.loads(line) for line in (tmp_path / "ready" / EVENTS).read_text(encoding="utf-8").splitlines()[1:]]
 
 
@@ -556,8 +624,9 @@ def test_a_decision_without_a_selection_gets_the_one_shown_by_what_followed(tmp_
                decision={"type": "pick", "selected": "tpl-a"}),
             ev(10, "sup", "tool_call", "send")]
     events = _prepared(tmp_path, rows)
-    assert [(e.get("decision") or {}).get("selected") for e in events if e["event_type"] == "decision"] == \
-        ["get_app", "kyc", "lookup", "respond", None, None, "tpl-a"]
+    *shown, logged = [(e.get("decision") or {}).get("selected") for e in events if e["event_type"] == "decision"]
+    assert shown == ["get_app", "kyc", "lookup", "respond", None, None]
+    assert logged == Pseudonymizer(b"k" * 32).token("name", "tpl-a")  # no step's name: its pseudonym
     # the same log with those selections written in, and no finish reasons, finds the same names
     picked = {"e1": "get_app", "e3": "kyc", "e4": "lookup", "e6": "respond"}
     logged = [{k: v for k, v in r.items() if not k.endswith("_reason")}
