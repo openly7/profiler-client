@@ -20,10 +20,11 @@ steps below has an **Install it** button that adds it with pip. To install
 both at once:
 
 ```
-pip install 'profiler-client[mcp] @ https://github.com/openly7/profiler-client/archive/refs/tags/<version>.tar.gz'
+openly7-client/bin/pip install "profiler-client[mcp] @ https://github.com/openly7/profiler-client/archive/refs/tags/<version>.tar.gz"
 ```
 
-In Command Prompt on Windows, use double quotes instead of single ones.
+On Windows, start the line with `openly7-client\Scripts\python -m pip install`. `openly7-client` is
+the folder from the [install steps](../README.md#install).
 
 ## Connect it
 
