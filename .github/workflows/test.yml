@@ -49,6 +49,22 @@ jobs:
       - run: pip install -e '.[dev]'
       - run: pytest -q tests/test_workdirs.py tests/test_app.py -k "workdirs or folder or killed or stopping or ctrl_c"
 
+  readme-install:
+    # the README's own install commands on each system, with the Python that is already there
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: windows-latest, shell: powershell}
+          - {os: windows-latest, shell: cmd}
+          - {os: macos-latest, shell: sh}
+          - {os: ubuntu-latest, shell: sh}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: ${{ matrix.os == 'windows-latest' && 'py' || 'python3' }} scripts/readme_install.py ${{ matrix.shell }}
+
   smoke-windows:
     # the installed command as a user runs it on Windows: a regular (not editable) install,
     # profiler-client.exe from PowerShell and cmd with the console's own code page, paths with

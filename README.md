@@ -13,12 +13,43 @@ You look at the result before anything is sent.
 
 Python 3.10 or later; the only dependency is pydantic (and `mcp`, only if you
 use the [`mcp` command](#ask-your-coding-agent-about-a-report)). Install a release from
-GitHub and check the version:
+GitHub in a folder of its own, `openly7-client`, and start its page. This works also where
+the system refuses a plain `pip install` (`externally-managed-environment`), and nothing
+has to be on the PATH.
+
+**Windows** (PowerShell or Command Prompt)
 
 ```
-pip install https://github.com/openly7/profiler-client/archive/refs/tags/v0.65.0.tar.gz
-profiler-client --version
+py -m venv openly7-client
+openly7-client\Scripts\python -m pip install https://github.com/openly7/profiler-client/archive/refs/tags/v0.65.0.tar.gz
+openly7-client\Scripts\profiler-client app
 ```
+
+**Mac** (Terminal)
+
+```
+python3 -m venv openly7-client
+openly7-client/bin/pip install https://github.com/openly7/profiler-client/archive/refs/tags/v0.65.0.tar.gz
+openly7-client/bin/profiler-client app
+```
+
+**Linux**
+
+```
+python3 -m venv openly7-client
+openly7-client/bin/pip install https://github.com/openly7/profiler-client/archive/refs/tags/v0.65.0.tar.gz
+openly7-client/bin/profiler-client app
+```
+
+Next time, only the last line is needed, from the same folder. Below, commands are written
+as `profiler-client`: type `openly7-client\Scripts\profiler-client` on Windows and
+`openly7-client/bin/profiler-client` on Mac and Linux. To update, run the same lines with
+the new version.
+
+- **`py` or `python3` isn't found, or pip says the package requires a different Python:**
+  install Python 3.10 or later from [python.org](https://www.python.org/downloads/). The Python that comes
+  with Apple's developer tools can be too old.
+- **Ubuntu or Debian says `ensurepip is not available`:** run `sudo apt install python3-venv`, then start again.
 
 Or download the wheel and its checksum from
 [openly7.com/downloads](https://openly7.com/downloads). The
@@ -26,8 +57,9 @@ Or download the wheel and its checksum from
 work on the client itself, install it from a clone (see Development).
 
 **Hardware:** a 64-bit processor, 4 GB of memory and 1 GB of free disk space. For traces
-over 50 MB, 8 GB of memory, and over 150 MB, 16 GB. Preparing traces on the `app` page on
-Linux took 1.2 GB of memory for 58 MB, 3 GB for 143 MB and 6 GB for 287 MB, and the prepared copy was about twice their size. The memory of the whole
+over 50 MB, 8 GB of memory, and over 150 MB, 16 GB (those need `prepare --max-mb 300` when the
+prepared copy passes the upload limit). Preparing traces on the `app` page on
+Linux took 1.2 GB of memory for 58 MB, 3 GB for 143 MB and 6 GB for 287 MB, and the prepared copy was about twice their size (it depends on the traces). The memory of the whole
 computer is an estimate, with room for the system and a browser.
 
 ## Use
@@ -89,7 +121,7 @@ it, and one no price covers is counted (named with `--names`).
 grades below B. `prepare` prints the same summary when it finishes.
 
 The server refuses a prepared file over its upload cap, and `prepare` makes
-the file about 1.8 times the size of the raw traces. `prepare --max-mb N`
+the file about twice the size of the raw traces. `prepare --max-mb N`
 keeps the output to N MB: for each workflow it keeps the newest whole runs
 that fit and drops the older ones, never cutting a run in half (the analysis
 looks for repeats across runs, and half a run gives false sequences), then
@@ -180,7 +212,7 @@ It is an MCP server that the agent starts itself; it opens no connection, and it
 which the page of `profiler-client app` can install for you:
 
 ```
-pip install 'profiler-client[mcp] @ https://github.com/openly7/profiler-client/archive/refs/tags/<version>.tar.gz'
+openly7-client/bin/pip install "profiler-client[mcp] @ https://github.com/openly7/profiler-client/archive/refs/tags/<version>.tar.gz"   # Windows: openly7-client\Scripts\python -m pip install
 profiler-client app   # then choose "Connect your coding agent" in the menu
 ```
 
