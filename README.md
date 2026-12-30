@@ -176,6 +176,9 @@ OpenAI's API. The model must be able to use tools. Pick it from the list, or let
 the page ask your provider for every model your key can use. For Anthropic, OpenAI,
 Azure OpenAI and Gemini you can also choose how much the model reasons.
 
+The page offers questions that fit the report, such as what its costliest loop between
+agents costs. They are written on your computer, and one is sent only when you pick it.
+
 The chat goes straight from your computer to that LLM, and you pay for its
 tokens. The LLM gets codes such as `h:1a2b3c4d5e6f` instead of the report's
 names, and the page puts your names back in the answer. **What your LLM sees**

@@ -19,7 +19,7 @@ import threading
 from datetime import datetime
 from typing import Any
 
-from . import auto_run, codex_chat, connect, llm, run_task
+from . import auto_run, codex_chat, connect, llm, questions, run_task
 from .decisions import Decisions
 from .mcp_server import KINDS, MAX_PLAN, NEXT, PSEUDONYMS, RISKS, SAVINGS_NOTE, Report, Shown, ToolProblem, Tools
 from .pseudonym import TOKEN
@@ -59,6 +59,8 @@ SYSTEM = (
     "answer, where the user marks it Good, Check first or Not for us. You don't get those marks.\n"
     "A finding is a candidate: say what to check in the agent's code, and to replay it on past calls, before changing "
     "anything. You can only read the report. You can't change anything, open files or run code.\n"
+    "The report doesn't tell a loop that was needed from one that was stuck: say so when you write about loops, and never call "
+    "what a loop costs a saving.\n"
     "Write amounts in dollars with two decimals, such as $24.59, and with more only below one cent.\n"
     "Answer in the language of the question, briefly and in plain words. Write short paragraphs, and lists with - or 1. "
     "where they help. Use **bold** sparingly, and no headings, tables or links."
@@ -230,6 +232,7 @@ class Chat:
         self.names = Names(report, raw)
         self.tools = _OneReport(report)
         self.decisions = Decisions(raw, report, self.tools, self.names.restore)
+        self._questions = questions.about(report, self.tools, self.names.lost)
         self.shown_on = shown_on
         self.messages: list[dict] = []
         self.tokens = 0
@@ -237,6 +240,12 @@ class Chat:
     def begin(self, connection: llm.Format) -> None:
         self.messages, self.tokens = [], 0
         connection.start(SYSTEM, _SPECS)
+
+    def questions(self) -> list[dict]:
+        """What the page offers to ask now, without what was asked already: the text as it is sent, and its names."""
+        asked = {m["question"] for m in self.messages}
+        left = [text for text in self._questions if self.names.seal(text) not in asked]
+        return [{"text": text, "names": self.names.real(text)} for text in left[:questions.NEXT if asked else questions.FIRST]]
 
     def _run(self, call: llm.Call) -> tuple[str, bool]:
         try:
@@ -327,6 +336,7 @@ class Analyze:
                     "connected": self._name if self._connection else None,
                     "with": self._provider if self._connection else None, "busy": busy,
                     "decisions": chat.decisions.shown() if chat else None,
+                    "questions": chat.questions() if chat else [],
                     "messages": chat.messages if chat else [], "tokens": chat.tokens if chat else 0}
 
     def seal(self, text: Any) -> dict:
@@ -388,7 +398,7 @@ class Analyze:
             if before is not None and chat is not before:
                 raise ValueError("another report was opened since this chat began. Reload this page to ask about that one")
             message = chat.ask(connection, question)
-            return {"message": message, "tokens": chat.tokens}
+            return {"message": message, "tokens": chat.tokens, "questions": chat.questions()}
         finally:
             self._busy.release()
 
