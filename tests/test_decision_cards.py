@@ -54,6 +54,13 @@ def _words(html: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html)).strip()
 
 
+def _rows(card: str) -> list[tuple[str, str, tuple[str, str] | None]]:
+    """What a card says of each workflow: its name, its amount, and its held-out check."""
+    found = re.search(r'<ul class="sv-by">(.*?)</ul>', card, re.DOTALL)
+    rows = re.findall(r"<li><span>(.*?)</span> <b>(.*?)</b>(.*?)</li>", found[1], re.DOTALL) if found else []
+    return [(_words(name), amount, _badge(check) if check else None) for name, amount, check in rows]
+
+
 # --- one card per decision -------------------------------------------------------------------------
 
 def test_one_decision_in_several_workflows_is_one_card_with_its_rule_and_each_workflows_part():
@@ -62,8 +69,8 @@ def test_one_decision_in_several_workflows_is_one_card_with_its_rule_and_each_wo
     [card] = _cards(data)
     assert _title(card) == "Depth is always “full”" and _rule(card) == 'depth = "full"'
     assert "Saves $8.00" in card and "choose_depth · 2 workflows · 50 calls" in _words(card)
-    parts = re.findall(r'<tr><th scope="row">(.*?)</th><td>(.*?)</td></tr>', card)
-    assert [(_words(n), v) for n, v in parts] == [("feature", "$5.00"), ("bugfix", "$3.00")]  # they add up to the card
+    assert [(n, v) for n, v, _ in _rows(card)] == [("feature", "$5.00"), ("bugfix", "$3.00")]  # they add up to the card
+    assert card.index('class="sv-by"') < card.index("<details>")  # in sight, not under "Show me how"
     assert "Replace the model call with the rule above." in card
 
 
@@ -122,18 +129,40 @@ def _checked(first: dict | None, second: dict | None, **more) -> str:
 
 
 def _badge(card: str) -> tuple[str, str]:
+    """The first check shown."""
     found = re.search(r'<p class="sv-check"><b class="ck" data-result="(\w+)">[^<]*</b>(.*?)</p>', card, re.DOTALL)
     return found[1], _words(found[2])
 
 
-def test_a_card_passed_only_when_every_finding_behind_it_passed():
+def test_each_workflows_row_shows_its_own_check_and_the_card_shows_no_other():
     # 30 calls found and 10 more matched on held-out runs are all 40 calls of the step, so the rule stands
     card = _checked(_entry("passed"), _entry("passed"))
-    assert _badge(card) == ("passed", "20 of 20 calls matched, out of 10 held-out runs") and _rule(card) == 'depth = "full"'
-    assert _badge(_checked(_entry("passed"), _entry("insufficient_evidence", 2, reason="too_few_calls"))) == \
-        ("insufficient_evidence", "only 1 of 2 findings passed")
-    assert _badge(_checked(_entry("passed"), None)) == ("not_checkable", "only 1 of 2 findings passed")
+    passed = ("passed", "10 of 10 calls matched, out of 5 held-out runs")
+    assert [c for *_, c in _rows(card)] == [passed, passed] and _rule(card) == 'depth = "full"'
+    assert card.count('class="ck"') == 2
+    card = _checked(_entry("passed"), _entry("insufficient_evidence", 2, reason="too_few_calls"))
+    assert [c for *_, c in _rows(card)] == [passed, ("insufficient_evidence", "too few calls")]
+    assert [c for *_, c in _rows(_checked(_entry("passed"), None))] == [passed, ("not_checkable", "")]
     card = _checked(_entry("passed"), _entry("failed", 8, mismatched=2))
+    assert _rows(card)[1][2][0] == "failed" and _rule(card) is None
+
+
+def _one_workflow(first: dict | None, second: dict | None) -> str:
+    """The card of a step with two findings in one workflow, each with its check."""
+    findings = [_finding("choose_depth", 15, 3.0, RULE.format("full")) for _ in range(2)]
+    checks = [{**e, "row": i} for i, e in enumerate((first, second)) if e]
+    [card] = _cards(_data({"a": findings}, {"choose_depth": 50}, {"a": checks}))
+    return card
+
+
+def test_a_card_of_one_workflow_passed_only_when_every_finding_behind_it_passed():
+    card = _one_workflow(_entry("passed"), _entry("passed"))
+    assert _badge(card) == ("passed", "20 of 20 calls matched, out of 5 held-out runs") and _rule(card) == 'depth = "full"'
+    assert not _rows(card)
+    assert _badge(_one_workflow(_entry("passed"), _entry("insufficient_evidence", 2, reason="too_few_calls"))) == \
+        ("insufficient_evidence", "only 1 of 2 findings passed")
+    assert _badge(_one_workflow(_entry("passed"), None)) == ("not_checkable", "only 1 of 2 findings passed")
+    card = _one_workflow(_entry("passed"), _entry("failed", 8, mismatched=2))
     assert _badge(card) == ("failed", "1 of 2 findings failed") and _rule(card) is None
 
 
