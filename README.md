@@ -21,7 +21,7 @@ has to be on the PATH.
 
 ```
 py -m venv openly7-client
-openly7-client\Scripts\python -m pip install https://github.com/openly7/profiler-client/archive/refs/tags/v0.68.0.tar.gz
+openly7-client\Scripts\python -m pip install https://github.com/openly7/profiler-client/archive/refs/tags/v0.69.0.tar.gz
 openly7-client\Scripts\profiler-client app
 ```
 
@@ -29,7 +29,7 @@ openly7-client\Scripts\profiler-client app
 
 ```
 python3 -m venv openly7-client
-openly7-client/bin/pip install https://github.com/openly7/profiler-client/archive/refs/tags/v0.68.0.tar.gz
+openly7-client/bin/pip install https://github.com/openly7/profiler-client/archive/refs/tags/v0.69.0.tar.gz
 openly7-client/bin/profiler-client app
 ```
 
@@ -37,7 +37,7 @@ openly7-client/bin/profiler-client app
 
 ```
 python3 -m venv openly7-client
-openly7-client/bin/pip install https://github.com/openly7/profiler-client/archive/refs/tags/v0.68.0.tar.gz
+openly7-client/bin/pip install https://github.com/openly7/profiler-client/archive/refs/tags/v0.69.0.tar.gz
 openly7-client/bin/profiler-client app
 ```
 
@@ -336,8 +336,12 @@ own event log the client can't know what `parent` means, so it says
 | `parent_by` | `"order"`, or absent (since v0.30.0) | `"order"`: the trace records no parent for this event, so the client took the LLM call that ran just before it (an OpenTelemetry tool span under an agent or chain span the client skips). The map draws it dashed as "ran next", never as a choice. Absent: `parent` is recorded by the trace. The analysis reads `parent` the same either way. |
 
 The first line of `events.jsonl` is a seal: the client, contract and policy
-versions, what `parent` means, the event count, the kept names and the
-SHA-256 of the events after it. Datasets from clients before v0.7.0
+versions, what `parent` means, the event count, the kept names, the tools that
+change something (`changing_tools`, since v0.69.0) and the
+SHA-256 of the events after it. A tool is listed there when its name starts with
+a verb such as send, update or write, by the name the events carry (its
+pseudonym, unless you keep names), so a file you upload yourself says which steps
+change something, as `app` does. Datasets from clients before v0.7.0
 (contract v1, no `event_id`) are still accepted. The profiler server refuses a file without a matching seal, then runs this
 same privacy lint and contract check on every event. The seal is a checksum,
 not a signature, so the server's own lint is what decides.

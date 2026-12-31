@@ -180,3 +180,24 @@ def test_nothing_fits_is_refused():
     with pytest.raises(dataset.PrepareError) as exc:
         trim_runs(events, [(1,)], 100)
     assert exc.value.code == "OVER_MAX_MB"
+
+
+def test_a_cut_dataset_lists_only_the_marked_tools_it_still_has_and_fits(tmp_path):
+    """Every run calls a tool of its own that sends something: many marks, and one per run that is left out."""
+    log = tmp_path / "many.jsonl"
+    log.write_text("".join(json.dumps({"trace_id": f"t{r}", "run_id": f"r{r}", "workflow": "w", "agent": "a", "event_type": kind,
+                                       "node": node, "cost": 0.1, "result": "ok", **more}) + "\n"
+                           for r in range(200) for kind, node, more in
+                           (("llm_call", "plan", {"model": "gpt-5"}),
+                            ("tool_call", f"send_{r}", {"tool": {"name": f"send_{r}"}}))), encoding="utf-8")
+    key = tmp_path / "key"
+    _prepare(tmp_path, log, "full", "--key-file", str(key))
+    full = (tmp_path / "full" / EVENTS).read_bytes()
+    assert len(read_sealed(full)[0]["changing_tools"]) == 200
+    for limit in (len(full) - 1, len(full) // 2):
+        out = f"cut{limit}"
+        assert _prepare(tmp_path, log, out, "--key-file", str(key), "--max-mb", str(limit / 1024 / 1024)) == 0
+        data = (tmp_path / out / EVENTS).read_bytes()
+        seal, events = read_sealed(data)
+        assert len(data) <= limit and 0 < len(seal["changing_tools"]) < 200
+        assert set(seal["changing_tools"]) == {e["tool"]["name"] for e in events if e.get("tool")}

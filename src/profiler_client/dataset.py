@@ -4,7 +4,8 @@
 * ``manifest.json`` -- versions, counts and the SHA-256 of ``events.jsonl``
 
 The seal (``{"profiler_client_seal": {...}}``) records the client, contract
-and policy versions, what ``parent`` means (``parent_relation``), the event count, the kept names and the SHA-256 of
+and policy versions, what ``parent`` means (``parent_relation``), the event count, the kept names, the tools whose
+names say they change something (``changing_tools``, see ``declare.py``) and the SHA-256 of
 the event lines after it, so ``events.jsonl`` can be checked on its own:
 the profiler server reads only that file, refuses it without a seal that
 matches, and runs ``read_sealed`` -- this same lint -- on every event. The
@@ -40,7 +41,7 @@ from .langfuse import _records as langfuse_records
 from .langfuse import convert_langfuse_export, is_langfuse_export
 from .langsmith import _records as langsmith_records
 from .langsmith import convert_langsmith_export, is_langsmith_export
-from .lint import check_event
+from .lint import check_event, is_tool_list
 from .names import KEEPABLE, Names
 from .otel import convert_otel_export, is_otel_export
 from .pseudonym import TOKEN
@@ -392,13 +393,16 @@ def prepare(paths: list[Path], out_dir: Path, names: Names, refs: dict | None = 
     relation = relations.pop() if len(relations) == 1 else "mixed"
     kept = frozenset(names.kept)
     trimmed = None
-    if max_bytes is not None and sum(map(event_bytes, events)) + SEAL_ROOM > max_bytes:
-        budget = max_bytes - SEAL_ROOM
+    changing = _changing(events, names)
+    room = SEAL_ROOM + len(json.dumps(changing))
+    if max_bytes is not None and sum(map(event_bytes, events)) + room > max_bytes:
+        budget = max_bytes - room
         while True:  # the seal grows with the kept names: shrink the budget until the whole file fits
             kept_events, trimmed = trim_runs(events, ages, budget)
             in_kept = _strings(kept_events)
             kept = frozenset(n for n in names.kept if n in in_kept)  # names of dropped runs are not sent
-            payload = sealed_payload(kept_events, kept, names.ps.key_id(), relation)
+            changing = _changing(kept_events, names)
+            payload = sealed_payload(kept_events, kept, names.ps.key_id(), relation, changing)
             if len(payload) <= max_bytes:
                 break
             budget -= len(payload) - max_bytes
@@ -410,7 +414,7 @@ def prepare(paths: list[Path], out_dir: Path, names: Names, refs: dict | None = 
     _check(events, kept)
 
     if trimmed is None:
-        payload = sealed_payload(events, kept, names.ps.key_id(), relation)
+        payload = sealed_payload(events, kept, names.ps.key_id(), relation, changing)
     manifest = {
         "dataset_id": secrets.token_hex(16),
         "client_version": __version__,
@@ -423,6 +427,7 @@ def prepare(paths: list[Path], out_dir: Path, names: Names, refs: dict | None = 
         "sessions_without_cost": sessions_without_cost,
         "events": len(events),
         "kept_names": sorted(kept),
+        "changing_tools": changing,
         "llm_inputs": names.llm_inputs,
         "key_id": names.ps.key_id(),
         "payload_sha256": hashlib.sha256(payload).hexdigest(),
@@ -435,10 +440,17 @@ def prepare(paths: list[Path], out_dir: Path, names: Names, refs: dict | None = 
     return manifest
 
 
+def _changing(events: list[dict], names: Names) -> list[str]:
+    from .declare import changing_tools  # declare imports this module
+
+    return changing_tools(events, names.seen)
+
+
 def sealed_payload(events: list[dict], kept: frozenset[str], key_id: str | None = None,
-                   parent_relation: str = "unspecified") -> bytes:
+                   parent_relation: str = "unspecified", changing: list[str] | None = None) -> bytes:
     """``events.jsonl``'s bytes: the seal line, then one event per line.
-    ``key_id`` (``Pseudonymizer.key_id``) says which datasets share a key."""
+    ``key_id`` (``Pseudonymizer.key_id``) says which datasets share a key;
+    ``changing`` lists the tools that change something, by the names the events carry."""
     body = "".join(json.dumps(e, ensure_ascii=False, sort_keys=True) + "\n" for e in events).encode()
     seal = {
         "client_version": __version__,
@@ -451,13 +463,16 @@ def sealed_payload(events: list[dict], kept: frozenset[str], key_id: str | None 
     }
     if key_id is not None:
         seal["key_id"] = key_id
+    if changing is not None:
+        seal["changing_tools"] = changing
     return json.dumps({SEAL: seal}, sort_keys=True).encode() + b"\n" + body
 
 
 def read_sealed(payload: bytes) -> tuple[dict, list[dict]]:
     """Check ``events.jsonl``'s bytes on their own: a seal first, the
     events after it match its hash and count, and every event passes the
-    lint (with the seal's kept names) and the contract. Contract v1
+    lint (with the seal's kept names) and the contract, and the seal's
+    ``changing_tools``, if it has them, are names of the events' tools. Contract v1
     datasets (no ``event_id``, no ``parent_relation``) are still accepted."""
     first, _, body = payload.partition(b"\n")
     try:
@@ -489,6 +504,8 @@ def read_sealed(payload: bytes) -> tuple[dict, list[dict]]:
     if "key_id" in seal and not (isinstance(seal["key_id"], str) and KEY_ID.fullmatch(seal["key_id"])):
         raise PrepareError("SEAL_INVALID", "key_id must be 16 lowercase hex characters")
     _check(events, frozenset(kept))
+    if "changing_tools" in seal and not is_tool_list(seal["changing_tools"], frozenset(kept)):
+        raise PrepareError("SEAL_INVALID", "changing_tools must be a list of tool names as the events hold them")
     return seal, events
 
 
