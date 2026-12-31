@@ -2592,15 +2592,14 @@ function ruleOf(a, short) {
   if (new Set(answers).size === 1) return { title: `${name} is always “${answers[0]}”`, code: `${v} = ${JSON.stringify(answers[0])}`, how };
   return { title: `${name} never changes within a workflow`, code: a.parts.map((p, i) => `${short(p.wf)}: ${JSON.stringify(answers[i])}`).join('\n'), how };
 }
-// the held-out check of a whole card: passed only when each finding behind it passed. '' when the report has no check
-function cardCheck(a) {
-  if (!a.checked) return '';
-  const all = a.parts.flatMap(p => p.finds.map(f => ({ ...f.check, result: checkState(f.check?.result) })));
+// the held-out check of a step in one workflow: passed only when each finding behind it passed
+function stepCheck(finds) {
+  const all = finds.map(f => ({ ...f.check, result: checkState(f.check?.result) }));
   if (all.length === 1) return checkBadge(all[0]);
   const n = k => all.filter(e => e.result === k).length, sum = k => all.reduce((s, e) => s + (e[k] || 0), 0);
   if (n('passed') === all.length)  // the findings of one workflow share its held-out runs
     return checkBadge({ result: 'passed', matched: sum('matched'), mismatched: sum('mismatched'),
-      held_out_runs: a.parts.reduce((s, p) => s + Math.max(...p.finds.map(f => f.check.held_out_runs || 0)), 0) });
+      held_out_runs: Math.max(...all.map(e => e.held_out_runs || 0)) });
   const result = ['failed', 'insufficient_evidence', 'not_checkable'].find(n), why = new Set(all.map(checkLine));
   const line = result === 'failed' ? `${count(n('failed'))} of ${plural(all.length, 'finding')} failed`
     : n('passed') ? `only ${count(n('passed'))} of ${plural(all.length, 'finding')} passed` : why.size === 1 ? [...why][0] : '';
@@ -2729,7 +2728,7 @@ function renderActions(q, m, n) {
   q('svActions').innerHTML = top.map((a, i) => {
     const [cls, word] = TIER[a.risk] || TIER.medium;
     const places = a.places.map(x => x === 'user_prompt' ? 'the prompt' : `<code>${stepName(x)}</code>`);
-    const many = a.parts.length > 1, rule = ruleOf(a, m.short), check = many ? '' : cardCheck(a);
+    const many = a.parts.length > 1, rule = ruleOf(a, m.short), check = a.checked && !many ? stepCheck(a.parts[0].finds) : '';
     const where = places.length ? `the LLM call after ${andList(places)}${places.length > 1 ? ` (${places.length} places)` : ''}`
       : `step <code>${stepName(a.title)}</code>${many ? ` in ${andList(a.parts.map(p => stepName(m.short(p.wf))))}` : ''}`;
     // tells apart two actions of the same kind without listing every step
@@ -2737,7 +2736,7 @@ function renderActions(q, m, n) {
     const line = many ? [at, plural(a.parts.length, 'workflow'), plural(a.observations, UNIT[a.type] || 'call')] : [m.workflows > 1 && stepName(a.wf), at];
     // what each workflow adds, with its own held-out check: the card's figure is their sum
     const by = many ? `<ul class="sv-by">${[...a.parts].sort((x, y) => y.saving - x.saving).map(p => {
-      const own = cardCheck({ checked: a.checked, parts: [p] });
+      const own = a.checked ? stepCheck(p.finds) : '';
       return `<li><span>${stepName(m.short(p.wf))}</span> <b>${money(p.saving)}</b>${own ? `<p class="sv-check">${own}</p>` : ''}</li>`;
     }).join('')}</ul>` : '';
     return `<li class="sv-act"><p class="k">${ORDER[i]}</p><h4>${esc(rule?.title || TITLE[a.type] || plainName(a.action || ''))}</h4>
