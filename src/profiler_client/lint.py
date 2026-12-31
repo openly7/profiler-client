@@ -58,6 +58,11 @@ def _check_string(path: str, value: Any, ok: bool, problems: list[str]) -> None:
         problems.append(path)
 
 
+def is_tool_list(value: Any, kept: frozenset[str]) -> bool:
+    """A list of tool names, each as ``tool.name`` may hold it."""
+    return isinstance(value, list) and all(_is_name(name, policy.TOOLS, kept) for name in value)
+
+
 def check_event(event: dict, kept: frozenset[str] = frozenset()) -> list[str]:
     """Paths of the fields that may carry clear text; empty when clean."""
     problems: list[str] = []

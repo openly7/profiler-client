@@ -1,6 +1,6 @@
 # What the client can send
 
-A short list for the privacy notice. It covers profiler-client v0.68.0
+A short list for the privacy notice. It covers profiler-client v0.69.0
 (contract 2, policy 5). The code that decides it is
 [`policy.py`](../src/profiler_client/policy.py) for the clear-text words and
 [`contract.py`](../src/profiler_client/contract.py) for the event fields. The
@@ -149,8 +149,8 @@ still read a report or a trace file without them.
 
 This file is the only data that is ever uploaded. Its first line is a seal:
 the client, contract and policy versions; what `parent` means; the number of
-events; the kept names; the SHA-256 of the events; and a `key_id` that names
-the key without revealing it. Then there is one line per LLM call or tool call.
+events; the kept names; which tools change something; the SHA-256 of the
+events; and a `key_id` that names the key without revealing it. Then there is one line per LLM call or tool call.
 
 | Option | What is sent | What never leaves the machine |
 | --- | --- | --- |
@@ -158,6 +158,18 @@ the key without revealing it. Then there is one line per LLM call or tool call.
 | **`--keep-names`** ("Send workflow, agent, step and tool names as they are") | Everything in the default, but workflow, agent, step and tool names, and your event log's field names, are in **clear text**. What a decision selected and what triggered a call are in clear text only when they name a workflow, agent, step or tool of the same dataset. This applies only to single words of up to 80 characters (letters, digits, `_ . / -`); a longer name stays a pseudonym. Every kept name is listed in the seal. | Values: tool inputs and outputs, and your event log's field values, are still pseudonyms. So is an answer of the model in one word: a selection or a trigger such as `refund` that names no step of yours. Prompts, replies and text, as in the default. |
 | **`--llm-fingerprint`** ("Include a fingerprint of what the model read (no text is sent)"; old name `--llm-inputs`) | Everything in the default, plus **one pseudonym per LLM call** of everything the model had read so far in its conversation. It only says whether two calls read exactly the same thing. Claude Code, Codex, chat trajectories, and Langfuse and LangSmith exports only. | The prompt, the conversation and the reply. The pseudonym can't be turned back into text without the key, and even with the key only a guessed text can be checked. |
 | **A kept key** (`--key-file FILE`, `--key-env VAR` or `--key-command COMMAND`) | The same fields as the default. Because the key is the same every time, the same value gets the same pseudonym across datasets, so datasets can be compared over time. The seal's `key_id` shows which datasets share a key. | The key itself: it is never written to the dataset, the manifest or the seal. [How the key is protected](#how-the-key-is-protected) says what keeps it on this machine. Without one of these options, a fresh key is made for each `prepare` and then thrown away. |
+
+### Which tools change something
+
+A tool whose name starts with a verb such as send, update, write, place, create
+or delete is marked, so the report does not count a saving that depends on
+repeating it. This machine makes the mark, because only it can read the names. It
+is a list in the seal (`changing_tools`, since v0.69.0) of tool names
+as the dataset carries them: pseudonyms, or the names themselves if you chose to
+send names as they are. So for each tool the seal says whether its name starts with
+such a verb, and nothing else about it. No other name and no text is added.
+`prepare` and the app's send screen say how many tools are marked, and
+`inspect` lists them.
 
 Every trace format is read under these same rules: Claude Code and Codex
 sessions, OpenTelemetry span exports, Langfuse exports (observations and
@@ -180,11 +192,8 @@ equal.
 - the analysis settings: the kind of report and, if you give them, the two token prices, or with
   `--prices-file` the prices per model, keyed by the model names the dataset carries (pseudonyms for
   models outside the public list);
-- with those settings, which tools change something: a tool whose name starts with a verb such as
-  send, update, write, place, create or delete is marked, so the report does not count a saving that
-  depends on repeating it. The mark is a list of tool names as the dataset carries them (pseudonyms,
-  or the names themselves if you chose to send names as they are). The send screen says how many
-  tools are marked. No other name and no text is added;
+- with those settings, which tools change something, as the seal lists them (see
+  [above](#which-tools-change-something));
 - a random `Idempotency-Key` per request, so a retried request doesn't run twice.
 
 It never sends Openly7 your chat with your own LLM, or that LLM's key.

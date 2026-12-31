@@ -122,6 +122,7 @@ ROUTED_KINDS = ("EXTRACT_DETERMINISTIC_SUBSTEP", "CACHE_RESULT", "CROSS_AGENT_DU
 # what to check before a change, by the report's reason, why the headline leaves the finding out, or the replay result
 CHECK_FIRST = {
     "side effects not declared": "Look in the code which of these steps change something: the report doesn't know.",
+    "its name says it changes something": "Look in the code whether this step changes something: its name says so.",
     "the script must repeat steps that change something":
         "Some steps change something. Make sure the script repeats them the same way, and once.",
     "workflow_version not recorded":
@@ -217,6 +218,7 @@ REASONS = frozenset({
     "declared free of side effects",
     "every step declared free of side effects",
     "identical input and output # times",
+    "its name says it changes something",
     "not in the headline until declared read-only",
     "not in the headline: needs review",
     "only # identical calls seen",

@@ -1,4 +1,5 @@
-"""Which tools change something, declared to Openly7 with the analysis request.
+"""Which tools change something: listed in the dataset's seal by ``prepare``,
+and declared to Openly7 with the analysis request by the app.
 
 With names sent as pseudonyms, only this machine can read a tool's name, so
 only this machine can tell ``send_letter`` from ``get_letter``. A tool whose

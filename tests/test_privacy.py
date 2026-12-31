@@ -662,3 +662,68 @@ def test_no_otel_message_text_reaches_the_dataset(tmp_path, monkeypatch):
     written = "".join(p.read_text(encoding="utf-8") for p in sorted(out.iterdir()))
     for form in canary_forms(MESSAGE_MARKER):
         assert form not in written, f"message text leaked as {form!r}"
+
+
+# --- the tools that change something, in the seal ---
+
+def _writing(tmp_path, transcript_rows):
+    """The transcript, with its Read call turned into a call to a tool of the user's own that sends something."""
+    path = tmp_path / "writes.jsonl"
+    text = "".join(json.dumps(r) + "\n" for r in transcript_rows)
+    assert '"name": "Read"' in text
+    path.write_text(text.replace('"name": "Read"', '"name": "send_acme_letter"'), encoding="utf-8")
+    return path
+
+
+def _seal_of(out):
+    return read_sealed((out / EVENTS).read_bytes())
+
+
+def test_the_seal_lists_the_tools_that_change_something_by_pseudonym(tmp_path, transcript_rows):
+    names = Names(Pseudonymizer(b"k" * 32))
+    out = tmp_path / "ready"
+    manifest = prepare([_writing(tmp_path, transcript_rows)], out, names)
+    seal, events = _seal_of(out)
+    (tool,) = seal["changing_tools"]
+    assert names.seen[tool] == "send_acme_letter" and manifest["changing_tools"] == [tool]
+    tools = {e["tool"]["name"] for e in events if e.get("tool")}
+    assert tool in tools and len(tools) > 1  # the reading tools are not listed
+    assert b"send_acme_letter" not in (out / EVENTS).read_bytes()
+    assert "send_acme_letter" not in (out / "manifest.json").read_text(encoding="utf-8")
+
+
+def test_with_names_kept_the_seal_lists_the_tool_by_its_name(tmp_path, transcript_rows):
+    out = tmp_path / "ready"
+    prepare([_writing(tmp_path, transcript_rows)], out, Names(Pseudonymizer(b"k" * 32), keep=True))
+    seal, _ = _seal_of(out)
+    assert seal["changing_tools"] == ["send_acme_letter"] and "send_acme_letter" in seal["kept_names"]
+
+
+def test_a_dataset_with_no_such_tool_says_so_and_an_older_one_is_still_read(tmp_path, transcript_file):
+    out = tmp_path / "ready"
+    prepare([transcript_file], out, Names(Pseudonymizer(b"k" * 32)))
+    seal, events = _seal_of(out)
+    assert seal["changing_tools"] == []
+    older, _ = read_sealed(sealed_payload(events, frozenset(seal["kept_names"])))
+    assert "changing_tools" not in older
+
+
+@pytest.mark.parametrize("listed", [["mail to dana"], ["send_acme_letter"], ["h:" + "a" * 64 + " dana"], [7], "Bash", None])
+def test_the_list_holds_only_names_the_events_may_hold(listed):
+    head, _, body = sealed_payload([], frozenset(), changing=[]).partition(b"\n")
+    seal = json.loads(head)
+    seal["profiler_client_seal"]["changing_tools"] = listed
+    with pytest.raises(PrepareError, match="SEAL_INVALID.*changing_tools") as exc:
+        read_sealed(json.dumps(seal).encode() + b"\n" + body)
+    assert "dana" not in str(exc.value) and "acme" not in str(exc.value)
+    assert read_sealed(sealed_payload([], frozenset(), changing=["Bash", "h:" + "a" * 64]))[0]["changing_tools"]
+
+
+@pytest.mark.parametrize("name_list", [[], ["--no-name-list"]])
+def test_prepare_says_how_many_tools_are_marked(tmp_path, transcript_rows, transcript_file, name_list, monkeypatch, capsys):
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    assert cli.main(["prepare", str(_writing(tmp_path, transcript_rows)), "-o", str(tmp_path / "a"), *name_list]) == 0
+    assert "1 tool is marked as changing something" in capsys.readouterr().err
+    assert len(_seal_of(tmp_path / "a")[0]["changing_tools"]) == 1
+    assert cli.main(["prepare", str(transcript_file), "-o", str(tmp_path / "b"), *name_list]) == 0
+    assert "marked as changing" not in capsys.readouterr().err

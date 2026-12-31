@@ -146,6 +146,11 @@ def _prepare(args: argparse.Namespace) -> int:
     if manifest["kept_names"]:
         print(f"note: {len(manifest['kept_names'])} name(s) kept in clear text; review them with: "
               f"profiler-client inspect {args.output}", file=sys.stderr)
+    if manifest["changing_tools"]:
+        n = len(manifest["changing_tools"])
+        print(f"note: {n} tool{' is' if n == 1 else 's are'} marked as changing something (a name that starts with send, "
+              "update, write and the like), so the report does not count a saving that depends on repeating one",
+              file=sys.stderr)
     if manifest["sessions_without_cost"]:
         print(f"note: {manifest['sessions_without_cost']} session(s) recorded no cost; their cost shows as 0",
               file=sys.stderr)
