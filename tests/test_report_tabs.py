@@ -102,9 +102,9 @@ let input = ''; process.stdin.on('data', d => { input += d; }).on('end', () => {
 SEE_GAPS = "see “What the report couldn’t see”"
 
 
-def _render(data: dict, actions: list | None = None, opts: dict | None = None) -> dict:
+def _render(data: dict, actions: list | None = None, opts: dict | None = None, js: Path = JS) -> dict:
     env = {**__import__("os").environ, "ACTIONS": json.dumps(actions or []), "OPTS": json.dumps(opts or {})}
-    out = subprocess.run(["node", "-e", HARNESS, str(JS)], input=json.dumps(data), capture_output=True, text=True,
+    out = subprocess.run(["node", "-e", HARNESS, str(js)], input=json.dumps(data), capture_output=True, text=True,
                          check=False, encoding="utf-8", env=env)
     assert out.returncode == 0, out.stderr
     return json.loads(out.stdout)
@@ -553,3 +553,53 @@ def test_a_call_several_agents_repeat_is_said_once_with_its_agents(one):
     out = _render(data, [{"tab": "workflows"}])
     assert "Fetch it once" not in out["between"]["text"]
     assert out["steps"]["text"].count("Fetch it once.") == 1 and re.search(r"Agents: .*kyc.* · .*pricing", out["steps"]["text"])
+
+
+# --- a workflow's report that can't be drawn ------------------------------------------------------------
+
+NOT_DRAWN = "This workflow’s report couldn’t be shown."
+
+
+@pytest.fixture()
+def failing(many, tmp_path):
+    """report.js that throws while drawing a workflow marked broken, and six workflows with the second one marked."""
+    head = "function renderSteps(q, data, change = {}) {"
+    src = JS.read_text(encoding="utf-8")
+    assert src.count(head) == 1
+    js = tmp_path / "report.js"
+    js.write_text(src.replace(head, head + " if (data.broken) throw new RangeError('<img src=x>');"), encoding="utf-8")
+    data = copy.deepcopy(many)
+    names = [r["name"] for r in data["overview"]["workflows"]]
+    data["reports"][names[1]]["broken"] = True
+    return js, data, names
+
+
+def test_a_workflow_that_cannot_be_drawn_says_so_instead_of_nothing_to_show(failing):
+    js, data, names = failing
+    out = _render(data, [{"show": names[1]}], {"nav": True}, js)
+    assert _shown(out) == ["workflows"]
+    assert NOT_DRAWN in out["sheet"] and "It doesn’t mean there are no findings" in out["sheet"]
+    assert "Nothing to show here" not in out["sheet"]
+    assert "RangeError: &lt;img src=x&gt;" in out["sheet"] and "<img" not in out["sheet"]  # the error is text, never HTML
+    workflows = next(p for p in out["navs"][-1] if p["id"] == "workflows")
+    assert workflows["selected"] and "parts" not in workflows  # no parts to open in the host's menu
+    assert not out["wfPickRow"]["hidden"]  # the way to another workflow
+
+
+def test_the_rest_of_the_report_goes_on_after_a_workflow_that_cannot_be_drawn(failing):
+    js, data, names = failing
+    out = _render(data, [{"show": names[0]}, {"go": ["workflows", "heat"]}, {"show": names[1]}], {"nav": True}, js)
+    assert not out["wfPickRow"]["hidden"]  # hidden by the heat map, back with the message
+    out = _render(data, [{"show": names[1]}, {"goLink": "workflows"}, {"go": ["workflows", "money"]}, {"tab": "calc"}], {"nav": True}, js)
+    assert _shown(out) == ["calc"]
+    out = _render(data, [{"show": names[1]}, {"show": names[2]}, {"go": ["workflows", "money"]}], {"nav": True}, js)
+    assert NOT_DRAWN not in out["sheet"] and not out["nest-money"]["hidden"]
+    parts = next(p for p in out["navs"][-1] if p["id"] == "workflows")["parts"]
+    assert [p["id"] for p in parts if p["selected"]] == ["money"]
+
+
+def test_print_goes_on_past_a_workflow_that_cannot_be_drawn(failing):
+    js, data, names = failing
+    papers = _render(data, [{"print": "beforeprint"}], js=js)["papers"]
+    assert [k for k, p in papers.items() if NOT_DRAWN in p["html"]] == ["paper-1"]
+    assert len(papers) == len(names) - 1 and all(papers[f"paper-{i}"]["steps"] for i in range(2, len(names)))

@@ -2891,18 +2891,22 @@ function onPrint(root, before, after) {
   for (const [type, f] of PRINTS.get(root)) window.addEventListener(type, f);
 }
 
+// said where a workflow's report would be when drawing it throws: "Nothing to show here" would read as no findings.
+// The error can quote a name, so it is shown to the reader only and nothing asks to send it on
+const notDrawn = err => `<div class="not-drawn" role="alert"><p><b>This workflow’s report couldn’t be shown.</b> Something went wrong while drawing it. It doesn’t mean there are no findings. The rest of this report still works.</p>
+  <p class="why">${esc(err?.name ? `${err.name}: ${err.message}` : err)}</p></div>`;
 function renderOverview(root, data, { name = '', meta = [], showEvent = null, declareReadOnly = null, workflow = null, restored = false, brand = false, onNav = null } = {}) {
   const o = data.overview, names = workflowNames(data), heat = heatHtml(data);
   let q = null, tab = null, current = null;
   // the open view, the open part of the workflow's report and what opens another; told to a host with its own menu
-  let view = 'savings', part = null, nest = null;
+  let view = 'savings', part = null, nest = null, failed = false;
   const partsOf = wf => WF_TABS.filter(([id]) => id === 'heat' ? heat : id !== 'capacity' || data.reports[wf]?.profile?.x);
   const tellNav = () => {
     if (!onNav) return;
     q('viewTitle').hidden = false;
     q('viewTitle').textContent = VIEWS.find(([id]) => id === view)[1];
     onNav(VIEWS.map(([id, label]) => ({ id, label, selected: id === view,
-      ...id === 'workflows' && names.length ? { parts: partsOf(current ?? names[0]).map(([k, l]) => ({ id: k, label: l, selected: id === view && k === part })) } : {} })));
+      ...id === 'workflows' && names.length && !failed ? { parts: partsOf(current ?? names[0]).map(([k, l]) => ({ id: k, label: l, selected: id === view && k === part })) } : {} })));
   };
   // beside the picker: the workflow's runs and, from its agent graph, how many agents it has (as its own report says it)
   const rows = new Map((o.workflows || []).map(r => [r.name, r]));
@@ -2913,14 +2917,30 @@ function renderOverview(root, data, { name = '', meta = [], showEvent = null, de
   };
   // the Workflows tab: one workflow's report in nested tabs, picked from a list when there are several
   const metaOf = () => [plainName(name), ...meta].filter(Boolean);
+  // draws one workflow's report into `el`; one that can't be drawn says so there, and the page goes on. Returns
+  // what opens its parts, or null
+  const drawInto = (el, draw) => {
+    try { return draw(el); } catch (err) {
+      console.error('A workflow’s report could not be drawn', err);
+      DISPLAY = new Map();
+      el.innerHTML = notDrawn(err);
+      return null;
+    }
+  };
   const drawWorkflow = wf => {
     current = wf;
+    failed = false;
     q('wfPick').value = wf;
     q('wfNote').textContent = note(wf);
-    nest = renderReport(q('wfReport'), data.reports[wf], { name: wf, meta: metaOf(), showEvent, declareReadOnly, restored, tabbed: 'wf', heat,
+    nest = drawInto(q('wfReport'), el => renderReport(el, data.reports[wf], { name: wf, meta: metaOf(), showEvent, declareReadOnly, restored, tabbed: 'wf', heat,
       peers: names.filter(n => n !== wf).map(n => [n, capFigures(data.reports[n])]),
       // the heat map is about every workflow, so the picker steps aside while it is open
-      onPart: id => { part = id; q('wfPickRow').hidden = id === 'heat'; tellNav(); } });
+      onPart: id => { part = id; q('wfPickRow').hidden = id === 'heat'; tellNav(); } }));
+    if (nest) return;
+    failed = true;  // no parts to open, and the picker is the way to another workflow
+    part = null;
+    q('wfPickRow').hidden = false;
+    tellNav();
   };
   // on paper there is no picker and no tab to open: every workflow prints, each under its name, in the picker's order.
   // The picked one prints as it is on screen (the first, when none was opened); the others are drawn around it for
@@ -2947,7 +2967,7 @@ function renderOverview(root, data, { name = '', meta = [], showEvent = null, de
     for (const [slot, list] of [['wfBefore', names.slice(0, at)], ['wfAfter', names.slice(at + 1)]]) {
       const key = wf => `paper-${names.indexOf(wf)}`;
       q(slot).innerHTML = list.map(wf => `${paperName(wf)}<div class="wf-report" data-r="${key(wf)}"></div>`).join('');
-      for (const wf of list) renderReport(q(key(wf)), data.reports[wf], { name: wf, meta: metaOf(), showEvent, declareReadOnly, restored, tabbed: key(wf) });
+      for (const wf of list) drawInto(q(key(wf)), el => renderReport(el, data.reports[wf], { name: wf, meta: metaOf(), showEvent, declareReadOnly, restored, tabbed: key(wf) }));
     }
     DISPLAY = display;
     const how = [...q('viewWorkflows').querySelectorAll('details.cap-how:not([open])')];  // the capacity method too
@@ -3012,7 +3032,7 @@ function renderOverview(root, data, { name = '', meta = [], showEvent = null, de
       if (!to) return;
       if (to === 'heat') return go('workflows', 'heat');
       go(to, 'money');
-      if (to === 'workflows') renderSteps(q, data.reports[current], { saves: true });  // "See all findings"
+      if (to === 'workflows' && nest) renderSteps(q, data.reports[current], { saves: true });  // "See all findings"
     });
   });
   const show = wf => {
