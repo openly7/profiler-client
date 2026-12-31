@@ -2729,22 +2729,25 @@ function renderActions(q, m, n) {
   q('svActions').innerHTML = top.map((a, i) => {
     const [cls, word] = TIER[a.risk] || TIER.medium;
     const places = a.places.map(x => x === 'user_prompt' ? 'the prompt' : `<code>${stepName(x)}</code>`);
-    const many = a.parts.length > 1, rule = ruleOf(a, m.short), check = cardCheck(a);
+    const many = a.parts.length > 1, rule = ruleOf(a, m.short), check = many ? '' : cardCheck(a);
     const where = places.length ? `the LLM call after ${andList(places)}${places.length > 1 ? ` (${places.length} places)` : ''}`
       : `step <code>${stepName(a.title)}</code>${many ? ` in ${andList(a.parts.map(p => stepName(m.short(p.wf))))}` : ''}`;
     // tells apart two actions of the same kind without listing every step
     const at = places.length > 1 ? `${places.length} places` : places.length ? `after ${places[0]}` : a.title.includes('→') ? '' : stepName(a.title);
     const line = many ? [at, plural(a.parts.length, 'workflow'), plural(a.observations, UNIT[a.type] || 'call')] : [m.workflows > 1 && stepName(a.wf), at];
-    const by = many ? `<table class="sv-by"><tbody>${[...a.parts].sort((x, y) => y.saving - x.saving).map(p =>
-      `<tr><th scope="row">${stepName(m.short(p.wf))}</th><td>${money(p.saving)}</td></tr>`).join('')}</tbody></table>` : '';
+    // what each workflow adds, with its own held-out check: the card's figure is their sum
+    const by = many ? `<ul class="sv-by">${[...a.parts].sort((x, y) => y.saving - x.saving).map(p => {
+      const own = cardCheck({ checked: a.checked, parts: [p] });
+      return `<li><span>${stepName(m.short(p.wf))}</span> <b>${money(p.saving)}</b>${own ? `<p class="sv-check">${own}</p>` : ''}</li>`;
+    }).join('')}</ul>` : '';
     return `<li class="sv-act"><p class="k">${ORDER[i]}</p><h4>${esc(rule?.title || TITLE[a.type] || plainName(a.action || ''))}</h4>
       <p class="fig">Saves ${money(a.saving)}${monthly[i] != null ? ` <span>about ${p.usd(monthly[i])} a month</span>` : ''}</p>
       <p class="where">${line.filter(Boolean).join(' · ')}</p>${rule ? `
       <pre class="sv-rule">${esc(rule.code)}</pre>` : ''}
       <span class="pill ${cls}">${word}</span>${check ? `
       <p class="sv-check">${check}</p>` : ''}${a.risk === 'medium' && a.reasons.includes('workflow_version not recorded') ? `
-      <p class="sv-why">${VERSION_WHY}</p>` : ''}
-      <details><summary>Show me how</summary><ol>${(rule?.how || HOW[a.type] || [a.action]).map(s => `<li>${esc(s)}</li>`).join('')}</ol>${by}
+      <p class="sv-why">${VERSION_WHY}</p>` : ''}${by}
+      <details><summary>Show me how</summary><ol>${(rule?.how || HOW[a.type] || [a.action]).map(s => `<li>${esc(s)}</li>`).join('')}</ol>
         <p class="where">Where: ${where}.</p><p class="where">Why: ${esc(actionWhy(a))}.</p></details></li>`;
   }).join('');
   const sum = top.reduce((s, a) => s + a.saving, 0);
