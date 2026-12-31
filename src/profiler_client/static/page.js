@@ -106,7 +106,14 @@ function report(root, data, options) {
   };
   const last = history.state?.place;  // a reload opens what was open
   note(true);
-  ({ go } = ProfilerReport.render(root, data, { ...options, onNav }));
+  try { ({ go } = ProfilerReport.render(root, data, { ...options, onNav })); } catch (err) {
+    // the error can quote a name: it stays on this page, and nothing asks to send it on
+    console.error('The report could not be drawn', err);
+    onNav([]);
+    root.innerHTML = `<div class="not-drawn" role="alert"><p><b>This report couldn’t be shown.</b> Something went wrong while drawing it. It doesn’t mean there are no findings. The analysis finished, and the report’s JSON file is not affected.</p>
+      <p class="why">${esc(err?.name ? `${err.name}: ${err.message}` : err)}</p></div>`;
+    return;
+  }
   if (last) goTo(last);
   $('parts').addEventListener('click', e => {
     const b = e.target.closest('[data-part]');

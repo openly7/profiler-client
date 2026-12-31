@@ -10,7 +10,7 @@ JS = Path(__file__).parent.parent / "src" / "profiler_client" / "static" / "page
 # page.js with a window of a given width, what the browser has stored (null: no storage) and a report of three parts.
 # Each step is a click or key; the answer is what the page looks like after the start and after each step
 HARNESS = """
-const [js, wide, stored, steps] = JSON.parse(process.argv[1]);
+const [js, wide, stored, steps, fails] = JSON.parse(process.argv[1]);
 const target = () => ({ on: {}, addEventListener(t, f) { (this.on[t] ||= []).push(f); }, fire(t, e = {}) { (this.on[t] || []).forEach(f => f(e)); } });
 const classes = new Set(), byId = {};
 let rows = [], active = null;
@@ -33,6 +33,7 @@ Object.assign(globalThis, { document: doc, window: {}, innerWidth: 1280, addEven
 Object.defineProperty(globalThis, 'localStorage', { value: stored === null ? { getItem: no, setItem: no, removeItem: no }
   : { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) } });
 globalThis.ProfilerReport = { render(root, data, { onNav }) {
+  if (fails) { onNav([{ id: 'savings', label: 'Savings', selected: true }]); throw new RangeError('<img src=x>'); }  // partly drawn
   const go = (part, sub) => onNav([{ id: 'savings', label: 'Savings', selected: part === 'savings' },
     { id: 'workflows', label: 'Workflows', selected: part === 'workflows',
       parts: ['first', 'map'].map(id => ({ id, label: id, selected: part === 'workflows' && id === sub })) }]);
@@ -40,10 +41,11 @@ globalThis.ProfilerReport = { render(root, data, { onNav }) {
   return { go };
 } };
 (0, eval)(require('fs').readFileSync(js, 'utf8'));
-window.OpenlyPage.report({ querySelector: () => ({ selectedIndex: 0, options: [] }) }, {}, {});
+const sheet = { innerHTML: '', querySelector: () => ({ selectedIndex: 0, options: [] }) };
+window.OpenlyPage.report(sheet, {}, {});
 const key = d => d && [d.part, d.sub].filter(Boolean).join('/');
 const look = () => ({ open: classes.has('menu-open'), stored: Object.fromEntries(store), focus: active && (active.id || key(active.dataset)),
-  current: key(rows.find(r => r.current)?.dataset) });
+  current: key(rows.find(r => r.current)?.dataset), rows: rows.length, sheet: sheet.innerHTML });
 const DO = {
   button: () => el('menuBtn').fire('click'), shade: () => el('menuShade').fire('click'), escape: () => doc.fire('keydown', { key: 'Escape' }),
   choice: () => window.OpenlyPage.close(), narrow: () => { media.matches = false; media.fire('change'); }, widen: () => { media.matches = true; media.fire('change'); },
@@ -57,8 +59,9 @@ console.log(JSON.stringify(out));
 """
 
 
-def _menu(*steps: str, wide: bool = True, stored: dict | None = {}) -> list[dict]:  # noqa: B006 (read only)
-    out = subprocess.run(["node", "-e", HARNESS, json.dumps([str(JS), wide, stored, steps])], capture_output=True, text=True,
+def _menu(*steps: str, wide: bool = True, stored: dict | None = {},  # noqa: B006 (read only)
+          fails: bool = False) -> list[dict]:
+    out = subprocess.run(["node", "-e", HARNESS, json.dumps([str(JS), wide, stored, steps, fails])], capture_output=True, text=True,
                          check=True, encoding="utf-8")
     return json.loads(out.stdout)
 
@@ -105,3 +108,12 @@ def test_over_the_page_a_choice_closes_it_and_nothing_is_remembered():
 
 def test_a_window_made_narrow_is_not_covered_and_made_wide_gets_the_menu_back():
     assert _open(_menu("narrow", "widen")) == [True, False, True]
+
+
+def test_a_report_that_cannot_be_drawn_says_so_and_the_page_goes_on():
+    first, after = _menu("choice", fails=True)
+    assert "This report couldn’t be shown." in first["sheet"] and "It doesn’t mean there are no findings" in first["sheet"]
+    assert "RangeError: &lt;img src=x&gt;" in first["sheet"] and "<img" not in first["sheet"]
+    assert first["rows"] == 0  # no parts to open
+    assert after["open"]  # the page's own buttons still work
+    assert _menu()[0]["sheet"] == ""

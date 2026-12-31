@@ -56,6 +56,9 @@
 .sheet .totals { font-size: 22px; line-height: 1.35; font-weight: 600; letter-spacing: -.01em; margin-top: 18px; max-width: 46ch; }
 .sheet .totals .k { color: var(--ink-2); font-weight: 400; }
 .sheet section { margin-top: 32px; }
+/* a report, or one workflow's, that couldn't be drawn */
+.sheet .not-drawn { margin-top: 14px; padding: 10px 14px; border-radius: 6px; max-width: 70ch; background: var(--bad-bg); color: var(--bad); }
+.sheet .not-drawn p.why { color: inherit; overflow-wrap: anywhere; }
 .sheet p.why { color: var(--ink-2); max-width: 70ch; margin-top: 4px; font-size: 15px; }
 .sheet .scope { font-size: 15px; color: var(--ink-2); margin-top: 6px; max-width: 70ch; }
 
