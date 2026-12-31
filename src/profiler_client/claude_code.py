@@ -43,6 +43,7 @@ tokens. A session without one gets ``cost=0`` and is counted in
 """
 from __future__ import annotations
 
+import re
 import shlex
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -59,6 +60,12 @@ _WEIGHT_CACHE_READ = 0.1
 _WEIGHT_CACHE_WRITE_5M = 1.25
 _WEIGHT_CACHE_WRITE_1H = 2.0
 _WEIGHT_OUTPUT = 5.0
+# Models whose cache reads cost less than 0.1 of input (Anthropic's price
+# list, 31 Dec 2026). A model id not listed here gets _WEIGHT_CACHE_READ.
+_CACHE_READ_BY_MODEL = (
+    (re.compile(r"claude-(fable|mythos)-5[-.][12](?!\d)"), 0.025),
+    (re.compile(r"claude-(opus|sonnet)-5[-.][56](?!\d)"), 0.05),
+)
 
 _SYNTHETIC_MODEL = "<synthetic>"
 
@@ -185,18 +192,22 @@ def ts_ms(record: dict) -> float | None:
         return None
 
 
-def _weighted_tokens(usage: dict) -> float:
+def _cache_read_weight(model: str | None) -> float:
+    return next((w for pattern, w in _CACHE_READ_BY_MODEL if pattern.search(model or "")), _WEIGHT_CACHE_READ)
+
+
+def _weighted_tokens(usage: dict, model: str | None) -> float:
     cache_creation = usage.get("cache_creation") or {}
     write_1h = cache_creation.get("ephemeral_1h_input_tokens")
     write_5m = cache_creation.get("ephemeral_5m_input_tokens")
     if write_1h is None and write_5m is None:
-        write_5m, write_1h = usage.get("cache_creation_input_tokens", 0), 0
+        write_5m, write_1h = usage.get("cache_creation_input_tokens"), 0
     return (
-        _WEIGHT_INPUT * usage.get("input_tokens", 0)
-        + _WEIGHT_CACHE_READ * usage.get("cache_read_input_tokens", 0)
+        _WEIGHT_INPUT * (usage.get("input_tokens") or 0)
+        + _cache_read_weight(model) * (usage.get("cache_read_input_tokens") or 0)
         + _WEIGHT_CACHE_WRITE_5M * (write_5m or 0)
         + _WEIGHT_CACHE_WRITE_1H * (write_1h or 0)
-        + _WEIGHT_OUTPUT * usage.get("output_tokens", 0)
+        + _WEIGHT_OUTPUT * (usage.get("output_tokens") or 0)
     )
 
 
@@ -430,7 +441,7 @@ def convert_claude_code_transcript(rows: list[dict], names: Names, known: Subage
 
     weights: dict[tuple[str, str], float] = defaultdict(float)
     for call in llm_calls.values():
-        call["_weight"] = _weighted_tokens(call["_usage"])
+        call["_weight"] = _weighted_tokens(call["_usage"], call["_raw_model"])
         weights[(call["_session"], call["_raw_model"])] += call["_weight"]
 
     for call in llm_calls.values():
@@ -440,10 +451,10 @@ def convert_claude_code_transcript(rows: list[dict], names: Names, known: Subage
         session, raw_model = call.pop("_session"), call.pop("_raw_model")
         call.pop("_start_ms")
         call["tokens"] = {
-            "input": usage.get("input_tokens", 0)
-            + usage.get("cache_creation_input_tokens", 0)
-            + usage.get("cache_read_input_tokens", 0),
-            "output": usage.get("output_tokens", 0),
+            "input": (usage.get("input_tokens") or 0)
+            + (usage.get("cache_creation_input_tokens") or 0)
+            + (usage.get("cache_read_input_tokens") or 0),
+            "output": usage.get("output_tokens") or 0,
         }
         call["decision"] = {"type": "next_action", "selected": "+".join(sorted(set(tools))) or "respond"}
         total = weights[(session, raw_model)]

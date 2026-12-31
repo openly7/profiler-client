@@ -7,7 +7,8 @@ Read as exported from Langfuse's UI or public API, as JSON or JSON Lines:
 * traces with their observations (``GET /api/public/traces/{id}``)
 * either inside an API page, ``{"data": [...], "meta": {...}}``
 
-A ``GENERATION`` is an LLM call: model, tokens (``usageDetails``, or the
+A ``GENERATION`` is an LLM call: model, tokens (``usageDetails``, whose
+separate cached and reasoning counts are added in (``_tokens``), or the
 older ``usage`` and ``promptTokens``/``completionTokens``) and cost
 (``totalCost``, or the older ``calculatedTotalCost``). A ``TOOL`` or
 ``RETRIEVER`` is a tool call, with its input and output as pseudonyms.
@@ -25,7 +26,7 @@ from typing import Any
 
 from .claude_code import Conversion
 from .names import Names
-from .spans import Span, agent_spans, convert_spans, nanoseconds
+from .spans import Span, agent_spans, convert_spans, nanoseconds, number
 
 TYPES = frozenset({"GENERATION", "SPAN", "EVENT", "AGENT", "TOOL", "CHAIN", "RETRIEVER", "EVALUATOR", "EMBEDDING",
                    "GUARDRAIL"})
@@ -79,6 +80,23 @@ def _present(*values: Any) -> Any:
     return next((v for v in values if v is not None), None)
 
 
+def _tokens(usage: dict, side: str, alias: str) -> Any:
+    """One side's tokens from ``usageDetails``. Its keys are separate
+    buckets: ``input`` leaves out ``input_cached_tokens`` and every other
+    ``input_*``, and ``output`` leaves out ``output_reasoning_tokens``, so
+    they are added up. ``alias`` (OpenAI's own key) is already the whole."""
+    base = usage.get(side)
+    if base is None:
+        if usage.get(alias) is not None:
+            return usage[alias]
+        base = usage.get(f"{side}_tokens")
+    parts = [v for k, v in usage.items() if k.startswith(f"{side}_") and not k.startswith(f"{side}_tokens")]
+    if side == "input":  # Anthropic's own keys
+        parts += [usage.get("cache_read_input_tokens"), usage.get("cache_creation_input_tokens")]
+    found = [n for n in map(number, [base, *parts]) if n is not None]
+    return sum(found) if found else None
+
+
 def convert_langfuse_export(rows: list, names: Names) -> Conversion:
     records = _records(rows) or []
     trace_names = {t["id"]: t.get("name") for _, _, t in records if t}
@@ -104,9 +122,9 @@ def convert_langfuse_export(rows: list, names: Names) -> Conversion:
             workflow=o.get("traceName") or trace_names.get(o["traceId"]),
             conversation=o.get("sessionId") or trace_sessions.get(o["traceId"]),
             model=_first(o, "model", "providedModelName"),
-            input_tokens=_present(_first(usage, "input", "prompt_tokens", "input_tokens"), _first(old, "input"),
+            input_tokens=_present(_tokens(usage, "input", "prompt_tokens"), _first(old, "input"),
                                   o.get("promptTokens")),
-            output_tokens=_present(_first(usage, "output", "completion_tokens", "output_tokens"),
+            output_tokens=_present(_tokens(usage, "output", "completion_tokens"),
                                    _first(old, "output"), o.get("completionTokens")),
             cost=_present(_first(o, "totalCost", "calculatedTotalCost"), costs.get("total")),
             arguments=o.get("input") if kind == "tool" else None,

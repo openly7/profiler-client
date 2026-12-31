@@ -4,7 +4,8 @@ rollout-*.jsonl``) into contract v2 events, with the same rules as
 
 * **LLM call** -- the model items between two inputs (a user message or
   tool outputs): its reasoning, messages and tool calls. Tokens come from
-  the ``token_count`` record Codex writes after each response.
+  the ``token_count`` record Codex writes after each response (a repeat of
+  the last one is skipped); cached and reasoning tokens are inside its totals.
 * **Tool call** -- one per ``function_call``, ``custom_tool_call``,
   ``local_shell_call``, ``web_search_call`` or ``tool_search_call``,
   paired with its output by ``call_id``. ``exec_command`` and ``shell``
@@ -148,6 +149,7 @@ def convert_codex_session(rows: list[dict], names: Names) -> Conversion:
     trigger_parts: set[str] = set()
     previous_ms: float | None = None
     count = 0
+    counted_total: dict | None = None  # the session total at the last token count read
     read = names.conversation()  # the items before the current one
     previous_item: dict | None = None
 
@@ -170,7 +172,13 @@ def convert_codex_session(rows: list[dict], names: Names) -> Conversion:
             if payload.get("type") == "task_started":
                 turn = payload.get("turn_id") or turn
             elif payload.get("type") == "token_count" and llm is not None:
-                usage = (payload.get("info") or {}).get("last_token_usage") or {}
+                info = payload.get("info") or {}
+                # Codex writes the record again when only its rate limits changed: the session's total stands still
+                total = info.get("total_token_usage")
+                if total and total == counted_total:
+                    continue
+                counted_total = total or counted_total
+                usage = info.get("last_token_usage") or {}
                 llm["tokens"]["input"] += int(usage.get("input_tokens") or 0)
                 llm["tokens"]["output"] += int(usage.get("output_tokens") or 0)
             continue
