@@ -105,7 +105,7 @@ def _convert(record: dict, names: Names, namer: Namer, place: int = 0) -> list[d
                 "input_state": {"trigger": trigger, **llm_input},
                 "input_complete": bool(llm_input),
                 "trigger": trigger,
-                "tokens": {"input": int(usage.get("prompt_tokens") or usage.get("input_tokens") or 0),
+                "tokens": {"input": _input_tokens(usage),
                            "output": int(usage.get("completion_tokens") or usage.get("output_tokens") or 0)},
                 "_source": [place, "messages", index],
             }
@@ -139,6 +139,15 @@ def _convert(record: dict, names: Names, namer: Namer, place: int = 0) -> list[d
                 open_calls.append(call)
             llm["decision"] = {"type": "next_action", "selected": "+".join(sorted(set(nodes))) or "respond"}
     return [{k: v for k, v in e.items() if v is not None and k != "_call_id"} for e in events]
+
+
+def _input_tokens(usage: dict) -> int:
+    """All the input tokens of a call. OpenAI's ``prompt_tokens`` holds the
+    cached ones; Anthropic's ``input_tokens`` leaves out what it read from
+    the cache or wrote to it, and counts those apart."""
+    if usage.get("prompt_tokens"):
+        return int(usage["prompt_tokens"])
+    return sum(int(usage.get(k) or 0) for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"))
 
 
 def convert_chat_trajectories(rows: list, names: Names) -> Conversion:
