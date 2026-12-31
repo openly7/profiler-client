@@ -80,21 +80,34 @@ def _present(*values: Any) -> Any:
     return next((v for v in values if v is not None), None)
 
 
-def _tokens(usage: dict, side: str, alias: str) -> Any:
-    """One side's tokens from ``usageDetails``. Its keys are separate
-    buckets: ``input`` leaves out ``input_cached_tokens`` and every other
-    ``input_*``, and ``output`` leaves out ``output_reasoning_tokens``, so
-    they are added up. ``alias`` (OpenAI's own key) is already the whole."""
-    base = usage.get(side)
-    if base is None:
-        if usage.get(alias) is not None:
-            return usage[alias]
-        base = usage.get(f"{side}_tokens")
-    parts = [v for k, v in usage.items() if k.startswith(f"{side}_") and not k.startswith(f"{side}_tokens")]
+def _side(usage: dict, side: str, alias: str) -> tuple[float | None, float | None]:
+    """One side's own count, and that count with its separate buckets added."""
+    if usage.get(side) is None and usage.get(alias) is not None:  # OpenAI's own key is the whole already
+        return number(usage[alias]), number(usage[alias])
+    own = number(_first(usage, side, f"{side}_tokens"))
+    # the service tier's key repeats the count; its own buckets (input_priority_cache_read) are separate
+    skip = (f"{side}_priority", f"{side}_flex")
+    parts = [v for k, v in usage.items() if k.startswith(f"{side}_") and not k.startswith(f"{side}_tokens") and k not in skip]
     if side == "input":  # Anthropic's own keys
         parts += [usage.get("cache_read_input_tokens"), usage.get("cache_creation_input_tokens")]
-    found = [n for n in map(number, [base, *parts]) if n is not None]
-    return sum(found) if found else None
+    found = [n for n in (own, *map(number, parts)) if n is not None]
+    return own, sum(found) if found else None
+
+
+def _tokens(usage: dict) -> tuple[float | None, float | None]:
+    """Input and output tokens from ``usageDetails``. Its keys are meant to
+    be separate buckets: ``input`` leaves out ``input_cached_tokens`` and
+    ``output`` leaves out ``output_reasoning_tokens``, so they are added up.
+    Some senders leave a bucket inside ``input`` or ``output`` too; the
+    recorded ``total`` tells, so nothing is counted twice."""
+    (own_in, all_in), (own_out, all_out) = _side(usage, "input", "prompt_tokens"), _side(usage, "output", "completion_tokens")
+    total = number(usage.get("total"))
+    if not total or all_in is None or all_out is None or all_in + all_out <= total:
+        return all_in, all_out
+    for given, out in ((own_in, own_out), (all_in, own_out), (own_in, all_out)):
+        if given is not None and out is not None and given + out == total:
+            return given, out
+    return max(total - all_out, own_in or 0), all_out
 
 
 def convert_langfuse_export(rows: list, names: Names) -> Conversion:
@@ -105,6 +118,7 @@ def convert_langfuse_export(rows: list, names: Names) -> Conversion:
     for where, o, _ in records:
         kind = _KINDS.get(str(o["type"]).upper())
         usage = o.get("usageDetails") if isinstance(o.get("usageDetails"), dict) else {}
+        given_tokens, out_tokens = _tokens(usage)
         old = o.get("usage") if isinstance(o.get("usage"), dict) else {}
         costs = o.get("costDetails") if isinstance(o.get("costDetails"), dict) else {}
         metadata = o.get("metadata") if isinstance(o.get("metadata"), dict) else {}
@@ -122,9 +136,9 @@ def convert_langfuse_export(rows: list, names: Names) -> Conversion:
             workflow=o.get("traceName") or trace_names.get(o["traceId"]),
             conversation=o.get("sessionId") or trace_sessions.get(o["traceId"]),
             model=_first(o, "model", "providedModelName"),
-            input_tokens=_present(_tokens(usage, "input", "prompt_tokens"), _first(old, "input"),
+            input_tokens=_present(given_tokens, _first(old, "input"),
                                   o.get("promptTokens")),
-            output_tokens=_present(_tokens(usage, "output", "completion_tokens"),
+            output_tokens=_present(out_tokens,
                                    _first(old, "output"), o.get("completionTokens")),
             cost=_present(_first(o, "totalCost", "calculatedTotalCost"), costs.get("total")),
             arguments=o.get("input") if kind == "tool" else None,

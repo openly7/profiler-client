@@ -104,6 +104,10 @@ def _tokens(raw: dict) -> dict:
         "output": tokens.get("output", next((raw[k] for k in ("output_tokens", "outputTokens", "completion_tokens",
                                                               "completionTokens") if k in raw), 0)),
     }
+    if tokens.get("input") is None and all(raw.get(k) is None for k in ("prompt_tokens", "promptTokens")):
+        # Anthropic's input_tokens leaves out what was read from the cache or written to it
+        found["input"] = sum(_number(v) or 0 for v in (found["input"], raw.get("cache_read_input_tokens"),
+                                                       raw.get("cache_creation_input_tokens")))
     return {k: int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0 else 0
             for k, v in found.items()}
 

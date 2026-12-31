@@ -10,6 +10,7 @@ import pytest
 from profiler_client.chat import convert_chat_trajectories
 from profiler_client.claude_code import convert_claude_code_transcript
 from profiler_client.codex import convert_codex_session
+from profiler_client.events import _tokens
 from profiler_client.langfuse import convert_langfuse_export
 from profiler_client.names import Names
 from profiler_client.pseudonym import Pseudonymizer, new_key
@@ -34,6 +35,13 @@ def names():
     # OpenAI's own keys are whole already
     ({"prompt_tokens": 100, "completion_tokens": 7, "input_cached_tokens": 40, "output_reasoning_tokens": 3}, (100, 7)),
     ({"input": 0, "output": 0}, (0, 0)),
+    # senders that leave a bucket inside input or output: the total tells
+    ({"input": 1000, "cache_read_input_tokens": 900, "output": 100, "total": 1100}, (1000, 100)),
+    ({"input": 200, "input_cached_tokens": 800, "output": 100, "output_reasoning_tokens": 70, "total": 1100}, (1000, 100)),
+    ({"input": 1000, "input_cached_tokens": 800, "output": 30, "output_reasoning_tokens": 70, "total": 1100}, (1000, 100)),
+    ({"input": 100, "cache_creation_input_tokens": 90, "cache_read_input_tokens": 900, "output": 20, "total": 1020}, (1000, 20)),
+    ({"input": 100, "input_priority": 1000, "input_priority_cache_read": 900, "output": 20, "output_priority": 20,
+      "total": 1020}, (1000, 20)),
 ])
 def test_langfuse_buckets_are_added_up(names, usage, tokens):
     row = {"id": "o1", "traceId": "t1", "type": "GENERATION", "name": "call", "model": "gpt-5",
@@ -77,6 +85,24 @@ def test_a_codex_token_count_written_again_is_counted_once(names):
     assert call["tokens"] == {"input": 200, "output": 20}
 
 
+def test_a_codex_total_that_moves_past_a_stale_last_usage_is_believed(names):
+    first = {"last_token_usage": _usage(100, 10), "total_token_usage": _usage(100, 10)}
+    stale = {"last_token_usage": _usage(100, 10), "total_token_usage": _usage(180, 15)}
+    restarted = {"last_token_usage": _usage(50, 5), "total_token_usage": _usage(50, 5)}
+    [call] = _llm(convert_codex_session(_codex(first, stale, restarted), names))
+    assert call["tokens"] == {"input": 230, "output": 20}
+
+
+@pytest.mark.parametrize("fields, given", [
+    ({"input_tokens": 5, "cache_read_input_tokens": 90, "cache_creation_input_tokens": 5}, 100),
+    ({"prompt_tokens": 100, "cache_read_input_tokens": 90}, 100),
+    ({"tokens": {"input": 100}, "cache_read_input_tokens": 90}, 100),
+    ({"input_tokens": None, "cache_read_input_tokens": 90}, 90),
+])
+def test_an_event_logs_anthropic_cache_fields_are_counted(fields, given):
+    assert _tokens(fields)["input"] == given
+
+
 def _claude_code(model: str, *usages: dict) -> list[dict]:
     rows = [{"type": "user", "sessionId": "s1", "message": {"role": "user", "content": "go"}}]
     rows += [{"type": "assistant", "sessionId": "s1", "cwd": "/w/p",
@@ -85,7 +111,8 @@ def _claude_code(model: str, *usages: dict) -> list[dict]:
 
 
 @pytest.mark.parametrize("model, cache_read", [
-    ("claude-opus-4-8", 0.1), ("claude-opus-5-20260301", 0.1), ("claude-haiku-5-5", 0.1),
+    ("claude-opus-4-8", 0.1), ("claude-fable-5-20260301", 0.1), ("claude-haiku-5-5", 0.1),
+    ("claude-mythos-5-1", 0.025), ("claude-opus-5.5", 0.05),
     ("claude-opus-5-5", 0.05), ("us.anthropic.claude-sonnet-5-6-20261101-v1:0", 0.05), ("claude-fable-5-2", 0.025),
 ])
 def test_claude_code_cost_is_split_at_the_models_cache_price(names, model, cache_read):

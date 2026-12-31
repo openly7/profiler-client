@@ -148,7 +148,7 @@ SAME_CALLS = ("More than one of these findings is about the same model call. Eac
 STEP_SAVING_NOTE = ("A step's replaceable_usd can be more than its own spend: it can include the model call that chose "
                     "the step. A finding over several steps is listed on each, without an amount.")
 NO_STEP_COSTS = "This report doesn't hold the cost of each step for this workflow."
-COSTS_ESTIMATED = "Costs are estimated from tokens at prices the user gave, so treat them as an upper bound."
+COSTS_ESTIMATED = "Costs are estimated from tokens at prices the user gave, with cached input at the full rate, so they usually come out high."
 COSTS_PARTIAL = "Some model calls have no cost, so spend and savings are both too low."
 NO_FLOW = {
     "NO_PARENT_LINKS": "No step in the traces names the step that started it, so the flow is not known.",

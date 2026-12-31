@@ -111,8 +111,8 @@ def _estimate_effect(estimated: dict) -> str:
     return (f"Cost is estimated for {estimated['events']} LLM calls from their tokens {prices}. "
             + (f"{unpriced} LLM call{' has' if unpriced == 1 else 's have'} tokens but no price for "
                f"{'its' if unpriced == 1 else 'their'} model, so no cost. " if unpriced else "")
-            + "Every input token is priced at the full rate (cached input usually costs less), "
-            "so treat it as an upper bound.")
+            + "Every input token is priced at the full rate. Cached input usually costs less, "
+            "so the estimate usually comes out high.")
 
 
 _PARTIAL_COST = "LLM calls with no cost are left out of the spend and the savings, so both are too low."
