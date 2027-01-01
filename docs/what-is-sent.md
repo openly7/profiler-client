@@ -217,7 +217,7 @@ It never sends:
 | last report | `~/.local/share/profiler-client/last-report.json` | the report JSON you opened last in `app` or with `open`, as it came from Openly7, with pseudonyms unless you kept names, for `mcp`. The next report replaces it |
 | my reports | `~/.local/share/profiler-client/reports/` | every report you made in `app` or opened with `open`, as it came from Openly7, with pseudonyms unless you kept names; and beside each, the name it has in My reports (at first its trace file's, folder's or workflow's), its date and its dataset's hash. Kept until you delete it there or with `forget` |
 | decisions | `~/.local/share/profiler-client/decisions/` | what you marked on the Analyze page, by finding number, and your notes, one file per report |
-| task | `~/.local/share/profiler-client/tasks/` | after **Prepare to run**: the task with your real names, and the small script that opened your agent, one folder per report. The next one replaces it |
+| task | `~/.local/share/profiler-client/tasks/` | after **Prepare to run**: the task with your real names, and the small script that opened your agent, one folder per report. The next one replaces it, and deleting the report in My reports deletes it |
 | run | `~/.local/share/profiler-client/runs/` | after **Approve & run**: the copy of your project and a record of what Codex did, with your real names and the changed lines, until you keep or discard the changes. `forget` doesn't delete it |
 | `manifest.json` | the dataset directory | a summary of the dataset (counts, versions, options used) |
 | name map | where `names` writes it (by default beside the report JSON) | pseudonym → name for that report's datasets. The Openly7 page doesn't load it; never uploaded |

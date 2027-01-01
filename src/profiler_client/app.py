@@ -352,9 +352,11 @@ class Session:
         if job["status"] == "COMPLETED" and job.get("result_id"):
             raw = self.remote.result(job["result_id"])
             report, found, _, hashes, _ = restore_names(parse_report(raw))
-            kept.adopt_last()
-            keep_last_report(raw)  # for `mcp`: what the user asks their coding agent about
-            if not kept.keep(raw, kept.name_for(self.files_name, report), hashes):
+            with kept.LOCK:
+                kept.adopt_last()
+                keep_last_report(raw)  # for `mcp`: what the user asks their coding agent about
+                stays = kept.keep(raw, kept.name_for(self.files_name, report), hashes)
+            if not stays:
                 print("The report could not be saved in My reports. Use Download JSON to keep it.", flush=True)
             self.report_json = raw
             self.report_html = render_html(report, report_title(report, "Your report"),
@@ -399,7 +401,6 @@ class AppServer(ThreadingHTTPServer):
         super().__init__(("127.0.0.1", port), Handler)
         self.session = session
         self.connecting = threading.Lock()
-        self.keeping = threading.Lock()  # My reports: not the session's lock, which a slow send holds
         self.analyze = Analyze()
         self.token = secrets.token_urlsafe(32)
         self.hosts = {f"127.0.0.1:{self.server_port}", f"localhost:{self.server_port}"}
@@ -480,7 +481,7 @@ class Handler(BaseHTTPRequestHandler):
             if route == ("GET", "/reports"):
                 return self._send(200, reports_page().encode(), "text/html; charset=utf-8")
             if route == ("GET", "/api/reports"):
-                with self.server.keeping:
+                with kept.LOCK:
                     return self._json(200, kept_reports())
             if url.path in ("/report", "/report.json") and self.command == "GET" and "id" in query:
                 return self._kept(url.path, query["id"][0])
@@ -515,13 +516,15 @@ class Handler(BaseHTTPRequestHandler):
                         return self._json(200, connect.disconnect() if url.path == "/api/disconnect"
                                           else connect.connect(body.get("agent"), body.get("real_names") is True))
                 if url.path in ("/api/reports/rename", "/api/reports/delete"):
-                    with self.server.keeping:
+                    with kept.LOCK:
                         if url.path == "/api/reports/rename":
                             kept.rename(body.get("id"), body.get("name"))
                         else:
                             kept.delete(body.get("id"))
-                            session.drop(body["id"])
-                        return self._json(200, kept_reports())
+                        now = kept_reports()
+                    if url.path == "/api/reports/delete":
+                        session.drop(body["id"])  # takes the session's lock, so not inside this one
+                    return self._json(200, now)
                 if url.path.startswith("/api/llm/"):  # not the session's lock: an LLM can take minutes
                     return self._llm(url.path.removeprefix("/api/llm/"), body)
                 with session.lock:
@@ -545,7 +548,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _kept(self, path: str, report: str) -> None:
         """A report from My reports: its page, or its JSON as it came from Openly7."""
-        with self.server.keeping:
+        with kept.LOCK:
             try:
                 if path == "/report":
                     return self._send(200, kept_report(report).encode(), "text/html; charset=utf-8")

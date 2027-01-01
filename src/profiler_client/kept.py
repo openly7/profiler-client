@@ -12,6 +12,7 @@ import json
 import os
 import re
 import shutil
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -20,6 +21,7 @@ from .pseudonym import TOKEN
 from .report import decisions_dir, last_report_path, task_dir, write_owner_only
 
 VERSION = 1
+LOCK = threading.Lock()  # held by the app around each change and read, as its requests run side by side. Taken last
 MAX_NAME = 120
 ID = re.compile(r"[a-f0-9]{64}")
 # a file name that says nothing about what is in it: a downloaded report, or a coding agent's session

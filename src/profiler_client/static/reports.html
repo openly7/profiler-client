@@ -101,7 +101,7 @@
       box.select();
     }
     function deleting() {
-      name.replaceChildren(r.name, el('p', { className: 'ask', textContent: 'Delete this report from this computer, with what you decided about its findings? This can\'t be undone.' }));
+      name.replaceChildren(r.name, el('p', { className: 'ask', textContent: 'Delete this report from this computer, with what you decided about its findings and its task? This can\'t be undone.' }));
       const keep = button('Cancel', () => usual('gone'));
       actions.replaceChildren(button('Delete', () => change('/api/reports/delete', { id: r.id }), 'danger'), keep);
       keep.focus();
