@@ -167,12 +167,12 @@ class Openly7:
         return stored
 
     def start_overview(self, file_id: str, prices: list[float] | dict[str, list[float]] | None,
-                       changing: list[str] | None = None) -> dict:
+                       changing: list[str] | None = None, reading: list[str] | None = None) -> dict:
         params: dict = {"kind": "overview"}
         if prices:
             params["token_prices"] = prices
-        if changing:  # the tools that change something, as the dataset names them (see declare.py)
-            params["context"] = declare.context(changing)
+        if changing or reading:  # the tools that change something, or only read, as the dataset names them (see declare.py)
+            params["context"] = declare.context(changing or [], reading)
         return json.loads(self._call("POST", f"/api/files/{urllib.parse.quote(file_id)}/jobs",
                                      json.dumps(params).encode(), "application/json", idempotent=True))
 
@@ -211,7 +211,7 @@ class Session:
         self.names: dict[Path, str] = {}  # each copied file, as the person knows it
         self.datasets = 0
         self.dataset: Path | None = None
-        self.changing: list[str] = []  # the dataset's tools that change something, declared with the analysis
+        self.tools: list[dict] = []  # the dataset's tools, for the person to check (declare.tools)
         self.remote: Openly7 | None = None
         self.job_id: str | None = None
         self.report_json: bytes | None = None
@@ -300,12 +300,12 @@ class Session:
             raise ValueError(text) from None
         finally:
             self.clear_raw()
-        self.dataset, self.changing = None, []  # nothing is sent until this dataset's tools are checked
+        self.dataset, self.tools = None, []  # nothing is sent until this dataset's tools are checked
         payload = (output / EVENTS).read_bytes()
-        changing = declare.changing_tools(
-            events, read_name_lists(payload_sha256=read_sealed(payload)[0]["payload_sha256"]))
-        self.dataset, self.changing, self.job_id, self.report_json, self.report_html = (
-            output / EVENTS, changing, None, None, None)
+        tools = declare.tools(events, read_name_lists(payload_sha256=read_sealed(payload)[0]["payload_sha256"]),
+                              declare.read_answers())
+        self.dataset, self.tools, self.job_id, self.report_json, self.report_html = (
+            output / EVENTS, tools, None, None, None)
         if self.prices:  # a model outside the public vocabulary is a pseudonym in the events, so its price is too
             self.prices_param = token_prices.as_param(token_prices.keyed(self.prices, Names(Pseudonymizer(key)).model))
         check, can_estimate_cost = prepare_readiness(manifest, events, manifest["files"])
@@ -317,10 +317,29 @@ class Session:
                 "prices_file": sorted(self.prices) if self.prices else None,
                 # tokens but no cost, and no --prices-file: the page asks for the two prices
                 "needs_prices": can_estimate_cost and not self.prices,
-                "sent": what_is_sent(payload), "changing_tools": len(self.changing),
+                "sent": what_is_sent(payload), "changing_tools": len(manifest["changing_tools"]),
+                "tools": [{k: v for k, v in row.items() if k != "tool"} for row in tools],
                 "trust": trust_line(keep_names, llm_inputs)}
 
-    def submit(self, token: str, prices: list[float] | None) -> dict:
+    def listed(self, text: str) -> dict:
+        """A list of tools the person loaded (``declare.parse_list``), by each tool's place in the table."""
+        said = declare.parse_list(text)
+        found = {str(i): said[r["name"]] for i, r in enumerate(self.tools) if r["name"] in said and not r["fixed"]}
+        return {"tools": found, "absent": len(said.keys() - {r["name"] for r in self.tools})}
+
+    def _approved(self, given) -> dict[str, str]:
+        """What the person approved in the table, by each tool's real name. ``given`` is by its place there."""
+        if not isinstance(given, dict):
+            raise TypeError("send the approved tools as an object")
+        said = {}
+        for place, operation in given.items():
+            if not (place.isascii() and place.isdigit() and int(place) < len(self.tools)) or operation not in declare.OPERATIONS:
+                raise ValueError("the list of tools doesn't match this dataset; prepare the files again")
+            if not self.tools[int(place)]["fixed"]:
+                said[self.tools[int(place)]["name"]] = operation
+        return said
+
+    def submit(self, token: str, prices: list[float] | None, tools: dict | None = None) -> dict:
         if self.dataset is None:
             raise ValueError("prepare the files first")
         if self.prices:
@@ -329,11 +348,17 @@ class Session:
             prices = self.prices_param
         if not CLIENT_TOKEN.fullmatch(token):
             raise ValueError("a client token starts with pc_; make one on the Openly7 site")
+        said = self._approved(tools or {})
+        declare.keep_answers(self.tools, said)
+        # a name that says it writes counts as writing until the person says it only reads
+        writes = [r["tool"] for r in self.tools if said.get(r["name"]) == "write"
+                  or (said.get(r["name"]) != "read" and declare.changes_something(r["name"]))]
+        reads = [r["tool"] for r in self.tools if said.get(r["name"]) == "read"]
         self.remote = Openly7(self.origin, token)
         stored = self.remote.upload(self.dataset)
         if stored.get("status") != "READY":
             raise RemoteError(f"Openly7 did not accept the dataset: {stored.get('reason') or stored.get('status')}")
-        job = self.remote.start_overview(stored["id"], prices, self.changing)
+        job = self.remote.start_overview(stored["id"], prices, sorted(writes), sorted(reads))
         self.job_id, self.report_json, self.report_html = job["id"], None, None
         print("Sent. Openly7 is making the report.", flush=True)
         return {"status": job["status"]}
@@ -487,7 +512,9 @@ class Handler(BaseHTTPRequestHandler):
                         return self._json(200, session.prepare(body.get("keep_names") is True,
                                                                body.get("llm_inputs") is True))
                     if url.path == "/api/submit":
-                        return self._json(200, session.submit(str(body.get("token", "")), _prices(body)))
+                        return self._json(200, session.submit(str(body.get("token", "")), _prices(body), body.get("tools")))
+                    if url.path == "/api/tools":
+                        return self._json(200, session.listed(str(body.get("text", ""))))
             if route == ("GET", "/api/status"):
                 with session.lock:
                     return self._json(200, session.status())

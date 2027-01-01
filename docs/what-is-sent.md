@@ -1,6 +1,6 @@
 # What the client can send
 
-A short list for the privacy notice. It covers profiler-client v0.70.0
+A short list for the privacy notice. It covers profiler-client v0.71.0
 (contract 2, policy 5). The code that decides it is
 [`policy.py`](../src/profiler_client/policy.py) for the clear-text words and
 [`contract.py`](../src/profiler_client/contract.py) for the event fields. The
@@ -163,11 +163,14 @@ events; and a `key_id` that names the key without revealing it. Then there is on
 
 A tool whose name starts with a verb such as send, update, write, place, create
 or delete is marked, so the report does not count a saving that depends on
-repeating it. This machine makes the mark, because only it can read the names. It
+repeating it. You can correct the marks before anything is sent: in the table on the app's send
+screen, in the terminal when you run `prepare`, or with a file (since v0.71.0). This machine makes the mark, because only it can read the names. It
 is a list in the seal (`changing_tools`, since v0.69.0) of tool names
 as the dataset carries them: pseudonyms, or the names themselves if you chose to
-send names as they are. So for each tool the seal says whether its name starts with
-such a verb, and nothing else about it. No other name and no text is added.
+send names as they are. So for each tool the seal says whether it writes, by its name or by
+your answer, and nothing else about it. With `prepare`, each call of a tool you approved as writing or
+only reading also says so (`has_side_effects`, true or false). With the app, your answers go with the analysis settings
+instead. No other name and no text is added, and a list you load from a file stays on this machine.
 `prepare` and the app's send screen say how many tools are marked, and
 `inspect` lists them.
 
@@ -192,8 +195,8 @@ equal.
 - the analysis settings: the kind of report and, if you give them, the two token prices, or with
   `--prices-file` the prices per model, keyed by the model names the dataset carries (pseudonyms for
   models outside the public list);
-- with those settings, which tools change something, as the seal lists them (see
-  [above](#which-tools-change-something));
+- with those settings, which tools change something and which you approved as only reading, by the names the
+  dataset carries (see [above](#which-tools-change-something));
 - a random `Idempotency-Key` per request, so a retried request doesn't run twice.
 
 It never sends Openly7 your chat with your own LLM, or that LLM's key.
@@ -218,16 +221,17 @@ It never sends:
 | decisions | `~/.local/share/profiler-client/decisions/` | what you marked on the Analyze page, by finding number, and your notes, one file per report |
 | task | `~/.local/share/profiler-client/tasks/` | after **Prepare to run**: the task with your real names, and the small script that opened your agent, one folder per report. The next one replaces it |
 | run | `~/.local/share/profiler-client/runs/` | after **Approve & run**: the copy of your project and a record of what Codex did, with your real names and the changed lines, until you keep or discard the changes. `forget` doesn't delete it |
+| your tools | `~/.local/share/profiler-client/tools.json` | what you said each tool does (write, read or unknown), by its real name, to offer it again the next time. Not written with `--no-name-list`; `forget --all` deletes it |
 | `manifest.json` | the dataset directory | a summary of the dataset (counts, versions, options used) |
 | name map | where `names` writes it (by default beside the report JSON) | pseudonym → name for that report's datasets. The Openly7 page doesn't load it; never uploaded |
 | report page | where `open` writes it (by default beside the report JSON) | the report with your names restored |
 | key file | where you put it, if you use `--key-file` | the secret key, protected as [below](#how-the-key-is-protected) |
 
-On Mac and Linux, the name list, the event references, the last report, the decisions, the task, the run and the report page
+On Mac and Linux, the name list, the event references, the last report, the decisions, the task, the run, your tools and the report page
 are readable only by you (mode 0600, and 0700 for the script). **On Windows
 they are not protected by the client.** Windows has no such file modes, so
 each file gets the access of the folder it is in. For the name list, the
-event references, the last report, the decisions, the task and the run, that is your user profile folder, which by default you, the
+event references, the last report, the decisions, the task, the run and your tools, that is your user profile folder, which by default you, the
 machine's administrators and Windows itself can read. The report page gets the
 access of the folder you write it to, which may be a shared folder. Protecting
 these files on Windows as the key is protected is planned.

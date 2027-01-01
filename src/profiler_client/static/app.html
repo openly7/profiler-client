@@ -45,6 +45,16 @@
   .tiles li { border: 1px solid var(--rule); border-radius: 6px; padding: 10px 12px; background: var(--paper); }
   .tiles b { display: block; font-size: 22px; line-height: 1.2; }
   .tiles span { font-size: 14px; color: var(--ink-2); }
+  .tools-head { display: flex; gap: 10px 14px; align-items: center; flex-wrap: wrap; margin: 12px 0; }
+  .tools-box { max-height: 420px; overflow: auto; border: 1px solid var(--rule); border-radius: 6px; margin-bottom: 12px; }
+  .tools-box table { width: 100%; border-collapse: collapse; font-size: 15px; }
+  .tools-box th { position: sticky; top: 0; background: var(--paper); text-align: left; font-size: 14px; z-index: 1; }
+  .tools-box th, .tools-box td { padding: 8px 12px; border-bottom: 1px solid var(--rule); }
+  .tools-box tbody tr:last-child td { border-bottom: 0; }
+  .tools-box td:first-child { overflow-wrap: anywhere; min-width: 130px; font-weight: 600; }
+  .tools-box td small { display: block; font-size: 13px; font-weight: 400; color: var(--ink-2); }
+  .tools-box select { font: inherit; padding: 4px 6px; color: var(--ink); background: var(--sheet); border: 1px solid var(--rule); border-radius: 6px; }
+  .tools-box input { width: 18px; height: 18px; accent-color: var(--carbon); }
   .wait { display: flex; gap: 14px; align-items: center; }
   .wait p { margin: 0; }
   .spin { width: 22px; height: 22px; border-radius: 50%; border: 3px solid var(--pseudo); border-top-color: var(--carbon); animation: spin 1s linear infinite; flex: none; }
@@ -55,6 +65,8 @@
     .track li { padding: 12px 10px; font-size: 14px; gap: 6px; }
     .pane { padding: 20px 16px 24px; }
     .tiles { grid-template-columns: repeat(2, 1fr); }
+    .tools-box th, .tools-box td { padding: 8px 6px; }
+    .tools-box td:first-child { min-width: 100px; }
   }
 </style></head>
 <body>
@@ -104,6 +116,25 @@ replaced by pseudonyms, is sent to Openly7. The report comes back here and is sh
   <ul class="tiles" id="sent" aria-labelledby="sent-h" hidden></ul>
   <p class="note" id="fingerprints" hidden></p>
   <p class="note" id="changing" hidden></p>
+  <div id="tools" hidden>
+    <h3 id="tools-h">Which of your tools write?</h3>
+    <p class="note">A tool that <b>writes</b> changes something, such as sending a letter. The report never counts a saving from repeating one. We guess it from
+      the tool's name, so check the list, correct it and approve it. A row you don't approve goes as we guessed it. The names stay on this computer, and your answers are kept here for the next time.</p>
+    <div class="tools-head">
+      <button class="btn quiet" type="button" id="approveAll">Approve all</button>
+      <button class="btn quiet" type="button" id="loadTools">Load a list from a file</button>
+      <input type="file" id="toolsFile" accept=".txt,.csv" hidden aria-label="Load a list of tools from a file">
+      <span class="note" id="approvedCount" role="status"></span>
+    </div>
+    <div class="tools-box" tabindex="0" role="region" aria-labelledby="tools-h"><table>
+      <thead><tr><th scope="col">Tool</th><th scope="col">Operation</th><th scope="col">Approved</th></tr></thead><tbody id="toolRows"></tbody></table></div>
+    <details class="note"><summary>What the file looks like</summary><p>A text or CSV file with one tool on each line: its name, a comma, and <code>write</code>, <code>read</code> or
+      <code>unknown</code>. A name alone means that it writes.</p><pre>send_letter
+print_label,write
+update_view,read</pre></details>
+    <p class="note" id="toolsLoaded" role="status"></p>
+    <p class="error" id="toolsError" role="alert"></p>
+  </div>
   <div id="keptList" hidden><p class="note">Names sent as they are, as the seal lists them:</p><ul></ul></div>
   <label class="field">Openly7 client token <input type="password" id="token" autocomplete="off" placeholder="pc_…"></label>
   <p class="note">Make one on the Openly7 site under Client tokens. It is kept in this app's memory only, never saved. Paste it only here, never in a chat with a coding agent.</p>
@@ -264,6 +295,71 @@ replaced by pseudonyms, is sent to Openly7. The report comes back here and is sh
     }));
   }
 
+  // the person's tools, and what each does: what they approve is sent with the analysis, by its place in this list
+  let tools = [];
+  const OPERATION = { write: 'Writes', read: 'Only reads', unknown: 'Not sure' };
+  const KNOWN = { you: 'as you said', trace: 'the trace says so', name: 'a guess from its name' };
+  function countApproved() {
+    const open = tools.filter(t => !t.fixed), done = open.filter(t => t.approved).length;
+    say('approvedCount', `${done.toLocaleString()} of ${open.length.toLocaleString()} approved`);
+    $('approveAll').disabled = done === open.length;
+  }
+  function showTools(rows) {
+    tools = rows || [];
+    $('tools').hidden = !tools.length;
+    say('toolsLoaded');
+    say('toolsError');
+    $('toolRows').replaceChildren(...tools.map(t => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = '<td><span></span><small></small></td><td><select></select></td><td><input type="checkbox"></td>';
+      const [name, about, select, box] = ['span', 'small', 'select', 'input'].map(s => tr.querySelector(s));
+      name.textContent = t.name;
+      // not knowing takes no mark away, so it is no choice for a tool whose name says it writes
+      select.append(...Object.keys(OPERATION).filter(o => o !== 'unknown' || t.without_answer === 'unknown').map(o => new Option(OPERATION[o], o)));
+      select.setAttribute('aria-label', `What ${t.name} does`);
+      box.setAttribute('aria-label', `Approve ${t.name}`);
+      select.disabled = box.disabled = t.fixed;
+      t.draw = () => {
+        select.value = t.operation;
+        box.checked = t.approved || t.fixed;
+        about.textContent = [`${t.calls.toLocaleString()} ${t.calls === 1 ? 'call' : 'calls'}`, KNOWN[t.known_from]].filter(Boolean).join(' · ');
+      };
+      t.say = operation => {
+        if (operation !== 'unknown' && operation !== t.operation) Object.assign(t, { operation, known_from: 'you' });
+        else if (operation === 'unknown' && t.without_answer === 'unknown') Object.assign(t, { operation, known_from: '' });
+        t.approved = true;
+        t.draw();
+      };
+      select.addEventListener('change', () => { t.say(select.value); countApproved(); });
+      box.addEventListener('change', () => { t.approved = box.checked; countApproved(); });
+      t.draw();
+      return tr;
+    }));
+    countApproved();
+  }
+  $('approveAll').addEventListener('click', () => {
+    for (const t of tools) if (!t.fixed) { t.approved = true; t.draw(); }
+    countApproved();
+  });
+  $('loadTools').addEventListener('click', () => $('toolsFile').click());
+  $('toolsFile').addEventListener('change', async e => {
+    const [file] = e.target.files;
+    e.target.value = '';
+    if (!file) return;
+    say('toolsLoaded');
+    say('toolsError');
+    try {
+      if (file.size > 50000) throw new Error('That file is larger than 50 KB. Give a list of tool names, not a trace.');
+      const out = await call('POST', '/api/tools', { text: await file.text() });
+      const found = Object.entries(out.tools);
+      for (const [i, operation] of found) tools[i].say(operation);
+      countApproved();
+      say('toolsLoaded', `${file.name}: ${found.length.toLocaleString()} ${found.length === 1 ? 'tool' : 'tools'} set and approved.`
+        + (out.absent ? ` ${out.absent.toLocaleString()} ${out.absent === 1 ? 'name is' : 'names are'} not in these traces.` : ''));
+    } catch (err) { say('toolsError', err.message); }
+  });
+  const approvedTools = () => Object.fromEntries(tools.map((t, i) => [i, t]).filter(([, t]) => t.approved && !t.fixed).map(([i, t]) => [i, t.operation]));
+
   // the message that asks for the prices goes once both are given, and comes back if one is cleared
   const pricesAsked = () => { $('pricesNeeded').hidden = !needsPrices || ($('priceIn').value !== '' && $('priceOut').value !== ''); };
   for (const id of ['priceIn', 'priceOut']) $(id).addEventListener('input', () => { sendWithoutCost = false; pricesAsked(); say('sendError'); });
@@ -299,6 +395,7 @@ replaced by pseudonyms, is sent to Openly7. The report comes back here and is sh
       }));
       say('repeated', out.repeated ? `${out.repeated}.` : '');
       showSent(out, options.llm_inputs);
+      showTools(out.tools);
       needsPrices = Boolean(out.needs_prices);
       sendWithoutCost = false;
       pricesAsked();
@@ -337,7 +434,7 @@ replaced by pseudonyms, is sent to Openly7. The report comes back here and is sh
     step('wait');
     try {
       await call('POST', '/api/submit', { token: $('token').value.trim(),
-                                         prices: pin === '' ? null : [Number(pin), Number(pout)] });
+                                         prices: pin === '' ? null : [Number(pin), Number(pout)], tools: approvedTools() });
       $('token').value = '';
       await finish(await call('GET', '/api/status'));
     } catch (e) {
