@@ -21,7 +21,7 @@ has to be on the PATH.
 
 ```
 py -m venv openly7-client
-openly7-client\Scripts\python -m pip install https://github.com/openly7/profiler-client/archive/refs/tags/v0.70.0.tar.gz
+openly7-client\Scripts\python -m pip install https://github.com/openly7/profiler-client/archive/refs/tags/v0.72.0.tar.gz
 openly7-client\Scripts\profiler-client app
 ```
 
@@ -29,7 +29,7 @@ openly7-client\Scripts\profiler-client app
 
 ```
 python3 -m venv openly7-client
-openly7-client/bin/pip install https://github.com/openly7/profiler-client/archive/refs/tags/v0.70.0.tar.gz
+openly7-client/bin/pip install https://github.com/openly7/profiler-client/archive/refs/tags/v0.72.0.tar.gz
 openly7-client/bin/profiler-client app
 ```
 
@@ -37,7 +37,7 @@ openly7-client/bin/profiler-client app
 
 ```
 python3 -m venv openly7-client
-openly7-client/bin/pip install https://github.com/openly7/profiler-client/archive/refs/tags/v0.70.0.tar.gz
+openly7-client/bin/pip install https://github.com/openly7/profiler-client/archive/refs/tags/v0.72.0.tar.gz
 openly7-client/bin/profiler-client app
 ```
 
@@ -152,6 +152,31 @@ as newest. Names kept with `--keep-names` are listed in the seal only when a
 kept run uses them. Without `--max-mb` nothing changes. `check --max-mb N`
 says when the prepared dataset would be over N MB and suggests the option.
 The report covers only the kept runs, and dollar figures are not scaled up.
+
+### Say which tools write
+
+The report never counts a saving from repeating a tool that writes, which means it
+changes something, such as sending a letter. The client guesses it from the tool's name
+(`send_letter`, `update_status`), and a guess can be wrong, so you see the list and correct it:
+
+- In `app`, the **Check and send** step shows a table of your tools: what each does, how
+  we know, and whether you approved it. Change a row, approve it, or **Approve all**.
+- `prepare` shows the same table when you run it in a terminal. Type `2 read` or
+  `1 4 write` to correct it, and press Enter to approve. `--yes` skips the question, and
+  outside a terminal (a script, CI, a coding agent) nothing is asked and no tool is named.
+- Both can load a list from a file: **Load a list from a file** on the page, or
+  `prepare --tools tools.csv`. It has one tool on each line, by the name in your traces:
+
+```
+send_letter
+print_label,write
+update_view,read
+```
+
+A name alone means that it writes. A tool you don't approve goes as the client guessed it, and
+one it can't guess stays unknown: the report shows its repeated calls and doesn't count them.
+When the trace itself says that a tool changes something, that stays. Your answers are kept on this computer for the next
+time, by the tools' real names; `profiler-client forget --all` deletes them.
 
 `prepare` saves a pseudonym-to-name list for the dataset in a private local
 directory (`$XDG_DATA_HOME/profiler-client/names/`, `~/.local/share/...` by
@@ -358,7 +383,8 @@ The first line of `events.jsonl` is a seal: the client, contract and policy
 versions, what `parent` means, the event count, the kept names, the tools that
 change something (`changing_tools`, since v0.69.0) and the
 SHA-256 of the events after it. A tool is listed there when its name starts with
-a verb such as send, update or write, by the name the events carry (its
+a verb such as send, update or write, or when you said that it writes, and not when you said that it
+only reads. It is listed by the name the events carry (its
 pseudonym, unless you keep names), so a file you upload yourself says which steps
 change something, as `app` does. Datasets from clients before v0.7.0
 (contract v1, no `event_id`) are still accepted. The profiler server refuses a file without a matching seal, then runs this
