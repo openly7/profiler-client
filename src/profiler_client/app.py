@@ -25,6 +25,7 @@ import shutil
 import signal
 import sys
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -49,6 +50,7 @@ from .report import keep_last_report, read_name_lists, render_html
 COOKIE = "pc_session"
 MAX_RAW_BYTES = 2 * 1024**3  # all trace files of one dataset, as copied to the temporary folder
 MAX_JSON_BYTES = 64 * 1024
+UNWATCHED = 10  # seconds without the page asking, after which the app itself asks whether the report is ready
 MAX_ZIP_FILES = 20_000  # trace files in one ZIP
 TRACE_SUFFIXES = (".json", ".jsonl")
 # why a file was left out, on the send screen
@@ -217,6 +219,7 @@ class Session:
         self.job_id: str | None = None
         self.report_json: bytes | None = None
         self.report_html: str | None = None
+        self.asked = 0.0  # when the job was last asked about
 
     def clear_raw(self) -> None:
         shutil.rmtree(self.raw, ignore_errors=True)
@@ -339,7 +342,27 @@ class Session:
         job = self.remote.start_overview(stored["id"], prices, self.changing)
         self.job_id, self.report_json, self.report_html = job["id"], None, None
         print("Sent. Openly7 is making the report.", flush=True)
+        self.asked = time.monotonic()
+        threading.Thread(target=self._wait_for_report, args=(self.job_id,), daemon=True).start()
         return {"status": job["status"]}
+
+    def _wait_for_report(self, job_id: str) -> None:
+        """Fetch and keep the report also when its page was closed before it was ready. The page asks for it every
+        few seconds, and then there is nothing to do here."""
+        refused = 0
+        while refused < 30:  # a site that can't be reached is tried for some minutes
+            time.sleep(UNWATCHED)
+            with self.lock:
+                if self.job_id != job_id or self.report_html is not None:
+                    return
+                if time.monotonic() - self.asked < UNWATCHED:
+                    continue
+                try:
+                    if self.status()["status"] in ("COMPLETED", "FAILED", "EXPIRED", "CANCELLED"):
+                        return
+                    refused = 0
+                except (RemoteError, ValueError, TypeError, OSError):
+                    refused += 1
 
     def status(self) -> dict:
         if self.report_html is not None:
@@ -348,6 +371,7 @@ class Session:
             given = {"files": len(self.given), "name": self.given[0][1],
                      "bytes": sum(path.stat().st_size for path, _ in self.given)} if self.given else None
             return {"status": None, "given": given}
+        self.asked = time.monotonic()
         job = self.remote.job(self.job_id)
         if job["status"] == "COMPLETED" and job.get("result_id"):
             raw = self.remote.result(job["result_id"])

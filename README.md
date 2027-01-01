@@ -113,7 +113,9 @@ it with your names again; Analyze and a connected coding agent then work on it.
 A report starts with the name of its trace files (or of its workflow, when the
 file name says nothing, as with a session's id); Rename changes it. Delete
 removes the report from this computer, with your decisions about it and its
-task for a coding agent. It doesn't touch the Openly7 site. To bring in a report you downloaded earlier, open it
+task for a coding agent. It doesn't touch the Openly7 site.
+A report is saved by itself when it is ready, also when you closed its page, as
+long as the app is running. To bring in a report you downloaded earlier, open it
 once with `profiler-client open report.json`; it is listed by the file's date.
 A client before My reports kept only the last report shown, and that one is
 added by itself. Reports are never deleted on their own, and the page says how

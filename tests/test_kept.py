@@ -1,10 +1,11 @@
 """My reports: the reports the client keeps on this machine, and the app's list of them."""
 import json
 import os
+import time
 
 import pytest
 from conftest import UNIX_MODES
-from test_app import local, openly7, request, run_through  # noqa: F401  (the app and its stand-in server)
+from test_app import CLIENT_TOKEN, local, openly7, request, run_through  # noqa: F401  (the app and its stand-in server)
 
 from profiler_client import app, cli, kept
 from profiler_client.page import STATIC
@@ -36,6 +37,19 @@ def test_a_report_made_in_the_app_is_listed_by_its_file_and_date(local, transcri
     page = request(local, "GET", f"/report?id={found['last']}")[2].decode()
     assert "mcp__acme_internal__lookup" in page and f'href="/report.json?id={found["last"]}"' in page
     assert request(local, "GET", f"/report.json?id={found['last']}")[2] == raw
+
+
+def test_a_report_is_kept_also_when_its_page_was_closed_before_it_was_ready(local, openly7, transcript_file, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(app, "UNWATCHED", 0.05)
+    request(local, "PUT", "/api/raw?name=week.jsonl", transcript_file.read_bytes())
+    request(local, "POST", "/api/prepare", {})
+    assert request(local, "POST", "/api/submit", {"token": CLIENT_TOKEN, "prices": [1, 2]})[0] == 200
+    end = time.monotonic() + 20
+    while not kept.listed() and time.monotonic() < end:  # no request for the status from here on
+        time.sleep(0.05)
+    assert [r["name"] for r in kept.listed()] == ["week"]
+    time.sleep(0.3)
+    assert openly7.polls == 2  # once it has the report it asks no more
 
 
 def test_an_older_report_opens_with_its_names_and_becomes_the_last_shown(local):  # noqa: F811
