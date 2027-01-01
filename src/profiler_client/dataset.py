@@ -4,8 +4,8 @@
 * ``manifest.json`` -- versions, counts and the SHA-256 of ``events.jsonl``
 
 The seal (``{"profiler_client_seal": {...}}``) records the client, contract
-and policy versions, what ``parent`` means (``parent_relation``), the event count, the kept names, the tools whose
-names say they change something (``changing_tools``, see ``declare.py``) and the SHA-256 of
+and policy versions, what ``parent`` means (``parent_relation``), the event count, the kept names, the tools that
+change something, by their names or the user's answer (``changing_tools``, see ``declare.py``) and the SHA-256 of
 the event lines after it, so ``events.jsonl`` can be checked on its own:
 the profiler server reads only that file, refuses it without a seal that
 matches, and runs ``read_sealed`` -- this same lint -- on every event. The
@@ -354,13 +354,15 @@ def _strings(value) -> set[str]:
 
 
 def prepare(paths: list[Path], out_dir: Path, names: Names, refs: dict | None = None,
-            max_bytes: int | None = None, skip: frozenset[str] = SPARE, intake: Intake | None = None) -> dict:
+            max_bytes: int | None = None, skip: frozenset[str] = SPARE, intake: Intake | None = None,
+            approve: Callable[[list[dict]], dict[str, str]] | None = None) -> dict:
     """Convert ``paths`` into a sealed dataset in ``out_dir``. With ``refs``,
     also fill it with where each event came from (see ``trace_refs``). With
     ``max_bytes``, keep only the newest whole runs that fit it (``trim_runs``;
     a run's age is its file's modification time, then its place in the file),
     and the manifest says what was kept in ``trimmed``. ``skip`` and
-    ``intake``: see ``convert_files``."""
+    ``intake``: see ``convert_files``. ``approve`` gets the tools (``declare.tools``)
+    and answers what the user said of them, by name: write, read or unknown."""
     if out_dir.exists() and any(out_dir.iterdir()):
         raise PrepareError("OUTPUT_NOT_EMPTY", f"{out_dir} already has files; pick an empty or new directory")
     events: list[dict] = []
@@ -393,7 +395,8 @@ def prepare(paths: list[Path], out_dir: Path, names: Names, refs: dict | None = 
     relation = relations.pop() if len(relations) == 1 else "mixed"
     kept = frozenset(names.kept)
     trimmed = None
-    changing = _changing(events, names)
+    answers = _approved(events, names, approve) if approve else {}
+    changing = _changing(events, names, answers)
     room = SEAL_ROOM + len(json.dumps(changing))
     if max_bytes is not None and sum(map(event_bytes, events)) + room > max_bytes:
         budget = max_bytes - room
@@ -401,7 +404,7 @@ def prepare(paths: list[Path], out_dir: Path, names: Names, refs: dict | None = 
             kept_events, trimmed = trim_runs(events, ages, budget)
             in_kept = _strings(kept_events)
             kept = frozenset(n for n in names.kept if n in in_kept)  # names of dropped runs are not sent
-            changing = _changing(kept_events, names)
+            changing = _changing(kept_events, names, answers)
             payload = sealed_payload(kept_events, kept, names.ps.key_id(), relation, changing)
             if len(payload) <= max_bytes:
                 break
@@ -440,10 +443,18 @@ def prepare(paths: list[Path], out_dir: Path, names: Names, refs: dict | None = 
     return manifest
 
 
-def _changing(events: list[dict], names: Names) -> list[str]:
+def _approved(events: list[dict], names: Names, approve: Callable[[list[dict]], dict[str, str]]) -> dict[str, str]:
+    from . import declare  # it imports this module
+
+    answers = approve(declare.tools(events, names.seen))
+    declare.apply(events, names.seen, answers)
+    return answers
+
+
+def _changing(events: list[dict], names: Names, answers: dict[str, str]) -> list[str]:
     from .declare import changing_tools  # declare imports this module
 
-    return changing_tools(events, names.seen)
+    return changing_tools(events, names.seen, answers)
 
 
 def sealed_payload(events: list[dict], kept: frozenset[str], key_id: str | None = None,

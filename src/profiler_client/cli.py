@@ -19,6 +19,7 @@ import os
 import re
 import sys
 from collections import Counter
+from collections.abc import Callable
 from pathlib import Path
 
 from . import __version__, policy
@@ -66,17 +67,19 @@ MB = 1024 * 1024
 def prepare_dataset(paths: list[Path], output: Path, *, keep_names: bool = False, llm_inputs: bool = False,
                     key_file: str | None = None, name_list: bool = True,
                     key: bytes | None = None, max_mb: float | None = None, skip: frozenset[str] = SPARE,
-                    intake: Intake | None = None) -> tuple[dict, list[dict]]:
+                    intake: Intake | None = None,
+                    approve: Callable[[list[dict]], dict[str, str]] | None = None) -> tuple[dict, list[dict]]:
     """``prepare``: write the dataset to ``output`` and, unless
     ``name_list`` is False, keep its name list and event references on this
     machine. ``max_mb``: keep only the newest whole runs that fit (see
-    ``dataset.trim_runs``). ``skip`` and ``intake``: see ``dataset.convert_files``. Returns the manifest and the events. The key is ``key``, else
+    ``dataset.trim_runs``). ``skip`` and ``intake``: see ``dataset.convert_files``; ``approve``: see ``dataset.prepare``. Returns the manifest and the events. The key is ``key``, else
     the one kept in ``key_file``, else a fresh one."""
     if key is None:
         key = load_or_create_key(Path(key_file).expanduser()) if key_file else new_key()
     names = Names(Pseudonymizer(key), keep=keep_names, llm_inputs=llm_inputs)
     refs = {} if name_list else None
-    manifest = prepare(paths, output, names, refs, None if max_mb is None else int(max_mb * MB), skip, intake)
+    manifest = prepare(paths, output, names, refs, None if max_mb is None else int(max_mb * MB), skip, intake,
+                       approve)
     seal, events = read_sealed((output / EVENTS).read_bytes())
     if refs is not None:
         write_name_list(seal["payload_sha256"], {**names.seen, **names.field_values()})
@@ -125,8 +128,78 @@ def _given_key(args: argparse.Namespace) -> bytes | None:
     return None
 
 
+KNOWN_FROM = {"you": "you said so", "trace": "the trace", "name": "its name", "": ""}
+
+
+def _tool_table(rows: list[dict]) -> str:
+    # a name comes from the trace: nothing in it may move the cursor or recolor the terminal
+    shown = ["".join(c if c.isprintable() else "?" for c in r["name"]) for r in rows]
+    shown = [s if len(s) <= 60 else s[:59] + "…" for s in shown]
+    wide = max(4, *map(len, shown))
+    lines = [f"  {'#':>3}  {'Tool':<{wide}}  {'Operation':<9}  {'Known from':<11}  {'Approved':<8}  Calls"]
+    lines += [f"  {i:>3}  {name:<{wide}}  {r['operation']:<9}  {KNOWN_FROM[r['known_from']]:<11}  "
+              f"{'yes' if r['approved'] or r['fixed'] else 'no':<8}  {r['calls']:,}"
+              for i, (r, name) in enumerate(zip(rows, shown), start=1)]
+    return "\n".join(lines)
+
+
+def _ask_about_tools(rows: list[dict]) -> list[dict]:
+    """Show the tools in the terminal and let the user correct them. The rows they approve, or ``rows`` as it was
+    when they skip."""
+    given, rows = rows, [dict(row) for row in rows]
+    print("\nWhich of your tools write (change something), and which only read? The report never counts a saving from "
+          "repeating a tool that writes.\n", file=sys.stderr)
+    while True:
+        print(_tool_table(rows), file=sys.stderr)
+        print('\nPress Enter to approve this list. To correct it, type numbers and what they do, such as "2 read" or '
+              '"1 4 write". Type "skip" to go on without approving.\n> ', end="", file=sys.stderr, flush=True)
+        line = sys.stdin.readline()
+        words = line.lower().replace(",", " ").split()
+        if not line or words == ["skip"]:  # not line: the input ended
+            return given
+        if not words:
+            return [{**row, "approved": True} for row in rows]
+        *numbers, operation = words
+        if operation not in ("write", "read") or not numbers \
+                or not all(n.isascii() and n.isdigit() and 1 <= int(n) <= len(rows) for n in numbers):
+            print(f'\nType numbers from 1 to {len(rows)}, then write or read.\n', file=sys.stderr)
+            continue
+        for row in (rows[int(n) - 1] for n in numbers):
+            if row["fixed"]:
+                print("\nThe trace itself says that this tool writes, so it stays so.", file=sys.stderr)
+            else:
+                row.update(operation=operation, known_from="you")
+        print(file=sys.stderr)
+
+
+def _approve_tools(rows: list[dict], listed: dict[str, str], ask: bool, keep: bool) -> dict[str, str]:
+    """What the user says about the tools of ``rows``: in the --tools file (``listed``), here in the
+    terminal (``ask``) or an earlier time."""
+    from . import declare
+
+    declare.answer_rows(rows, {**declare.read_answers(), **listed})
+    if listed and (absent := len(listed.keys() - {r["name"] for r in rows})):
+        _note(f"{absent} name(s) in the list of tools aren't tools of these traces")
+    if rows and ask:
+        rows = _ask_about_tools(rows)
+    said = {r["name"]: r["operation"] for r in rows if r["approved"] and not r["fixed"]}
+    if keep:
+        declare.keep_answers(rows, said)
+    return said
+
+
 def _prepare(args: argparse.Namespace) -> int:
+    from . import declare
+
     paths = [Path(p) for p in args.files]
+    listed = declare.parse_list(Path(args.tools).read_text(encoding="utf-8-sig")) if args.tools else {}
+    ask = not args.yes and sys.stdin is not None and sys.stdin.isatty() and sys.stderr.isatty()
+    said: dict[str, str] = {}
+
+    def approve(rows: list[dict]) -> dict[str, str]:
+        said.update(_approve_tools(rows, listed, ask, keep=not args.no_name_list))
+        return said
+
     key = _given_key(args)
     print("reading:", file=sys.stderr)
     for p in paths:
@@ -134,7 +207,8 @@ def _prepare(args: argparse.Namespace) -> int:
     intake = Intake()
     manifest, events = prepare_dataset(paths, Path(args.output), keep_names=args.keep_names,
                                        llm_inputs=args.llm_inputs, key=key,
-                                       name_list=not args.no_name_list, max_mb=args.max_mb, intake=intake)
+                                       name_list=not args.no_name_list, max_mb=args.max_mb, intake=intake,
+                                       approve=approve)
     for _, _, message in intake.left_out:
         _note(f"left out: {message}")
     if intake.repeated:
@@ -148,9 +222,15 @@ def _prepare(args: argparse.Namespace) -> int:
               f"profiler-client inspect {args.output}", file=sys.stderr)
     if manifest["changing_tools"]:
         n = len(manifest["changing_tools"])
-        print(f"note: {n} tool{' is' if n == 1 else 's are'} marked as changing something (a name that starts with send, "
-              "update, write and the like), so the report does not count a saving that depends on repeating one",
-              file=sys.stderr)
+        print(f"note: {n} tool{' is' if n == 1 else 's are'} marked as changing something (you said so, or a name that "
+              "starts with send, update, write and the like), so the report does not count a saving that depends on "
+              "repeating one", file=sys.stderr)
+    if said:
+        print(f"note: you approved what {len(said)} tool{'' if len(said) == 1 else 's'} do{'es' if len(said) == 1 else ''}"
+              f"{'' if args.no_name_list else '; the answers are kept on this machine for the next time'}", file=sys.stderr)
+    elif not ask:
+        print("note: nobody approved which tools write. Run prepare in a terminal to see and correct the list, or give "
+              "one with --tools FILE", file=sys.stderr)
     if manifest["sessions_without_cost"]:
         print(f"note: {manifest['sessions_without_cost']} session(s) recorded no cost; their cost shows as 0",
               file=sys.stderr)
@@ -423,8 +503,14 @@ def _forget_one(payload_sha256: str | None = None, everything: bool = False) -> 
     refs = forget_name_lists(refs_dir(), payload_sha256=payload_sha256, everything=everything)
     decided = forget_decisions(payload_sha256, everything)
     last = _forget_last_report(payload_sha256, everything)
+    if everything:
+        from .declare import forget_answers
+        answered = forget_answers()
+    else:
+        answered = False
     return (f"removed {names} name list(s) and {refs} event reference file(s)"
-            + (f", the decisions about {decided} report(s)" if decided else "") + (", and the last report shown" if last else ""))
+            + (f", the decisions about {decided} report(s)" if decided else "") + (", and the last report shown" if last else "")
+            + (", and what you said about your tools" if answered else ""))
 
 
 def _forget_last_report(payload_sha256: str | None, everything: bool) -> bool:
@@ -538,6 +624,11 @@ def main(argv: list[str] | None = None) -> int:
                    help="keep the output to N MB (the server's upload cap is on the prepared file, about 1.8x "
                         "the raw traces): keep the newest whole runs of each workflow that fit and say so. "
                         "A run is never cut. Off by default")
+    p.add_argument("--tools", metavar="FILE",
+                   help="a list of your tools and what each does: one on a line, its name, a comma, and write, read or "
+                        "unknown; a name alone writes. It is read on this machine only")
+    p.add_argument("-y", "--yes", action="store_true",
+                   help="don't ask in the terminal which tools write; earlier answers and --tools still count")
     p.set_defaults(run=_prepare)
 
     c = sub.add_parser("check", help="say what the analysis can find in raw traces, before preparing; "
@@ -581,7 +672,7 @@ def main(argv: list[str] | None = None) -> int:
 
     fg = sub.add_parser("forget", help="delete the local pseudonym-to-name list(s) and event references")
     fg.add_argument("target", nargs="?", help="a report JSON, or a dataset hash (payload_sha256)")
-    fg.add_argument("--all", action="store_true", help="delete every name list and event reference on this machine")
+    fg.add_argument("--all", action="store_true", help="delete every name list and event reference, and what you said about your tools, on this machine")
     fg.set_defaults(run=_forget)
 
     ap = sub.add_parser("app", help="open a page on this machine to choose trace files, prepare them, send them to "
