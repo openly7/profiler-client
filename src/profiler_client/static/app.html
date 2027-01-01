@@ -260,6 +260,13 @@ update_view,read</pre></details>
     OpenlyPage.close();
   });
 
+  function sayChanging(changing) {
+    $('changing').hidden = !changing;
+    say('changing', `${changing.toLocaleString()} ${changing === 1 ? 'tool is' : 'tools are'} marked as changing something `
+      + '(a name that starts with send, update, write and the like, or your answer), so the report does not count a saving that depends on '
+      + 'repeating one. Only the mark is sent, on the name the dataset already carries.');
+  }
+
   // the tiles above Send: counted by the app from events.jsonl as it will be sent, never written here
   const defaultTrust = $('trust').textContent;
   function showSent(out, fingerprint) {
@@ -282,11 +289,7 @@ update_view,read</pre></details>
     $('fingerprints').hidden = !fingerprint;
     say('fingerprints', `1 fingerprint per model call, no text (${sent.fingerprints.toLocaleString()} model calls).`);
     // tools whose names say they change something: declared with the analysis, by the name the dataset carries
-    const changing = out.changing_tools || 0;
-    $('changing').hidden = !changing;
-    say('changing', `${changing.toLocaleString()} ${changing === 1 ? 'tool is' : 'tools are'} marked as changing something `
-      + '(a name that starts with send, update, write and the like), so the report does not count a saving that depends on '
-      + 'repeating one. Only the mark is sent, on the name the dataset already carries.');
+    sayChanging(out.changing_tools || 0);
     $('keptList').hidden = !names.length;
     $('keptList').querySelector('ul').replaceChildren(...names.map(n => {
       const li = document.createElement('li');
@@ -303,6 +306,7 @@ update_view,read</pre></details>
     const open = tools.filter(t => !t.fixed), done = open.filter(t => t.approved).length;
     say('approvedCount', `${done.toLocaleString()} of ${open.length.toLocaleString()} approved`);
     $('approveAll').disabled = done === open.length;
+    if (tools.length) sayChanging(tools.filter(t => (t.approved ? t.operation : t.without_answer) === 'write').length);
   }
   function showTools(rows) {
     tools = rows || [];
@@ -325,8 +329,9 @@ update_view,read</pre></details>
         about.textContent = [`${t.calls.toLocaleString()} ${t.calls === 1 ? 'call' : 'calls'}`, KNOWN[t.known_from]].filter(Boolean).join(' · ');
       };
       t.say = operation => {
-        if (operation !== 'unknown' && operation !== t.operation) Object.assign(t, { operation, known_from: 'you' });
-        else if (operation === 'unknown' && t.without_answer === 'unknown') Object.assign(t, { operation, known_from: '' });
+        // not knowing goes back to what we knew without the person
+        if (operation === 'unknown') Object.assign(t, { operation: t.without_answer, known_from: { write: 'name', read: 'trace', unknown: '' }[t.without_answer] });
+        else if (operation !== t.operation) Object.assign(t, { operation, known_from: 'you' });
         t.approved = true;
         t.draw();
       };

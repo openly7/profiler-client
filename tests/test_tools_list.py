@@ -186,3 +186,109 @@ def test_the_page_loads_a_list_from_a_file(local, openly7, transcript_rows, tmp_
     assert code == 200 and json.loads(body) == {"tools": {at["send_acme_letter"]: "read", at["Bash"]: "write"}, "absent": 1}
     assert request(local, "POST", "/api/tools", {"text": "Bash,maybe"})[0] == 400
     assert openly7.seen == []
+
+
+def _prepare_log(local, log):  # noqa: F811
+    out = run_through_prepare(local, log, {"keep_names": True})
+    return {r["name"]: str(i) for i, r in enumerate(out["tools"])}
+
+
+def test_the_app_cannot_mark_as_reading_what_the_trace_says_writes(local, openly7, log):  # noqa: F811
+    at = _prepare_log(local, log)
+    code, _, body = request(local, "POST", "/api/tools", {"text": "archive_bot,read\nupdate_view,read"})
+    assert code == 200 and json.loads(body)["tools"] == {at["update_view"]: "read"}
+    sent = {"token": CLIENT_TOKEN, "prices": None, "tools": {at["archive_bot"]: "read", at["update_view"]: "read"}}
+    assert request(local, "POST", "/api/submit", sent)[0] == 200
+    assert openly7.job["context"]["workflows"]["*"]["read_only_operations"] == ["update_view"]
+
+
+def test_yes_does_not_ask_in_a_terminal(log, tmp_path, monkeypatch):
+    _, flags, err = _prepare(log, tmp_path / "out", monkeypatch, "3 read\n\n", "--yes")
+    assert flags == UNTOUCHED and "Press Enter" not in err.getvalue()
+
+
+def test_the_file_given_now_wins_over_an_older_answer(log, tmp_path, monkeypatch):
+    declare.keep_answers([{"name": "update_view"}], {"update_view": "read"})
+    (tmp_path / "tools.txt").write_text("update_view,write", encoding="utf-8")
+    _, flags, _ = _prepare(log, tmp_path / "out", monkeypatch, None, "--tools", str(tmp_path / "tools.txt"))
+    assert flags["update_view"] is True
+
+
+def test_answers_count_in_a_file_cut_to_size(tmp_path, monkeypatch):
+    rows = [_event(t, i, trace_id=f"t{i}", run_id=f"t{i}") for i in range(200) for t in ("update_view", "claim_handler")]
+    log = tmp_path / "big.jsonl"
+    log.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+    (tmp_path / "tools.txt").write_text("update_view,read\nclaim_handler", encoding="utf-8")
+    changing, flags, _ = _prepare(log, tmp_path / "out", monkeypatch, None, "--tools", str(tmp_path / "tools.txt"), "--max-mb", "0.05")
+    assert changing == ["claim_handler"] and flags == {"update_view": False, "claim_handler": True}
+    assert read_sealed((tmp_path / "out" / EVENTS).read_bytes())[0]["events"] < 400
+
+
+def test_a_trace_given_as_the_list_is_refused_by_its_line():
+    with pytest.raises(ValueError, match="^line 1 of the list of tools"):
+        declare.parse_list("x" * 200_000)
+
+
+# --- in a real browser (skipped where Playwright has none) ---
+
+@pytest.fixture
+def table(local, log):  # noqa: F811
+    sync_api = pytest.importorskip("playwright.sync_api")
+    with sync_api.sync_playwright() as p:
+        try:
+            browser = p.chromium.launch()
+        except sync_api.Error as exc:
+            pytest.skip(f"no Chromium for Playwright: {exc}")
+        page = browser.new_page()
+        page.set_default_timeout(10_000)
+        page.goto(local.url)
+        page.set_input_files("#files", log)
+        page.check("#keepNames")
+        page.click("#prepare")
+        page.wait_for_selector("#toolRows tr")
+        yield page
+        browser.close()
+
+
+def _shown(page):
+    return {r.query_selector("span").inner_text(): (r.query_selector("select").input_value(), r.query_selector("input").is_checked(),
+                                                    r.query_selector("small").inner_text()) for r in page.query_selector_all("#toolRows tr")}
+
+
+def _sent(page, openly7):  # noqa: F811
+    page.fill("#token", CLIENT_TOKEN)
+    page.fill("#priceIn", "1")
+    page.fill("#priceOut", "2")
+    page.click("#submit")
+    page.wait_for_url("**/report")
+    return openly7.job["context"]["workflows"]["*"]
+
+
+def test_the_table_shows_the_tools_and_sends_the_rows_approved(table, openly7, tmp_path):  # noqa: F811
+    assert _shown(table) == {
+        "archive_bot": ("write", True, "1 call · the trace says so"), "send_letter": ("write", False, "2 calls · a guess from its name"),
+        "update_view": ("write", False, "1 call · a guess from its name"), "claim_handler": ("unknown", False, "1 call"),
+        "lookup": ("read", False, "1 call · the trace says so")}
+    table.select_option("[aria-label='What update_view does']", "read")
+    table.check("[aria-label='Approve send_letter']")
+    assert "2 of 4 approved" in table.inner_text("#approvedCount") and "2 tools are marked" in table.inner_text("#changing")
+    assert _sent(table, openly7) == {"side_effect_operations": ["archive_bot", "send_letter"], "read_only_operations": ["update_view"]}
+    assert declare.read_answers() == {"update_view": "read", "send_letter": "write"}
+
+
+def test_an_approval_can_be_taken_back_and_all_can_be_approved(table, openly7):  # noqa: F811
+    table.select_option("[aria-label='What update_view does']", "read")
+    table.uncheck("[aria-label='Approve update_view']")
+    assert "3 tools are marked" in table.inner_text("#changing")  # back to the guess
+    table.click("#approveAll")
+    assert all(approved for _, approved, _ in _shown(table).values())
+    assert _sent(table, openly7)["read_only_operations"] == ["lookup", "update_view"]
+
+
+def test_unknown_in_a_loaded_list_takes_an_answer_back(table, tmp_path):
+    table.select_option("[aria-label='What send_letter does']", "read")
+    (tmp_path / "tools.csv").write_text("send_letter,unknown\nclaim_handler", encoding="utf-8")
+    table.set_input_files("#toolsFile", tmp_path / "tools.csv")
+    table.wait_for_selector("#toolsLoaded:has-text('2 tools set')")
+    shown = _shown(table)
+    assert shown["send_letter"] == ("write", True, "2 calls · a guess from its name") and shown["claim_handler"][0] == "write"

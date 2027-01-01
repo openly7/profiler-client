@@ -132,7 +132,10 @@ def parse_list(text: str) -> dict[str, str]:
     for number, line in enumerate(text.removeprefix("\ufeff").splitlines(), start=1):
         if not line.strip() or line.lstrip().startswith("#"):
             continue
-        name, *rest = (cell.strip() for cell in next(csv.reader([line])))
+        try:
+            name, *rest = (cell.strip() for cell in next(csv.reader([line])))
+        except csv.Error:  # a cell too long to be a name: a trace, not a list
+            name, rest = "", []
         while rest and not rest[-1]:  # a spreadsheet pads its rows
             rest.pop()
         operation = rest[0].lower() if rest else "write"
