@@ -209,7 +209,7 @@ def forget(payload_sha256: str | None = None, everything: bool = False) -> int:
                     continue
             if not payload_sha256 or payload_sha256 not in datasets:
                 continue
-        path.unlink()
+        path.unlink(missing_ok=True)
         _about_path(path.stem).unlink(missing_ok=True)
         count += 1
     return count
