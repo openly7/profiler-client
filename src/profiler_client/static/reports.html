@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My reports</title>
+<!-- page head -->
+<style>
+  h1 { font-size: 32px; line-height: 1.12; font-weight: 750; letter-spacing: -.02em; margin: 12px 0 0; }
+  .list-wrap { max-width: 860px; margin: 0 auto; }
+  .lead { color: var(--ink-2); max-width: 62ch; margin: 8px 0 0; }
+  .sheet { background: var(--sheet); border: 1px solid var(--rule); border-radius: 8px; margin-top: 18px; padding: 8px 24px; }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-size: 14px; font-weight: 600; color: var(--ink-2); padding: 10px 16px 10px 0; }
+  td { border-top: 1px solid var(--rule); padding: 12px 16px 12px 0; vertical-align: middle; }
+  td.name { font-weight: 600; overflow-wrap: anywhere; }
+  td.date { white-space: nowrap; color: var(--ink-2); font-size: 15px; }
+  td.do { text-align: right; white-space: nowrap; padding-right: 0; width: 1%; }
+  .small { padding: 8px 12px; font-size: 14px; }
+  .btn + .btn { margin-left: 6px; }
+  .btn.danger { background: var(--o7-bad); color: var(--sheet); }
+  td input { width: 100%; padding: 8px 10px; font: inherit; color: var(--ink); background: var(--sheet); border: 1px solid var(--rule); border-radius: 6px; }
+  .ask { font-weight: 400; font-size: 15px; margin: 4px 0 0; }
+  .empty { padding: 16px 0; margin: 0; }
+  .note { color: var(--ink-2); font-size: 14px; margin: 14px 0 0; }
+  .error { margin: 16px 0 0; padding: 10px 14px; border-radius: 6px; background: var(--o7-bad-bg); color: var(--o7-bad); }
+  .error:empty { display: none; }
+  code { font-family: var(--mono); font-size: 13px; }
+  @media (max-width: 600px) {
+    h1 { font-size: 27px; }
+    .sheet { padding: 4px 16px; }
+    thead { display: none; }
+    tr { display: block; border-top: 1px solid var(--rule); padding: 12px 0; }
+    tbody tr:first-child { border-top: 0; }
+    td { display: block; border: 0; padding: 2px 0; }
+    td.do { text-align: left; width: auto; padding-top: 8px; }
+  }
+</style></head>
+<body>
+<!-- page top -->
+<main class="wrap"><div class="list-wrap">
+<h1>My reports</h1>
+<p class="lead">Every report you made or opened with this client, kept on this computer. They stay when you update the client.</p>
+<p class="error" id="error" role="alert"></p>
+<div class="sheet">
+  <table id="table" hidden>
+    <thead><tr><th scope="col">Name</th><th scope="col">Created</th><th scope="col"><span hidden>Actions</span></th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <p class="empty" id="empty" hidden>No reports yet. <a href="/">Make a new report</a>, or open one you downloaded with
+    <code>profiler-client open report.json</code>, and it is listed here.</p>
+</div>
+<p class="note" id="total" hidden></p>
+</div></main>
+<script>
+/* page.js */
+</script>
+<script>
+(function () {
+  const $ = id => document.getElementById(id);
+  const GONE = 'The app doesn\'t answer. If it was stopped, run profiler-client app again and use the page it opens.';
+  async function call(method, path, body) {
+    const res = await fetch(path, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) })
+      .catch(() => { throw new Error(GONE); });
+    const data = res.headers.get('Content-Type') === 'application/json' ? await res.json() : { error: await res.text() };
+    if (!res.ok) throw new Error(data.error || `request failed (${res.status})`);
+    return data;
+  }
+  const el = (tag, props = {}, ...inside) => {
+    const made = Object.assign(document.createElement(tag), props);
+    made.append(...inside);
+    return made;
+  };
+  const button = (text, click, kind = 'quiet') => el('button', { type: 'button', className: `btn small ${kind}`, textContent: text, onclick: click });
+  const date = seconds => new Date(seconds * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  const size = n => n < 1e6 ? `${Math.max(1, Math.round(n / 1e3)).toLocaleString()} KB` : `${(n / 1e6).toLocaleString(undefined, { maximumFractionDigits: 1 })} MB`;
+
+  // a change, then the list as it is now
+  async function change(path, body) {
+    $('error').textContent = '';
+    try {
+      show(await call('POST', path, body));
+    } catch (e) {
+      $('error').textContent = e.message;
+    }
+  }
+
+  function row(r) {
+    const name = el('td', { className: 'name' }), actions = el('td', { className: 'do' });
+    const label = (b, what) => { b.setAttribute('aria-label', `${what} ${r.name}`); return b; };
+    function usual(focus) {
+      name.replaceChildren(el('a', { href: `/report?id=${r.id}`, textContent: r.name }));
+      const again = label(button('Rename', renaming), 'Rename'), gone = label(button('Delete', deleting), 'Delete');
+      actions.replaceChildren(again, gone);
+      if (focus) ({ again, gone })[focus].focus();
+    }
+    function renaming() {
+      const box = el('input', { type: 'text', value: r.name, maxLength: 120 });
+      box.setAttribute('aria-label', 'Name of the report');
+      const save = () => change('/api/reports/rename', { id: r.id, name: box.value });
+      box.addEventListener('keydown', e => { if (e.key === 'Enter') save(); if (e.key === 'Escape') { e.stopPropagation(); usual('again'); } });
+      name.replaceChildren(box);
+      actions.replaceChildren(button('Save', save, ''), button('Cancel', () => usual('again')));
+      box.select();
+    }
+    function deleting() {
+      name.replaceChildren(r.name, el('p', { className: 'ask', textContent: 'Delete this report from this computer, with what you decided about its findings? This can\'t be undone.' }));
+      const keep = button('Cancel', () => usual('gone'));
+      actions.replaceChildren(button('Delete', () => change('/api/reports/delete', { id: r.id }), 'danger'), keep);
+      keep.focus();
+    }
+    usual();
+    return el('tr', {}, name, el('td', { className: 'date', textContent: date(r.created) }), actions);
+  }
+
+  function show({ reports }) {
+    $('rows').replaceChildren(...reports.map(row));
+    $('table').hidden = $('total').hidden = !reports.length;
+    $('empty').hidden = reports.length > 0;
+    $('total').textContent = `${reports.length.toLocaleString()} ${reports.length === 1 ? 'report' : 'reports'}, `
+      + `${size(reports.reduce((sum, r) => sum + r.size, 0))} on this computer.`;
+  }
+  const load = () => call('GET', '/api/reports').then(show).catch(e => { $('error').textContent = e.message; });
+  addEventListener('pageshow', e => { if (e.persisted) load(); });
+  load();
+})();
+</script>
+</body></html>

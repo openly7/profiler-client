@@ -361,9 +361,10 @@ def _names_shown(value: Any, key: str = "") -> set[str]:
 
 
 def render_html(report: dict, title: str, restored: int | None = None, source: str | None = None,
-                app: bool = False) -> str:
+                app: bool = False, kept: str | None = None) -> str:
     """The report as one self-contained page. ``app``: the running app shows it, so its menu also has
-    New report, Analyze, Connect your coding agent and Download JSON, which a saved copy has no app to answer."""
+    New report, My reports, Analyze, Connect your coding agent and Download JSON, which a saved copy has no app to
+    answer. ``kept``: the id of the report when it was opened from My reports."""
     # say in the header what is on screen: your names, names as they were sent, or pseudonyms. Don't claim
     # "your own names" with nothing restored, and don't claim pseudonyms are shown when the names were sent as
     # they are (prepare --keep-names): count only the names the page draws, not ids or output values
@@ -374,11 +375,12 @@ def render_html(report: dict, title: str, restored: int | None = None, source: s
         meta.append(f"{shown:,} name{'' if shown == 1 else 's'} not matched, shown as pseudonyms")
     elif not restored:
         meta.append("no names restored, pseudonyms shown" if shown else "names shown as they were sent")
-    download = (f'<a class="tool" href="/report.json" download="report.json" title="Keeps pseudonyms; profiler-client open '
+    download = (f'<a class="tool" href="/report.json{f"?id={kept}" if kept else ""}" download="report.json" title="Keeps pseudonyms; profiler-client open '
                 f'report.json shows it with your names">{shared.DOWNLOAD}Download JSON</a>')
     top = shared.top(
         new=f'<a class="tool" href="/">{shared.NEW}New report</a>' if app else "",
-        rows=(f'<a class="tool row" href="/analyze">{shared.ANALYZE}Analyze</a>'
+        rows=(f'<a class="tool row" href="/reports">{shared.REPORTS}My reports</a>'
+              f'<a class="tool row" href="/analyze">{shared.ANALYZE}Analyze</a>'
               f'<a class="tool row" href="/analyze#agent">{shared.AGENT}Connect your coding agent</a>' if app else "")
         + '<div id="partsWrap" hidden><h2>This report</h2><div id="parts"></div></div>',
         foot=(download if app else "") + f'<button class="tool" id="print" type="button">{shared.PRINT}Print or save as PDF</button>')

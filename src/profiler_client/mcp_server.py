@@ -803,7 +803,7 @@ class Tools:
                 "names": self._names, "notes": [REQUEST_LEFT_OUT, *r.notes]}
 
     def forget(self, report: str) -> dict[str, Any]:
-        """Delete this machine's name list, event references and kept copy for the datasets of one report. After that the
+        """Delete this machine's name list, event references and kept reports for the datasets of one report. After that the
         report's real names can't be shown again. The report, the traces and anything on the Openly7 site stay.
         Only when the user asks for it.
 

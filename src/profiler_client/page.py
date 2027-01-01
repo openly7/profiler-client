@@ -40,6 +40,7 @@ def _icon(path: str) -> str:
 NEW, DOWNLOAD, PRINT, AGENT = (_icon(p) for p in (
     "M9 3v12M3 9h12", "M9 2v9M5 7.5 9 11.5l4-4M3 15.5h12", "M5 6V2h8v4M5 13H2V6h14v7h-3M5 10.5h8V16H5z",
     "M2.5 3h13v9H8l-3.5 3v-3h-2z"))
+REPORTS = _icon("M4 2h7l3 3v11H4zM7 8h4M7 11.5h4")
 ANALYZE = _icon("M8 13.5a5.5 5.5 0 1 0 0-11 5.5 5.5 0 0 0 0 11M12 12l4 4")
 
 ABOUT = f"""<details id="aboutRow">
@@ -89,6 +90,7 @@ def app_page() -> str:
     """The app's first page: a new report."""
     new = f'<button class="tool" id="newReport" type="button">{NEW}New report</button>'
     row = ('<a class="tool row" id="lastReport" href="/report" hidden>Open your last report</a>'
+           f'<a class="tool row" href="/reports">{REPORTS}My reports</a>'
            f'<a class="tool row" href="/analyze">{ANALYZE}Analyze</a>'
            f'<a class="tool row" href="/analyze#agent">{AGENT}Connect your coding agent</a>')
     return _filled("app.html", top(new, row))
@@ -98,6 +100,16 @@ def analyze_page() -> str:
     """The app's Analyze page: the chat with the user's own LLM or Codex, and connecting a coding agent."""
     new = f'<a class="tool" href="/">{NEW}New report</a>'
     row = ('<a class="tool row" id="lastReport" href="/report" hidden>Back to the report</a>'
+           f'<a class="tool row" href="/reports">{REPORTS}My reports</a>'
            f'<a class="tool row" href="/analyze" aria-current="page">{ANALYZE}Analyze</a>'
            f'<a class="tool row" href="/analyze#agent">{AGENT}Connect your coding agent</a>')
     return _filled("analyze.html", top(new, row))
+
+
+def reports_page() -> str:
+    """The app's list of the reports kept on this machine."""
+    new = f'<a class="tool" href="/">{NEW}New report</a>'
+    row = (f'<a class="tool row" href="/reports" aria-current="page">{REPORTS}My reports</a>'
+           f'<a class="tool row" href="/analyze">{ANALYZE}Analyze</a>'
+           f'<a class="tool row" href="/analyze#agent">{AGENT}Connect your coding agent</a>')
+    return _filled("reports.html", top(new, row))

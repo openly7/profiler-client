@@ -89,7 +89,7 @@ The agent picks from these tools:
 | `show_flow` | which agent hands work to which, and what each loop back costs. When the traces have no links between agents: the steps of each agent in order, and how often each ran |
 | `plan_fixes` | what several findings save together, with each call counted once, the order to try them, and what to check before each. When the report can't tell how much they overlap, it gives a range |
 | `report_quality` | the report's grade, what your traces lack, what that hides and what to record next time, and what the client leaves out on purpose |
-| `forget` | deletes the name list, event references and kept copy of one report's datasets, like `forget` |
+| `forget` | deletes the name list, event references and kept reports of one report's datasets, like `forget` |
 
 ## Add the skill
 

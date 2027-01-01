@@ -76,7 +76,7 @@ profiler-client inspect analysis-ready
 profiler-client validate analysis-ready
 profiler-client open report.json
 profiler-client names report.json    # the pseudonyms and your names for that report, as a JSON file; never uploaded
-profiler-client forget report.json   # delete the local name list for that dataset
+profiler-client forget report.json   # delete the local name list and kept reports for that dataset
 profiler-client mcp --allow ~/reports   # for a coding agent to start, see below
 profiler-client version   # or profiler-client --version
 ```
@@ -88,7 +88,7 @@ fingerprint of what the model read (no text is sent)"; both off by default), che
 a client token from the Openly7 site and send. The page prepares the files
 exactly like `prepare`, uploads only the sealed `events.jsonl`, waits for the
 report and shows it with your names restored, as `open` does. It looks like the
-report page on the Openly7 site: a side menu holds New report, the open report's
+report page on the Openly7 site: a side menu holds New report, My reports, the open report's
 parts, Download JSON, Print and About, which says the client's version. In a wide
 window the menu stays open until you close it, and your browser remembers that
 you did. It listens on
@@ -96,13 +96,29 @@ you did. It listens on
 one-time token that the page swaps for a cookie; any other host, origin or
 request without that cookie is refused. The token you paste is held in memory
 only. Your files are copied to a temporary folder that is deleted after
-preparing, and everything else is deleted when the app exits (Ctrl-C). An
+preparing, and the prepared dataset is deleted when the app exits (Ctrl-C).
+The report stays in My reports. An
 app that is interrupted, for example killed, or on Windows ended by a sign-out
 or shutdown, can leave the folder behind; the app deletes it the next time it
 starts. Each folder records the app process that made it, so a folder of an app
 still running is kept; a folder that can't be matched to an app (for example
 one left by a client before 0.40.0) is kept, and the app prints the command to
 delete it.
+
+**My reports** in the menu lists the reports kept on this computer, with each
+one's name and the date it was made. Every report `app` makes or `open` opens
+is kept, in `~/.local/share/profiler-client/reports/`, outside the installed
+package, so they are still there after you update the client. Press one to see
+it with your names again; Analyze and a connected coding agent then work on it.
+A report starts with the name of its trace files (or of its workflow, when the
+file name says nothing, as with a session's id); Rename changes it. Delete
+removes the report from this computer, with your decisions about it. It doesn't
+touch the Openly7 site. To bring in a report you downloaded earlier, open it
+once with `profiler-client open report.json`; it is listed by the file's date.
+A client before My reports kept only the last report shown, and that one is
+added by itself. Reports are never deleted on their own, and the page says how
+much space they take.
+
 `--server` picks another Openly7 address, `--port` a fixed port,
 `--no-browser` just prints the address and `--prices-file` gives prices per
 model, as for `check`, instead of the page's two price boxes.
@@ -146,7 +162,8 @@ log's input fields that take at most 20 short values (a band, a status, a
 flag), so a report can say `defect_band=<1%`. Outputs, ids, prompts and every
 other input are never written. Use
 `--no-name-list` to skip saving it, and `profiler-client forget <report.json>`
-(or a dataset hash, or `--all`) to delete it.
+(or a dataset hash, or `--all`) to delete it, together with the reports about
+that dataset in My reports.
 
 After downloading a report JSON, `open` writes a local HTML copy with matching
 names restored, owner-only on Mac and Linux (mode 0600; on Windows it has the
