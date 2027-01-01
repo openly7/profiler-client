@@ -1,6 +1,6 @@
 # What the client can send
 
-A short list for the privacy notice. It covers profiler-client v0.71.0
+A short list for the privacy notice. It covers profiler-client v0.72.0
 (contract 2, policy 5). The code that decides it is
 [`policy.py`](../src/profiler_client/policy.py) for the clear-text words and
 [`contract.py`](../src/profiler_client/contract.py) for the event fields. The
@@ -140,7 +140,7 @@ It reads the report you opened last in `app` or with `open`, from the copy
 [kept on this machine](#kept-on-this-machine-only). When you name another file,
 it reads it only from the folders given with `--allow`, and never through a
 symlink. The Connect button gives your home folder. The agent can't change the folders or the name setting. It can call
-`forget`, which deletes one report's name list, event references and kept copy from this
+`forget`, which deletes one report's name list, event references and kept reports from this
 machine, so refuse that call if you didn't ask for it. This covers
 only what these tools answer: a coding agent that can open files itself may
 still read a report or a trace file without them.
@@ -218,8 +218,9 @@ It never sends:
 | name list | `~/.local/share/profiler-client/names/` | pseudonym → original name, so reports show your names; for Claude Code and Codex sessions that includes the project folder's name, not its path |
 | event references | `~/.local/share/profiler-client/refs/` | which trace file, record and place each event came from, for `show-event` |
 | last report | `~/.local/share/profiler-client/last-report.json` | the report JSON you opened last in `app` or with `open`, as it came from Openly7, with pseudonyms unless you kept names, for `mcp`. The next report replaces it |
+| my reports | `~/.local/share/profiler-client/reports/` | every report you made in `app` or opened with `open`, as it came from Openly7, with pseudonyms unless you kept names; and beside each, the name it has in My reports (at first its trace file's, folder's or workflow's), its date and its dataset's hash. Kept until you delete it there or with `forget` |
 | decisions | `~/.local/share/profiler-client/decisions/` | what you marked on the Analyze page, by finding number, and your notes, one file per report |
-| task | `~/.local/share/profiler-client/tasks/` | after **Prepare to run**: the task with your real names, and the small script that opened your agent, one folder per report. The next one replaces it |
+| task | `~/.local/share/profiler-client/tasks/` | after **Prepare to run**: the task with your real names, and the small script that opened your agent, one folder per report. The next one replaces it, and deleting the report in My reports deletes it |
 | run | `~/.local/share/profiler-client/runs/` | after **Approve & run**: the copy of your project and a record of what Codex did, with your real names and the changed lines, until you keep or discard the changes. `forget` doesn't delete it |
 | your tools | `~/.local/share/profiler-client/tools.json` | what you said each tool does (write, read or unknown), by its real name, to offer it again the next time. Not written with `--no-name-list`; `forget --all` deletes it |
 | `manifest.json` | the dataset directory | a summary of the dataset (counts, versions, options used) |
@@ -227,17 +228,17 @@ It never sends:
 | report page | where `open` writes it (by default beside the report JSON) | the report with your names restored |
 | key file | where you put it, if you use `--key-file` | the secret key, protected as [below](#how-the-key-is-protected) |
 
-On Mac and Linux, the name list, the event references, the last report, the decisions, the task, the run, your tools and the report page
+On Mac and Linux, the name list, the event references, the last report, my reports, the decisions, the task, the run, your tools and the report page
 are readable only by you (mode 0600, and 0700 for the script). **On Windows
 they are not protected by the client.** Windows has no such file modes, so
 each file gets the access of the folder it is in. For the name list, the
-event references, the last report, the decisions, the task, the run and your tools, that is your user profile folder, which by default you, the
+event references, the last report, my reports, the decisions, the task, the run and your tools, that is your user profile folder, which by default you, the
 machine's administrators and Windows itself can read. The report page gets the
 access of the folder you write it to, which may be a shared folder. Protecting
 these files on Windows as the key is protected is planned.
 
 `--no-name-list` skips the name list and the event references.
-`profiler-client forget` deletes them, and the last report, your decisions and the task if
+`profiler-client forget` deletes them, and the last report, the reports in My reports, your decisions and the task if
 they are about the same dataset.
 
 ## How the key is protected

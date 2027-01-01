@@ -805,7 +805,11 @@
   call('GET', '/api/connect').then(agentState).catch(() => {});
 
 
-  call('GET', '/api/status').then(s => { $('lastReport').hidden = !s.report; }).catch(() => {});
+  // the report shown last, from My reports, or the one made here when it couldn't be kept
+  Promise.all(['/api/reports', '/api/status'].map(path => call('GET', path).catch(() => ({})))).then(([kept, s]) => {
+    $('lastReport').href = kept.last ? `/report?id=${kept.last}` : '/report';
+    $('lastReport').hidden = !kept.last && !s.report;
+  });
   addEventListener('pageshow', e => { if (e.persisted) load(); });
   load();
 })();

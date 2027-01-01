@@ -22,7 +22,7 @@ from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
 
-from . import __version__, policy
+from . import __version__, kept, policy
 from . import prices as token_prices
 from .contract import CONTRACT_VERSION, TraceEvent
 from .dataset import (
@@ -433,7 +433,10 @@ def _open(args: argparse.Namespace) -> int:
     source = Path(args.report)
     raw = source.read_bytes()
     report, found, missing, hashes, unlisted = restore_names(parse_report(raw))
+    kept.adopt_last()
     keep_last_report(raw)
+    # for My reports in the app; the file's own date is the closest to when the report was made
+    kept.keep(raw, kept.name_for(source.stem, report), hashes, source.stat().st_mtime)
     title = report_title(report, source.stem)
     output = Path(args.output) if args.output else source.with_suffix(".html")
     replaced = output.exists()
@@ -502,6 +505,7 @@ def _forget_one(payload_sha256: str | None = None, everything: bool = False) -> 
     names = forget_name_lists(payload_sha256=payload_sha256, everything=everything)
     refs = forget_name_lists(refs_dir(), payload_sha256=payload_sha256, everything=everything)
     decided = forget_decisions(payload_sha256, everything)
+    reports = kept.forget(payload_sha256, everything)
     last = _forget_last_report(payload_sha256, everything)
     if everything:
         from .declare import forget_answers
@@ -509,7 +513,8 @@ def _forget_one(payload_sha256: str | None = None, everything: bool = False) -> 
     else:
         answered = False
     return (f"removed {names} name list(s) and {refs} event reference file(s)"
-            + (f", the decisions about {decided} report(s)" if decided else "") + (", and the last report shown" if last else "")
+            + (f", the decisions about {decided} report(s)" if decided else "")
+            + (f", {reports} report(s) kept in My reports" if reports else "") + (", and the last report shown" if last else "")
             + (", and what you said about your tools" if answered else ""))
 
 
@@ -670,9 +675,10 @@ def main(argv: list[str] | None = None) -> int:
     nm.add_argument("-o", "--output", help="name map file to write (default: beside the report, .names.json)")
     nm.set_defaults(run=_names)
 
-    fg = sub.add_parser("forget", help="delete the local pseudonym-to-name list(s) and event references")
+    fg = sub.add_parser("forget", help="delete the local pseudonym-to-name list(s), event references and kept reports")
     fg.add_argument("target", nargs="?", help="a report JSON, or a dataset hash (payload_sha256)")
-    fg.add_argument("--all", action="store_true", help="delete every name list and event reference, and what you said about your tools, on this machine")
+    fg.add_argument("--all", action="store_true", help="delete every name list, event reference and kept report, and what "
+                                                       "you said about your tools, on this machine")
     fg.set_defaults(run=_forget)
 
     ap = sub.add_parser("app", help="open a page on this machine to choose trace files, prepare them, send them to "

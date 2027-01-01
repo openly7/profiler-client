@@ -6,8 +6,8 @@ address printed at start (``/?t=<token>``) swaps the one-time token in the
 address for a cookie; every other request needs that cookie, a ``Host`` of
 this address (so a web page that rebinds a domain to 127.0.0.1 is refused) and,
 to change anything, an ``Origin`` of this page. Your trace files are copied to
-a temporary folder that is deleted when the app stops. The name list and
-event references are kept as ``prepare`` keeps them, so ``open`` and
+a temporary folder that is deleted when the app stops. The report is kept on this
+machine for My reports (``kept.py``). The name list and event references are kept as ``prepare`` keeps them, so ``open`` and
 ``show-event`` work on the report later. The Openly7 client token you type is
 kept in memory only, and so is the key of your own LLM on the Analyze page
 (``llm.py``), which this page never sends to Openly7.
@@ -25,6 +25,7 @@ import shutil
 import signal
 import sys
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -35,13 +36,13 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import connect, declare, llm, run_task, workdirs
+from . import connect, declare, kept, llm, run_task, workdirs
 from . import prices as token_prices
 from .analyze import Analyze
 from .cli import parse_report, prepare_dataset, prepare_readiness, repeated_line, report_title, restore_names
 from .dataset import EVENTS, NOT_TRACES, SPARE, Intake, PrepareError, read_sealed, what_is_sent
 from .names import Names
-from .page import analyze_page, app_page
+from .page import analyze_page, app_page, reports_page
 from .pseudonym import Pseudonymizer, new_key
 from .report import keep_last_report, read_name_lists, render_html
 
@@ -49,6 +50,7 @@ from .report import keep_last_report, read_name_lists, render_html
 COOKIE = "pc_session"
 MAX_RAW_BYTES = 2 * 1024**3  # all trace files of one dataset, as copied to the temporary folder
 MAX_JSON_BYTES = 64 * 1024
+UNWATCHED = 10  # seconds without the page asking, after which the app itself asks whether the report is ready
 MAX_ZIP_FILES = 20_000  # trace files in one ZIP
 TRACE_SUFFIXES = (".json", ".jsonl")
 # why a file was left out, on the send screen
@@ -210,12 +212,14 @@ class Session:
         self.raw_bytes = 0
         self.names: dict[Path, str] = {}  # each copied file, as the person knows it
         self.datasets = 0
+        self.files_name = ""  # what the files of the dataset are called together: the report's first name
         self.dataset: Path | None = None
         self.tools: list[dict] = []  # the dataset's tools, for the person to check (declare.tools)
         self.remote: Openly7 | None = None
         self.job_id: str | None = None
         self.report_json: bytes | None = None
         self.report_html: str | None = None
+        self.asked = 0.0  # when the job was last asked about
 
     def clear_raw(self) -> None:
         shutil.rmtree(self.raw, ignore_errors=True)
@@ -308,6 +312,8 @@ class Session:
             output / EVENTS, tools, None, None, None)
         if self.prices:  # a model outside the public vocabulary is a pseudonym in the events, so its price is too
             self.prices_param = token_prices.as_param(token_prices.keyed(self.prices, Names(Pseudonymizer(key)).model))
+        out = {p for p, _, _ in intake.left_out}
+        self.files_name = kept.files_name([known[p] for p in paths if p not in out])
         check, can_estimate_cost = prepare_readiness(manifest, events, manifest["files"])
         return {"check": check, "events": manifest["events"],
                 "files": manifest["files"],
@@ -361,7 +367,27 @@ class Session:
         job = self.remote.start_overview(stored["id"], prices, sorted(writes), sorted(reads))
         self.job_id, self.report_json, self.report_html = job["id"], None, None
         print("Sent. Openly7 is making the report.", flush=True)
+        self.asked = time.monotonic()
+        threading.Thread(target=self._wait_for_report, args=(self.job_id,), daemon=True).start()
         return {"status": job["status"]}
+
+    def _wait_for_report(self, job_id: str) -> None:
+        """Fetch and keep the report also when its page was closed before it was ready. The page asks for it every
+        few seconds, and then there is nothing to do here."""
+        refused = 0
+        while refused < 30:  # a site that can't be reached is tried for some minutes
+            time.sleep(UNWATCHED)
+            with self.lock:
+                if self.job_id != job_id or self.report_html is not None:
+                    return
+                if time.monotonic() - self.asked < UNWATCHED:
+                    continue
+                try:
+                    if self.status()["status"] in ("COMPLETED", "FAILED", "EXPIRED", "CANCELLED"):
+                        return
+                    refused = 0
+                except (RemoteError, ValueError, TypeError, OSError):
+                    refused += 1
 
     def status(self) -> dict:
         if self.report_html is not None:
@@ -370,11 +396,17 @@ class Session:
             given = {"files": len(self.given), "name": self.given[0][1],
                      "bytes": sum(path.stat().st_size for path, _ in self.given)} if self.given else None
             return {"status": None, "given": given}
+        self.asked = time.monotonic()
         job = self.remote.job(self.job_id)
         if job["status"] == "COMPLETED" and job.get("result_id"):
             raw = self.remote.result(job["result_id"])
-            report, found, _, _, _ = restore_names(parse_report(raw))
-            keep_last_report(raw)  # for `mcp`: what the user asks their coding agent about
+            report, found, _, hashes, _ = restore_names(parse_report(raw))
+            with kept.LOCK:
+                kept.adopt_last()
+                keep_last_report(raw)  # for `mcp`: what the user asks their coding agent about
+                stays = kept.keep(raw, kept.name_for(self.files_name, report), hashes)
+            if not stays:
+                print("The report could not be saved in My reports. Use Download JSON to keep it.", flush=True)
             self.report_json = raw
             self.report_html = render_html(report, report_title(report, "Your report"),
                                            restored=len(found), app=True)
@@ -384,6 +416,31 @@ class Session:
         if job["status"] in ("FAILED", "EXPIRED", "CANCELLED"):
             print(f"There is no report: the analysis {job['status'].lower()}. The page says more.", flush=True)
         return {"status": job["status"], "error": job.get("error")}
+
+
+    def drop(self, report: str) -> None:
+        """Let go of the report made here when it is the one the user deleted, and don't fetch it again."""
+        if self.report_json is not None and kept.report_id(self.report_json) == report:
+            with self.lock:
+                self.job_id = self.report_json = self.report_html = None
+
+
+def kept_report(report: str) -> str:
+    """The page of a report in My reports. It becomes the report shown last, which Analyze and `mcp` read."""
+    raw = kept.read(report)
+    data, found, _, _, _ = restore_names(parse_report(raw))
+    page = render_html(data, kept.name_of(report), restored=len(found), app=True, kept=report)
+    if kept.last_id() != report:  # the same one again would start the chat about it over
+        kept.adopt_last()
+        keep_last_report(raw)
+    return page
+
+
+def kept_reports() -> dict:
+    """My reports, and which one was shown last."""
+    kept.adopt_last()
+    last, reports = kept.last_id(), kept.listed()
+    return {"reports": reports, "last": last if any(r["id"] == last for r in reports) else None}
 
 
 class AppServer(ThreadingHTTPServer):
@@ -470,6 +527,13 @@ class Handler(BaseHTTPRequestHandler):
                                   "text/html; charset=utf-8")
             if route == ("GET", "/analyze"):
                 return self._send(200, analyze_page().encode(), "text/html; charset=utf-8")
+            if route == ("GET", "/reports"):
+                return self._send(200, reports_page().encode(), "text/html; charset=utf-8")
+            if route == ("GET", "/api/reports"):
+                with kept.LOCK:
+                    return self._json(200, kept_reports())
+            if url.path in ("/report", "/report.json") and self.command == "GET" and "id" in query:
+                return self._kept(url.path, query["id"][0])
             if route == ("GET", "/api/llm"):
                 return self._json(200, self.server.analyze.state())
             if route == ("GET", "/report"):
@@ -500,6 +564,16 @@ class Handler(BaseHTTPRequestHandler):
                     with self.server.connecting:  # not the session's lock: starting the agent's program takes seconds
                         return self._json(200, connect.disconnect() if url.path == "/api/disconnect"
                                           else connect.connect(body.get("agent"), body.get("real_names") is True))
+                if url.path in ("/api/reports/rename", "/api/reports/delete"):
+                    with kept.LOCK:
+                        if url.path == "/api/reports/rename":
+                            kept.rename(body.get("id"), body.get("name"))
+                        else:
+                            kept.delete(body.get("id"))
+                        now = kept_reports()
+                    if url.path == "/api/reports/delete":
+                        session.drop(body["id"])  # takes the session's lock, so not inside this one
+                    return self._json(200, now)
                 if url.path.startswith("/api/llm/"):  # not the session's lock: an LLM can take minutes
                     return self._llm(url.path.removeprefix("/api/llm/"), body)
                 with session.lock:
@@ -522,6 +596,17 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, TypeError, PrepareError, RemoteError, llm.LlmError, OSError) as exc:
             self.close_connection = True  # a refused upload may leave its body unread
             return self._json(400, {"error": str(exc)})
+
+    def _kept(self, path: str, report: str) -> None:
+        """A report from My reports: its page, or its JSON as it came from Openly7."""
+        with kept.LOCK:
+            try:
+                if path == "/report":
+                    return self._send(200, kept_report(report).encode(), "text/html; charset=utf-8")
+                return self._send(200, kept.read(report), "application/json",
+                                  {"Content-Disposition": 'attachment; filename="report.json"'})
+            except ValueError as exc:
+                return self._send(404, str(exc).encode())
 
     def _llm(self, action: str, body: dict) -> None:
         """The Analyze page's chat with the user's own LLM (see analyze.py)."""

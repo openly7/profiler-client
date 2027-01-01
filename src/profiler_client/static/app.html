@@ -411,7 +411,7 @@ update_view,read</pre></details>
       $('check').textContent = out.check;
       $('check').hidden = false;
       $('submit').disabled = false;
-      $('lastReport').hidden = true;  // a new dataset replaces the last one, and its report
+      showLast(false);  // a new dataset replaces the report made here, but not the ones in My reports
       say('sendError');
       step('send');
       $('summary').focus({ preventScroll: true });
@@ -460,10 +460,17 @@ update_view,read</pre></details>
     location.href = '/report';
   }
 
+  // the report shown last, from My reports; `made`: one was made here, for when it couldn't be kept
+  async function showLast(made) {
+    const { last } = await call('GET', '/api/reports').catch(() => ({}));
+    $('lastReport').href = last ? `/report?id=${last}` : '/report';
+    $('lastReport').hidden = !last && !made;
+  }
+
   // coming back to this page: a report already made is in the menu, and one being made is waited for
   async function resume() {
     const s = await call('GET', '/api/status').catch(() => ({}));
-    $('lastReport').hidden = !s.report;
+    showLast(s.report);
     if ($('choose').hidden) return;
     if (s.given && !prepared && !chosen.length) {  // named on the command line: prepared at once, sent only by Send
       given = s.given;
