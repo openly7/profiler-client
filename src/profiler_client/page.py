@@ -106,6 +106,15 @@ def analyze_page() -> str:
     return _filled("analyze.html", top(new, row))
 
 
+def compare_page() -> str:
+    """Two kept reports next to each other, before and after a change. My reports links to it when it is turned on."""
+    new = f'<a class="tool" href="/">{NEW}New report</a>'
+    row = (f'<a class="tool row" href="/reports">{REPORTS}My reports</a>'
+           f'<a class="tool row" href="/analyze">{ANALYZE}Analyze</a>'
+           f'<a class="tool row" href="/analyze#agent">{AGENT}Connect your coding agent</a>')
+    return _filled("compare.html", top(new, row))
+
+
 def reports_page() -> str:
     """The app's list of the reports kept on this machine."""
     new = f'<a class="tool" href="/">{NEW}New report</a>'
