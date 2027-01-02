@@ -4,6 +4,7 @@ One set of colour variables per theme in report.css (light on :root, dark on [da
 the report follows the theme and none keeps a colour of its own; print is always light. static/theme.js picks the
 theme and keeps the reader's choice: the only thing any script here stores. The header says what is on screen.
 """
+import copy
 import gzip
 import json
 import re
@@ -68,6 +69,32 @@ def test_text_and_badges_meet_wcag_aa_in_both_themes(theme, text, on):
     assert _contrast(t[text], t[on]) >= 4.5, (theme, text, on)
 
 
+def _mix(a: str, b: str, part: float) -> str:
+    """`part` of colour a over colour b, as the page mixes them."""
+    return "#" + "".join(f"{round(int(a[i:i + 2], 16) * part + int(b[i:i + 2], 16) * (1 - part)):02x}" for i in (1, 3, 5))
+
+
+@pytest.mark.parametrize("tokens", [LIGHT, DARK], ids=["light", "dark"])
+def test_the_text_in_an_agents_box_and_in_the_heat_map_reads_well_on_the_strongest_fill(loan, tokens):
+    data = copy.deepcopy(loan)
+    for report in data["reports"].values():  # an agent with all the spend: the strongest box there can be
+        for a in report["graph"]["agent_graph"]["agents"]:
+            a["share"] = 1
+    boxes = _render(data, [{"tab": "flow"}])["flowBase"]["text"]
+    strongest = max(map(float, re.findall(r'class="fl-tint" fill-opacity="([\d.]+)"', boxes)))
+    assert _contrast(tokens["ink"], _mix(tokens["work-edge"], tokens["sheet"], strongest)) >= 5.5
+    assert ".sheet .fl-svg .fl-agent .t2, .sheet .fl-svg .fl-dec .t2 { fill: var(--ink); }" in REPORT_CSS  # its figures too
+    most = int(re.search(r"\(4 \+ (\d+) \* x\.cost / max\)", JS)[1]) + 4
+    times = float(re.search(r"\.new-look \.hm-c \{[^}]*var\(--m\)\*([\d.]+)", REPORT_CSS)[1])
+    assert _contrast(tokens["ink"], _mix(tokens["work-strong"], tokens["sheet"], most * times / 100)) >= 5
+    assert _contrast(tokens["ink"], tokens["decision-bg"]) >= 5.5
+
+
+def test_the_moving_dots_pass_under_the_boxes():
+    order = re.findall(r'<g data-r="(flow\w+)"></g>', JS)
+    assert order[:3] == ["flowLinks", "flowTrafficLayer", "flowBase"]
+
+
 def _start(saved: str | None, system: str, storage: bool = True) -> str:
     """The theme a page opens in: what the browser kept, and what the system prefers."""
     get = f"() => {json.dumps(saved)}" if storage else "() => { throw new Error('refused'); }"
@@ -78,11 +105,11 @@ def _start(saved: str | None, system: str, storage: bool = True) -> str:
                           text=True, check=True, timeout=60).stdout.strip()
 
 
-def test_a_page_opens_dark_unless_the_reader_chose_light():
+def test_a_page_opens_as_the_system_is_set_unless_the_reader_chose():
     for system in ("light", "dark"):
-        assert _start(None, system) == "dark"
+        assert _start(None, system) == system
         assert _start("light", system) == "light" and _start("dark", system) == "dark"
-        assert _start(None, system, storage=False) == "dark"  # a browser that refuses storage
+        assert _start(None, system, storage=False) == system  # a browser that refuses storage
 
 
 def test_the_theme_stores_only_the_readers_choice():
@@ -138,7 +165,7 @@ def test_a_flow_box_name_is_never_cut_and_its_full_name_is_its_tooltip(loan):
 
 
 def test_each_handoff_has_its_own_ends_so_its_share_sits_beside_it(loan):
-    base = _render(loan, [{"tab": "flow"}])["flowBase"]["text"]
+    base = _render(loan, [{"tab": "flow"}])["flowLinks"]["text"]
     starts = re.findall(r'class="fl-hand"[^>]*d="M([\d.]+) ([\d.]+)', base)
     ends = re.findall(r'class="fl-hand"[^>]*d="M[^"]*, ([\d.]+) ([\d.]+)"', base)
     assert len(set(starts)) == len(starts) and len(set(ends)) == len(ends)

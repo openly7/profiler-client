@@ -1935,7 +1935,7 @@ const FLOW_VIEW = `
         <p class="fl-hint" aria-hidden="true">Scroll sideways to see the whole flow →</p>
         <div class="fl-scroll" tabindex="0" aria-label="Agent flow diagram, scrolls sideways"><svg class="fl-svg" data-r="flowSvg" role="img" aria-labelledby="fl-title" viewBox="0 0 920 440">
           <title id="fl-title">Agent flow: the router’s decisions, the agents they hand work to, and Openly7’s numbered remarks</title>
-          <g data-r="flowBase"></g><g data-r="flowTrafficLayer"></g><g data-r="flowToken"></g><g data-r="flowPills"></g><g data-r="flowPins"></g>
+          <g data-r="flowLinks"></g><g data-r="flowTrafficLayer"></g><g data-r="flowBase"></g><g data-r="flowToken"></g><g data-r="flowPills"></g><g data-r="flowPins"></g>
         </svg></div>
         <p class="mp-back" data-r="flowBack" hidden></p>
         <p class="sv-legend fl-legend" data-r="flowLegend"><span><i class="fl-k hand"></i>hands work to (width = share of runs)</span><span><i class="fl-k reads"></i>a decision reads its result</span><span><i class="fl-k loop"></i>back to an earlier agent</span><span><i class="fl-k tint"></i>agent tint = its share of spend</span></p>
@@ -2093,8 +2093,8 @@ function flowTypicalRun(m) {
 
 // a box's name, never cut: on one line, or on two split at a separator nearest the middle; a line still too long is
 // drawn narrower to fit (textLength). The full name is also the box's tooltip.
-// characters a line holds (12px bold, about 6.6px a character), less the room of a remark pin in the box's corner
-const flowFit = (b, pinned) => Math.max(6, Math.floor((b.w - (pinned ? 36 : 20)) / 6.6));
+// characters a line holds (12px bold, up to 7.3px a character), less the room of a remark pin in the box's corner
+const flowFit = (b, pinned) => Math.max(6, Math.floor((b.w - (pinned ? 36 : 20)) / 7.3));
 function flowSplit(t, n) {
   if (t.length <= n) return [t];
   let best = -1;
@@ -2142,6 +2142,10 @@ function flowNumbers(m, s) {
   return { pills, back: back.join('') };
 }
 
+// how strong an agent's box is: more of the spend, stronger, and never so strong that its text is hard to read
+const flowTint = part => (0.04 + 0.34 * Math.min(1, (part || 0) * 2)).toFixed(3);
+
+// the map in two layers: the paths, then the boxes over them, with the moving dots in between, so no dot crosses a box's text
 function flowBase(m, s) {
   const f = flowFocus(m, s.who), dim = on => on ? '' : ' fl-dim';
   const lab = id => esc(s.label(id));
@@ -2172,6 +2176,7 @@ function flowBase(m, s) {
       parts.push(`<path class="fl-back${dim(f.link(l))}" marker-end="url(#fl-arr)" d="${flowLoop(m.box.get(l.from_agent), m.box.get(l.to_agent))}"></path>`);
     }
   }
+  const links = parts.splice(0).join('');
   const rb = m.router && m.box.get(m.router.id);
   if (rb) {
     parts.push(`<g class="${cls('fl-router', m.router.id)}"><rect x="${rb.x}" y="${rb.y}" width="${rb.w}" height="${rb.h}" rx="6"></rect>` +
@@ -2186,7 +2191,7 @@ function flowBase(m, s) {
   for (const a of m.agents.values()) {
     const b = m.box.get(a.id); if (!b || a.id === m.ag.router) continue;
     parts.push(`<g class="${cls('fl-agent', a.id)}"><rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="10" class="fl-bg"></rect>` +
-      `<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="10" class="fl-tint" fill-opacity="${(0.04 + (a.share || 0) * 1.4).toFixed(3)}"></rect>` +
+      `<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="10" class="fl-tint" fill-opacity="${flowTint(a.share)}"></rect>` +
       `<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="10" class="fl-edge"></rect>` +
       flowName(s.label(a.id), b, 10, pinned(b)) + `<text class="t2" x="${b.x + 10}" y="${b.y + (flowLines(s.label(a.id), b, pinned(b)) > 1 ? 48 : 42)}">${a.runs} of ${m.runs} runs</text>` +
       `<text class="t2" x="${b.x + 10}" y="${b.y + (flowLines(s.label(a.id), b, pinned(b)) > 1 ? 63 : 58)}">${money(a.cost)} · ${share(a.cost, m.total)}</text></g>`);
@@ -2204,7 +2209,7 @@ function flowBase(m, s) {
     const b = m.box.get(a.id), on = s.who === a.id, what = `${s.label(a.id)}: ${on ? 'show all agents' : 'show only this agent'}`;
     if (b) parts.push(`<rect class="fl-hit${on ? ' on' : ''}" data-who="${esc(s.label(a.id))}" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="10" tabindex="0" role="button" aria-pressed="${on}" aria-label="${esc(what)}"><title>${esc(what)}</title></rect>`);
   }
-  return parts.join('');
+  return { links, boxes: parts.join('') };
 }
 
 function flowTraffic(m) {
@@ -2241,7 +2246,9 @@ function renderFlow(q, data) {
   const traffic = () => { const f = flowFocus(m, s.who); q('flowTrafficLayer').innerHTML = s.traffic ? flowTraffic({ ...m, links: m.links.filter(f.link) }) : ''; };
   const draw = () => {
     s.label = id => shortName(id);
-    q('flowBase').innerHTML = flowBase(m, s);
+    const base = flowBase(m, s);
+    q('flowLinks').innerHTML = base.links;
+    q('flowBase').innerHTML = base.boxes;
     const n = id => `<code>${esc(s.label(id))}</code>`;
     q('flowRemarks').innerHTML = s.remarks.map((r, i) => `<li data-i="${i}" class="${i === s.active ? 'on' : ''}">` +
       `<button type="button" class="fl-n${r.save == null ? ' plain' : ''}" data-i="${i}" aria-pressed="${i === s.active}">${i + 1}</button>` +
