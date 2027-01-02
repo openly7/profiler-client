@@ -208,7 +208,7 @@ restores only from the list for that exact dataset, says how many pseudonyms it
 couldn't match, and — since the HTML holds your real values — keep it local
 rather than re-uploading or sharing it.
 
-The page has a light and a dark theme. It opens dark until you
+The page has a light and a dark theme. It follows your system setting until you
 press the sun/moon button at the top right; your browser then
 remembers that choice (only the word `light` or `dark`, in its local storage for
 the page). Printing and PDFs always use the light theme.

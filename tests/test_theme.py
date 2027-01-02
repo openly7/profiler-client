@@ -105,11 +105,11 @@ def _start(saved: str | None, system: str, storage: bool = True) -> str:
                           text=True, check=True, timeout=60).stdout.strip()
 
 
-def test_a_page_opens_dark_unless_the_reader_chose_light():
+def test_a_page_opens_as_the_system_is_set_unless_the_reader_chose():
     for system in ("light", "dark"):
-        assert _start(None, system) == "dark"
+        assert _start(None, system) == system
         assert _start("light", system) == "light" and _start("dark", system) == "dark"
-        assert _start(None, system, storage=False) == "dark"  # a browser that refuses storage
+        assert _start(None, system, storage=False) == system  # a browser that refuses storage
 
 
 def test_the_theme_stores_only_the_readers_choice():
