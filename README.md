@@ -21,7 +21,7 @@ has to be on the PATH.
 
 ```
 py -m venv openly7-client
-openly7-client\Scripts\python -m pip install https://github.com/openly7/profiler-client/archive/refs/tags/v0.73.0.tar.gz
+openly7-client\Scripts\python -m pip install https://github.com/openly7/profiler-client/archive/refs/tags/v0.74.0.tar.gz
 openly7-client\Scripts\profiler-client app
 ```
 
@@ -29,7 +29,7 @@ openly7-client\Scripts\profiler-client app
 
 ```
 python3 -m venv openly7-client
-openly7-client/bin/pip install https://github.com/openly7/profiler-client/archive/refs/tags/v0.73.0.tar.gz
+openly7-client/bin/pip install https://github.com/openly7/profiler-client/archive/refs/tags/v0.74.0.tar.gz
 openly7-client/bin/profiler-client app
 ```
 
@@ -37,7 +37,7 @@ openly7-client/bin/profiler-client app
 
 ```
 python3 -m venv openly7-client
-openly7-client/bin/pip install https://github.com/openly7/profiler-client/archive/refs/tags/v0.73.0.tar.gz
+openly7-client/bin/pip install https://github.com/openly7/profiler-client/archive/refs/tags/v0.74.0.tar.gz
 openly7-client/bin/profiler-client app
 ```
 
@@ -104,6 +104,15 @@ starts. Each folder records the app process that made it, so a folder of an app
 still running is kept; a folder that can't be matched to an app (for example
 one left by a client before 0.40.0) is kept, and the app prints the command to
 delete it.
+
+When Openly7 has turned the new screens on for your account, a report
+also has three screens under **Agent flow**, and colours that mean the
+same in the whole report. **Flow** is the map, with the calls and the cost of each
+path, and one agent at a time when you click it. **Conversations** shows what each
+request of a conversation sends again, all agents together; it appears only when a
+conversation has a second request. **Expensive runs** compares the 10% of runs that
+cost the most with a typical run, and says which steps make the difference. They
+explain a cost and add nothing to the savings. They are off by default.
 
 **My reports** in the menu lists the reports kept on this computer, with each
 one's name and the date it was made. Every report `app` makes or `open` opens

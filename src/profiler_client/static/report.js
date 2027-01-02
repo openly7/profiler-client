@@ -12,6 +12,9 @@
  * onNav(parts) at every change with [{ id, label, selected, parts? }] in order (the Workflows part has `parts` of its
  * own). render's go(id, part) opens one. A report with no overview has no parts: onNav gets [].
  *
+ * The screens `data.new_screens` turns on (see "The screens under Agent flow"): Flow with numbers on its paths and one agent
+ * at a time, Conversations and Expensive runs, and the colours that go with them. Without it the report is as it was.
+ *
  * Themes: static/theme.css holds one set of variables per theme, picked by data-theme on <html>; static/theme.js sets it
  * and makes the toggle. This file stores nothing.
  */
@@ -166,6 +169,8 @@ const PSEUDONYM_TEXT = 'h:[0-9a-f]{64}';
 const IS_PSEUDONYM = new RegExp(`^${PSEUDONYM_TEXT}$`);
 // a hosted multi-agent report names its agents and their decisions "Agent 3", "After Agent 1": set per report
 let DISPLAY = new Map();
+// the report draws the screens and colours `new_screens` turns on: set per report, by render
+let NEW_LOOK = false;
 const shortHashes = text => esc(text).replace(HASH, (m, s) => DISPLAY.has(m) ? esc(DISPLAY.get(m)) : `<span class="h">${s}</span>`);
 const stepName = n => {
   const text = String(n);
@@ -1126,7 +1131,7 @@ function renderFirst(q, data, onMap, at = 'page') {
     const saving = Math.max(0, ...[n, ...more].map(o => o.saving || 0));
     const opt = o => { const e = checkOf(o); return `<p>${esc(evidenceOf(o))}</p>${e ? `<p class="do check">${checkBadge(e)}</p>` : o.do ? `<p class="do">${esc(o.do)}</p>` : ''}<p class="risk">${esc(riskLine(o, labels))}</p>`; };
     return `<li class="card">
-    <p class="top"><span class="stepl">${esc(checkOf(n) ? 'Held-out check' : STEP[n.step] || n.step)}</span><span class="cost">${saving ? `${money(saving)} <span class="k">in this dataset</span>` : 'No saving counted'}</span></p>
+    <p class="top"><span class="stepl${NEW_LOOK && n.step === 'investigate' ? ' invest' : ''}">${esc(checkOf(n) ? 'Held-out check' : STEP[n.step] || n.step)}</span><span class="cost">${saving ? `${money(saving)} <span class="k">in this dataset</span>` : 'No saving counted'}</span></p>
     <h4>${esc([n, ...more].map((o, j) => { const t = title(o); return j ? t.charAt(0).toLowerCase() + t.slice(1) : t; }).join(', or '))}</h4>
     <p class="where">${(n.nodes || [n.title]).map(stepName).join(' → ')}</p>
     ${more.length ? [n, ...more].map(o => `<h5>${esc(title(o))}</h5>${opt(o)}`).join('') + '<p class="k">Either one saves the same calls: the amount is counted once.</p>' : opt(n)}
@@ -1442,6 +1447,7 @@ function renderAgentMap(q, data, m) {
   const ARROW = 'markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" viewBox="0 0 10 10" refX="9" refY="5" orient="auto-start-reverse"';
   const hidden = ag.links.filter(x => x.kind !== 'reads' && (x.share || 0) < 0.1).length;
   const legend = '<p class="legend"><span><i class="sw f0"></i><i class="sw f1"></i><i class="sw f2"></i><i class="sw f3"></i>Share of spend: under 5%, 5–15%, 15–30%, 30% and over (also printed in each box)</span>' +
+    (NEW_LOOK ? '<span><i class="sw rout"></i>Router</span><span><i class="sw dec"></i>Decision</span>' : '') +
     '<span><i class="sw no">1</i>Hot spot, by share of spend</span><span><i class="sw dash"></i>Unstable result</span>' +
     '<span><svg class="ln" width="28" height="8" aria-hidden="true"><path d="M0,4 H28"/></svg>Hands back to an earlier agent; a % on a link is the share of runs that take it</span>' +
     (hidden ? `<span>${esc(`${plural(hidden, 'route')} taken by under 10% of runs ${hidden === 1 ? 'is' : 'are'} not drawn; ${hidden === 1 ? 'it is' : 'they are'} in the details`)}</span>` : '') + '</p>';
@@ -1910,6 +1916,8 @@ const FLOW_TABS = `
 // the same five, for a host that lists them in its own menu (onNav)
 const VIEWS = [['savings', 'Savings report'], ['flow', 'Agent flow'], ['live', 'Live demo'], ['workflows', 'Workflows'], ['calc', 'Monthly calculator']];
 const FLOW_VIEW = `
+  <div class="ag-tabs" data-r="scTabs" hidden></div>
+  <div class="ag-bar" data-r="scBar" hidden></div>
   <div class="fl-none" data-r="flowNone" hidden></div>
   <div data-r="flowBody">
     <div class="fl-bar">
@@ -1920,16 +1928,20 @@ const FLOW_VIEW = `
       <button type="button" class="fl-btn" data-r="flowPlay">▶ Play a typical run</button>
       <label><input type="checkbox" data-r="flowTraffic"> Traffic</label>
       <label><input type="checkbox" data-r="flowSafe"> Share-safe: neutral labels instead of names</label>
+      <span class="mp-pick" data-r="flowNumbers" hidden><b>On the paths:</b><label><input type="checkbox" data-r="flowCalls"> Calls</label><label><input type="checkbox" data-r="flowCosts"> Cost</label></span>
     </div>
+    <p class="ag-fact" data-r="flowFact" hidden></p>
     <p class="fl-run" data-r="flowRun" hidden></p>
     <div class="fl-grid">
       <div class="fl-card">
         <p class="fl-hint" aria-hidden="true">Scroll sideways to see the whole flow →</p>
         <div class="fl-scroll" tabindex="0" aria-label="Agent flow diagram, scrolls sideways"><svg class="fl-svg" data-r="flowSvg" role="img" aria-labelledby="fl-title" viewBox="0 0 920 440">
           <title id="fl-title">Agent flow: the router’s decisions, the agents they hand work to, and Openly7’s numbered remarks</title>
-          <g data-r="flowBase"></g><g data-r="flowTrafficLayer"></g><g data-r="flowToken"></g><g data-r="flowPins"></g>
+          <g data-r="flowBase"></g><g data-r="flowTrafficLayer"></g><g data-r="flowToken"></g><g data-r="flowPills"></g><g data-r="flowPins"></g>
         </svg></div>
-        <p class="sv-legend fl-legend"><span><i class="fl-k hand"></i>hands work to (width = share of runs)</span><span><i class="fl-k reads"></i>a decision reads its result</span><span><i class="fl-k loop"></i>back to an earlier agent</span><span><i class="fl-k tint"></i>agent tint = its share of spend</span></p>
+        <p class="mp-back" data-r="flowBack" hidden></p>
+        <p class="sv-legend fl-legend" data-r="flowLegend"><span><i class="fl-k hand"></i>hands work to (width = share of runs)</span><span><i class="fl-k reads"></i>a decision reads its result</span><span><i class="fl-k loop"></i>back to an earlier agent</span><span><i class="fl-k tint"></i>agent tint = its share of spend</span></p>
+        <div class="mp-how" data-r="flowHow" hidden></div>
       </div>
       <div class="fl-card fl-side"><div class="fl-sidein">
         <h3>Openly7 remarks</h3>
@@ -1937,7 +1949,9 @@ const FLOW_VIEW = `
         <p class="why">The diagram holds structure, counts and costs only: no prompts, inputs or outputs. With share-safe on, it shows neutral labels (Agent A, Decision 1, Step 1) instead of names, so you can send it outside your company.</p>
       </div></div>
     </div>
-  </div>`;
+  </div>
+  <section class="cs" data-r="scConversations" hidden></section>
+  <section class="cs" data-r="scExpensive" hidden></section>`;
 
 const reduceMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -1988,7 +2002,14 @@ function flowPorts(links, box) {
 }
 
 // the remarks: priced ones (the counted findings, by where they sit) first, then the rest
-function flowRemarks(m) {
+function flowRemarks(m, who = null) {
+  if (who) {
+    // only the chosen agent's: the others' savings left out, so a remark about several counts its part alone. No pins:
+    // they would all sit on the same box
+    const mine = new Map([...m.agents].map(([id, a]) => [id, id === who ? a : { ...a, save: 0 }]));
+    return flowRemarks({ ...m, agents: mine, router: m.router?.id === who ? m.router : null }).filter(r => r.on.includes(who))
+      .map(r => ({ ...r, title: r.title.startsWith('Another agent has') ? 'Calls to replace' : r.title, at: [-99, -99] }));
+  }
   const out = [], top = id => { const b = m.box.get(id); return b ? [b.x + b.w - 8, b.y + 8] : [16, 16]; };
   const r = m.router;
   // only the counted part of an agent's spend can go, so a remark says how much of it that is
@@ -2093,27 +2114,58 @@ function flowName(t, b, pad, pinned) {
     (l.length > n ? ` textLength="${b.w - pad - (pinned ? 26 : 10)}" lengthAdjust="spacingAndGlyphs"` : '') + `>${esc(l)}</text>`).join('');
 }
 
+// one agent at a time: what stays in full colour on the map when `who` is chosen. Its own box, the links into and out
+// of it, and the boxes at their other ends; with nobody chosen, everything
+function flowFocus(m, who) {
+  if (!who) return { link: () => true, box: () => true, any: false };
+  const from = l => l.from_agent || m.decisions.get(l.decision)?.agent;
+  const link = l => l.to_agent === who || from(l) === who, near = new Set([who]);
+  for (const d of m.decisions.values()) if (d.agent === who) near.add(d.id);
+  for (const l of m.links) if (l.kind !== 'reads' && link(l)) [l.to_agent, from(l), l.decision].forEach(id => near.add(id));
+  return { link, box: id => near.has(id), any: true };
+}
+
+// the numbers on the paths (`work` of a handoff: the calls the agent it started made, and their cost), just above the box a
+// path leads to. A path back to an earlier agent runs in a narrow gap, so its numbers are listed under the map
+const thousands = n => n >= 1e4 ? `${Math.round(n / 1000)}K` : n >= 1000 ? `${(n / 1000).toFixed(1).replace('.0', '')}K` : String(Math.round(n));
+const pathText = (w, show) => [show.calls ? `${thousands(w.calls)} call${w.calls === 1 ? '' : 's'}` : '', show.cost && w.cost != null ? w.cost >= 100 ? `$${thousands(w.cost)}` : money(w.cost) : ''].filter(Boolean).join(' · ');
+const pathPill = (x, y, text) => { const w = text.length * 6 + 10; return `<g class="mp-pill"><rect x="${x}" y="${y}" width="${w}" height="15" rx="7"></rect><text x="${x + w / 2}" y="${y + 11}" text-anchor="middle">${text}</text></g>`; };
+function flowNumbers(m, s) {
+  const f = flowFocus(m, s.who), above = new Map(), back = [];
+  let pills = '';
+  for (const l of m.links) {
+    const b = m.box.get(l.to_agent), text = l.work && b && f.link(l) ? pathText(l.work, s.numbers) : '';
+    if (!text) continue;
+    if (l.kind === 'direct' && l.mode === 'return') { back.push(`<span>${esc(s.label(l.from_agent))} to ${esc(s.label(l.to_agent))} <b>${text}</b></span>`); continue; }
+    const n = above.get(l.to_agent) || 0, port = m.ports.get(l)?.x2 ?? b.x + b.w / 2;
+    above.set(l.to_agent, n + 1);
+    pills += pathPill(Math.max(b.x - 4, port - 62), b.y - 25 - n * 17, text);
+  }
+  return { pills, back: back.join('') };
+}
+
 function flowBase(m, s) {
+  const f = flowFocus(m, s.who), dim = on => on ? '' : ' fl-dim';
   const lab = id => esc(s.label(id));
   // a box with a remark's pin in its top right corner: its name keeps clear of the pin
   const pinned = b => s.remarks.some(r => r.at[0] >= b.x + b.w - 30 && r.at[0] <= b.x + b.w + 6 && r.at[1] >= b.y - 6 && r.at[1] <= b.y + 20);
-  const on = new Set(s.active >= 0 ? s.remarks[s.active].on : []), cls = (base, id) => base + (on.has(id) ? ' hl' : '') + (s.live.has(id) ? ' is-live' : '');
-  const parts = ['<defs><marker id="fl-arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="fl-arrow"></path></marker></defs>'];
-  for (const f of m.frames) parts.push(`<rect class="fl-frame" x="${f.x}" y="${f.y}" width="${f.w}" height="${f.h}" rx="10"></rect><text class="fl-flabel" x="${f.x + 6}" y="${f.y + f.h - 6}">start together</text>`);
+  const on = new Set(s.active >= 0 ? s.remarks[s.active].on : []), cls = (base, id) => base + (on.has(id) ? ' hl' : '') + (s.live.has(id) ? ' is-live' : '') + dim(f.box(id));
+  const parts = [`<defs><marker id="fl-arr" viewBox="0 0 10 10" refX="9" refY="5" ${NEW_LOOK ? 'markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse"' : 'markerWidth="7" markerHeight="7"'} orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="fl-arrow"></path></marker></defs>`];
+  for (const f of m.frames) parts.push(`<rect class="fl-frame${dim(!f.any)}" x="${f.x}" y="${f.y}" width="${f.w}" height="${f.h}" rx="10"></rect><text class="fl-flabel${dim(!f.any)}" x="${f.x + 6}" y="${f.y + f.h - 6}">start together</text>`);
   for (const l of m.links) {
     if (l.kind === 'reads' && m.box.has(l.from_agent) && m.box.has(l.decision)) {
       const a = m.box.get(l.from_agent), d = m.box.get(l.decision);
       if (d.kind === 'chip' && d.agent === l.from_agent) continue;  // drawn inside that agent's box
-      parts.push(`<path class="fl-reads" d="M${a.x + a.w / 2 + 18} ${a.y} C ${a.x + a.w / 2 + 18} ${a.y - 50}, ${d.x + d.w / 2 + 18} ${d.y + d.h + 50}, ${d.x + d.w / 2 + 18} ${d.y + d.h}"></path>`);
+      parts.push(`<path class="fl-reads${dim(f.link(l))}" d="M${a.x + a.w / 2 + 18} ${a.y} C ${a.x + a.w / 2 + 18} ${a.y - 50}, ${d.x + d.w / 2 + 18} ${d.y + d.h + 50}, ${d.x + d.w / 2 + 18} ${d.y + d.h}"></path>`);
     } else if (l.kind === 'handoff' && m.box.has(l.decision) && m.box.has(l.to_agent)) {
       const d = m.box.get(l.decision), a = m.box.get(l.to_agent), sh = l.share || 0, p = m.ports.get(l) || {};
-      parts.push(`<path class="fl-hand" stroke-width="${(1 + sh * 3.5).toFixed(2)}" marker-end="url(#fl-arr)" d="${flowCurve(d, a, p)}"></path>`);
+      parts.push(`<path class="fl-hand${dim(f.link(l))}" stroke-width="${(1 + sh * 3.5).toFixed(2)}" marker-end="url(#fl-arr)" d="${flowCurve(d, a, p)}"></path>`);
       // the share sits just under the decision, on the side its arrow does not bend towards
       const x1 = p.x1 ?? d.x + d.w / 2, x2 = p.x2 ?? a.x + a.w / 2, right = x2 < x1;
-      if (sh < 1 && flowBeside(d, a)) parts.push(`<text class="fl-share" x="${a.x >= d.x ? d.x + d.w + 12 : d.x - 12}" y="${d.y + d.h + 8}" text-anchor="${a.x >= d.x ? 'start' : 'end'}">${Math.round(sh * 100)}%</text>`);
-      else if (sh < 1) parts.push(`<text class="fl-share" x="${x1 + (right ? 5 : -5)}" y="${d.y + d.h + 13}" text-anchor="${right ? 'start' : 'end'}">${Math.round(sh * 100)}%</text>`);
+      if (sh < 1 && flowBeside(d, a)) parts.push(`<text class="fl-share${dim(f.link(l))}" x="${a.x >= d.x ? d.x + d.w + 12 : d.x - 12}" y="${d.y + d.h + 8}" text-anchor="${a.x >= d.x ? 'start' : 'end'}">${Math.round(sh * 100)}%</text>`);
+      else if (sh < 1) parts.push(`<text class="fl-share${dim(f.link(l))}" x="${x1 + (right ? 5 : -5)}" y="${d.y + d.h + 13}" text-anchor="${right ? 'start' : 'end'}">${Math.round(sh * 100)}%</text>`);
     } else if (l.kind === 'direct' && m.box.has(l.from_agent) && m.box.has(l.to_agent)) {
-      parts.push(`<path class="fl-back" marker-end="url(#fl-arr)" d="${flowLoop(m.box.get(l.from_agent), m.box.get(l.to_agent))}"></path>`);
+      parts.push(`<path class="fl-back${dim(f.link(l))}" marker-end="url(#fl-arr)" d="${flowLoop(m.box.get(l.from_agent), m.box.get(l.to_agent))}"></path>`);
     }
   }
   const rb = m.router && m.box.get(m.router.id);
@@ -2143,6 +2195,11 @@ function flowBase(m, s) {
       `<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="4"></rect>` +
       `<text class="t1" x="${b.x + 6}" y="${b.y + b.h - 6}"${name.length > fit ? ` textLength="${b.w - 12}" lengthAdjust="spacingAndGlyphs"` : ''}>${esc(name)}</text></g>`);
   }
+  // with the new screens an agent's box is a button: it shows that agent alone, or everyone again
+  if (NEW_LOOK) for (const a of m.agents.values()) {
+    const b = m.box.get(a.id), on = s.who === a.id, what = `${s.label(a.id)}: ${on ? 'show all agents' : 'show only this agent'}`;
+    if (b) parts.push(`<rect class="fl-hit${on ? ' on' : ''}" data-who="${esc(s.label(a.id))}" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="10" tabindex="0" role="button" aria-pressed="${on}" aria-label="${esc(what)}"><title>${esc(what)}</title></rect>`);
+  }
   return parts.join('');
 }
 
@@ -2167,18 +2224,19 @@ function renderFlow(q, data) {
     q('flowNone').innerHTML = '<p>No agent flow to draw: each workflow in this dataset has one agent, so nothing hands work to anything else. Open a workflow from the savings report to see its steps.</p>';
     return null;
   }
-  const s = { active: -1, live: new Set(), traffic: !reduceMotion(), remarks: [], label: x => x, run: null };
+  const s = { active: -1, live: new Set(), traffic: !reduceMotion(), remarks: [], label: x => x, run: null, who: null, numbers: { calls: true, cost: true } };
   let m = null;
   // share-safe: neutral labels instead of names (the router, Agent A.., Decision 1.., Step 1..), so a shared diagram
   // holds no name and no pseudonym anyone could match; labels follow the layout, left to right
   let safeLabels = new Map();
-  const safeFor = id => {
-    if (!safeLabels.has(id)) safeLabels.set(id, `Step ${[...safeLabels.values()].filter(v => v.startsWith('Step')).length + 1}`);
+  const safeFor = (id, word = 'Step') => {
+    if (!safeLabels.has(id)) safeLabels.set(id, `${word} ${[...safeLabels.values()].filter(v => v.startsWith(word)).length + 1}`);
     return safeLabels.get(id);
   };
-  const shortName = id => q('flowSafe').checked ? safeFor(id) : plainName(id);
+  const shortName = (id, word) => q('flowSafe').checked ? safeFor(id, word) : plainName(id);
+  const traffic = () => { const f = flowFocus(m, s.who); q('flowTrafficLayer').innerHTML = s.traffic ? flowTraffic({ ...m, links: m.links.filter(f.link) }) : ''; };
   const draw = () => {
-    s.label = shortName;
+    s.label = id => shortName(id);
     q('flowBase').innerHTML = flowBase(m, s);
     const n = id => `<code>${esc(s.label(id))}</code>`;
     q('flowRemarks').innerHTML = s.remarks.map((r, i) => `<li data-i="${i}" class="${i === s.active ? 'on' : ''}">` +
@@ -2186,21 +2244,33 @@ function renderFlow(q, data) {
       `<span><b>${esc(r.title)}</b> ${r.text(n)}<br>${r.save != null ? `<span class="fl-sv">${money(r.save)}</span> <span class="pill ${TIER.medium[0]}">counted</span>` : `<span class="fl-note">${esc(r.note || '')}</span>`}</span></li>`).join('');
     q('flowPins').innerHTML = s.remarks.map((r, i) => `<g class="fl-pin${r.save == null ? ' plain' : ''}${i === s.active ? ' on' : ''}"><circle cx="${r.at[0]}" cy="${r.at[1]}" r="11"></circle>` +
       `<text x="${r.at[0]}" y="${r.at[1] + 4}" text-anchor="middle">${i + 1}</text></g>`).join('');
+    if (NEW_LOOK) extras();
     q('flowSum').innerHTML = `<b>${money(m.total)}</b> spent${m.uncosted ? ' (partial)' : ''} · ${m.uncosted ? m.saved ? `${money(m.saved)} could be saved` : `the cost of ${m.uncosted.all ? 'its' : 'some'} LLM calls is missing` : `${money(m.saved)} (${share(m.saved, m.total)}) could be saved`}` +
         (m.saved ? ` <span class="pill ${(m.findings.some(f => f.counted && f.risk === 'low') ? TIER.low : TIER.medium)[0]}">${m.findings.every(f => !f.counted || f.risk !== 'low') ? 'All review first' : 'Partly ready'}</span>` : '');
   };
-  const load = wf => {
+  // what the new screens add to this one: the paths' numbers and, for a chosen agent, its figures
+  const extras = () => {
+    const { pills, back } = flowNumbers(m, s), a = s.who && m.agents.get(s.who);
+    q('flowPills').innerHTML = pills;
+    q('flowBack').hidden = !back;
+    q('flowBack').innerHTML = `<b><i class="mp-k loop"></i>Goes back:</b>${back}`;
+    q('flowFact').hidden = !a;
+    q('flowFact').innerHTML = a ? `<b>${esc(s.label(a.id))}</b>${m.uncosted ? '' : `<span>${money(a.cost)}, ${share(a.cost, m.total)} of the spend</span>`}<span>in ${count(a.runs)} of ${plural(m.runs, 'run')}</span><span>${a.save > 1e-9 ? `${money(a.save)} could be saved` : 'nothing counted to save'}</span>` : '';
+    if (a && !s.remarks.length) q('flowRemarks').innerHTML = '<li class="ag-none"><span>No remarks on this agent.</span></li>';
+  };
+  const load = (wf, who = null) => {
     stopRun();
     m = flowModel(data.reports[wf]);
+    s.who = who;
     const byX = ids => ids.sort((a, b) => (m.box.get(a)?.x ?? 0) - (m.box.get(b)?.x ?? 0) || (m.box.get(a)?.y ?? 0) - (m.box.get(b)?.y ?? 0));
     safeLabels = new Map([
       ...(m.router ? [[m.router.id, 'Router']] : []),
       ...byX([...m.agents.keys()].filter(id => id !== m.ag.router)).map((id, i) => [id, `Agent ${String.fromCharCode(65 + i % 26)}${i >= 26 ? Math.floor(i / 26) : ''}`]),
       ...byX([...m.decisions.keys()]).map((id, i) => [id, `Decision ${i + 1}`]),
     ]);
-    s.remarks = flowRemarks(m); s.active = -1;
+    s.remarks = flowRemarks(m, who); s.active = -1;
     const L = m.layout; q('flowSvg').setAttribute('viewBox', `0 0 ${L.width || 920} ${L.height || 440}`);
-    q('flowTrafficLayer').innerHTML = s.traffic ? flowTraffic(m) : '';
+    traffic();
     draw();
   };
   const stopRun = () => { clearTimeout(s.run); s.run = null; s.live = new Set(); q('flowToken').innerHTML = ''; q('flowRun').hidden = true;
@@ -2226,13 +2296,23 @@ function renderFlow(q, data) {
   q('flowRemarks').addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (b) select(+b.dataset.i); });
   q('flowPlay').addEventListener('click', () => s.run ? stopRun() : playRun());
   q('flowTraffic').checked = s.traffic;
-  q('flowTraffic').addEventListener('change', e => { s.traffic = e.target.checked; q('flowTrafficLayer').innerHTML = s.traffic ? flowTraffic(m) : ''; });
+  q('flowTraffic').addEventListener('change', e => { s.traffic = e.target.checked; traffic(); });
   q('flowSafe').addEventListener('change', draw);
   q('flowPickWrap').hidden = names.length < 2;
   q('flowPick').innerHTML = names.map(n => `<option value="${esc(n)}">${esc(plainName(n))}</option>`).join('');
   q('flowPick').addEventListener('change', e => load(e.target.value));
+  if (NEW_LOOK) {
+    q('flowSvg').setAttribute('role', 'group');  // its boxes are buttons
+    q('flowNumbers').hidden = q('flowHow').hidden = false;
+    for (const [slot, k] of [['flowCalls', 'calls'], ['flowCosts', 'cost']]) {
+      q(slot).checked = true;
+      q(slot).addEventListener('change', e => { s.numbers[k] = e.target.checked; draw(); });
+    }
+    q('flowLegend').innerHTML = FLOW_LEGEND;
+    q('flowHow').innerHTML = FLOW_HOW;
+  }
   load(names[0]);
-  return { model: () => m, remarks: () => s.remarks, typicalRun: () => flowTypicalRun(m), stop: stopRun };
+  return { names, label: shortName, load, model: () => m, remarks: () => s.remarks, typicalRun: () => flowTypicalRun(m), stop: stopRun };
 }
 
 // the overview's two views, as tabs: click, arrow keys, Home and End; one tab in the tab order
@@ -2249,6 +2329,223 @@ function wireTabs(q, onShow) {
   });
   show('savings');
   return show;
+}
+
+// ---- The screens under Agent flow, drawn when the report says `new_screens`: Flow, and two that need numbers of their own.
+// Conversations (`data.conversations`): a conversation is the runs of one trace, in order; a request is one of them. What
+// each request sends again is the history it starts with. All agents together: an agent a request starts clean has none.
+// Expensive runs (`reports[workflow].expensive_runs`): the tenth of the runs that cost the most against a typical run (the
+// middle half), and which steps make the difference: more calls, or bigger calls. It explains a cost and is no saving.
+// An agent chosen on the map or in the list holds on Flow and Expensive runs. Names follow share-safe on all three.
+
+const key = (c, text) => `<span><i class="mp-k ${c}"></i>${text}</span>`;
+const FLOW_LEGEND = '<b>Legend</b>' + key('router', 'router: decides who works next') + key('dec', 'decision') + key('agent', 'agent, stronger = more of the spend') +
+  key('hand', 'hands work to, thicker = more runs') + key('reads', 'result it reads') + key('loop', 'goes back to an earlier agent');
+const FLOW_HOW = `<h4>How to read this map</h4><ul>
+  <li><b>Agents:</b> follow the arrows from top to bottom. The bar on top decides, the dashed boxes are its decisions, and the other boxes are the agents that do the work.</li>
+  <li><b>Numbers on a path:</b> the model calls that agent made after this handoff, and what that work cost.</li>
+  <li><b>One agent:</b> click its box, or choose it above the map, to see only its work.</li></ul>`;
+
+const nth = (n, plus) => `${n}${['th', 'st', 'nd', 'rd'][n] || 'th'}${plus ? ' and later' : ''} request`;
+const pct = (part, whole) => `${Math.round(100 * part / (whole || 1))}%`;
+const actionName = (id, name) => name(id).replace(/^llm_call ← user_prompt$/, 'LLM call after the prompt').replace(/^llm_call ← /, 'LLM call after ');
+const cut = (t, n) => t.length > n ? `${t.slice(0, n - 1)}…` : t;
+const unpricedNote = n => n ? `<p class="cs-note">${plural(n, 'model call')} ${n === 1 ? 'has' : 'have'} no cost, so ${n === 1 ? 'it is' : 'they are'} left out of the amounts here.</p>` : '';
+// how much of a request is history, as one of five tones
+const historyTone = v => v < .01 ? 0 : v < .25 ? 1 : v < .5 ? 2 : v < .75 ? 3 : 4;
+const ROWS = 10;  // conversations shown at first, and added by each "Show more"
+
+// what a request did: its costliest agents' actions, the rest in one row, and the tools, which have no cost of their own
+function workTable(w, name) {
+  const many = w.agents > 1;
+  return `<table class="cs-work"><tbody>${(w.top || []).map(t => `<tr>${many ? `<td><b>${esc(name(t.agent, 'Agent'))}</b></td>` : ''}<td>${esc(actionName(t.step, name))}</td><td class="num">${plural(t.calls, 'call')}</td><td class="num">${money(t.cost)}</td></tr>`).join('')}` +
+    (w.more?.actions ? `<tr class="rest">${many ? '<td></td>' : ''}<td>${plural(w.more.actions, 'more action')}</td><td></td><td class="num">${money(w.more.cost)}</td></tr>` : '') + '</tbody></table>' +
+    (w.tools?.length ? `<p class="why">Tools it ran: ${w.tools.map(t => esc(name(t.name)) + (t.calls > 1 ? ` ×${count(t.calls)}` : '')).join(', ')}${w.tools_more ? ` and ${w.tools_more} more` : ''}</p>` : '');
+}
+
+// the average request of a conversation: the 1st, the 2nd and so on, each a box with its new input and its history
+function requestLane(c, open, name) {
+  const R = c.requests, W = 760, gap = 22, w = Math.min(126, (W - 20 - gap * (R.length - 1)) / R.length), max = Math.max(...R.map(r => r.input), 1);
+  const X = i => 10 + i * (w + gap), fit = Math.floor((w - 14) / 5.9);
+  const box = (r, i) => {
+    const x = X(i), h = r.input / max * 104, old = r.carried / max * 104, from = i ? X(i - 1) + w * .6 : x + w * .4, to = x + w * .4, on = open === i;
+    const text = pathText({ calls: Math.round(r.calls * r.count), cost: r.cost * r.count }, { calls: true, cost: true });
+    const act = actionName(r.work.main.step, name), lines = r.work.agents > 1 ? [name(r.work.main.agent, 'Agent'), act] : act.startsWith('LLM call ') ? ['LLM call', act.slice(9)] : ['', act];
+    return `<path class="fl-hand" stroke-width="2" marker-end="url(#cv-arr)" d="${i ? `M${from} 8 C ${from} -16, ${to} -16, ${to} 6` : `M${to} -11 L${to} 6`}"></path>` + pathPill(x + w / 2 - text.length * 3 - 5, -29, text) +
+      `<g class="cv-box${on ? ' on' : ''}" data-request="${i}" role="button" tabindex="0" aria-pressed="${on}" aria-label="${nth(r.n, r.plus)}: ${tokens(r.input)} input tokens a call, ${pct(r.carried, r.input)} history">` +
+      `<rect class="cv-bg" x="${x}" y="8" width="${w}" height="244" rx="10"></rect>` +
+      `<text class="t1" x="${x + 10}" y="27">${r.plus ? nth(r.n).replace(' request', '+ request') : nth(r.n)}</text><text class="t2" x="${x + 10}" y="43">${count(r.conversations)} ${i ? 'reach it' : 'start'}</text>` +
+      `<rect class="cv-new" x="${x + 10}" y="${196 - h}" width="${w * .22}" height="${h - old}"></rect><rect class="cv-old" x="${x + 10}" y="${196 - old}" width="${w * .22}" height="${old}"></rect>` +
+      `<text class="cv-pc" x="${x + w * .22 + 18}" y="158">${r.carried ? pct(r.carried, r.input) : 'new'}</text>` + (r.carried ? `<text class="t2" x="${x + w * .22 + 18}" y="172">history</text>` : '') +
+      (i && r.ratio && r.ratio.toFixed(1) !== '1.0' ? `<text class="t2" x="${x + w * .22 + 18}" y="192">${r.ratio.toFixed(1)}× cost</text>` : '') +
+      `<line class="cv-line" x1="${x}" x2="${x + w}" y1="206" y2="206"></line><text class="cv-who" x="${x + 9}" y="223">${esc(cut(lines[0], fit))}</text><text class="cv-act" x="${x + 9}" y="239">${esc(cut(lines[1], fit))}</text></g>`;
+  };
+  return `<svg class="fl-svg cv-svg" viewBox="0 -34 ${W} 294" role="group" aria-label="Conversations, request by request"><defs><marker id="cv-arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" class="fl-arrow"></path></marker></defs>${R.map(box).join('')}</svg>`;
+}
+
+function renderConversations(host, c, name, shareSafe) {
+  const wide = new Set();  // rows opened to their whole length
+  let shown = ROWS, lane = null, cell = null;  // the open box of the lane, and the open square: [row, request]
+  const narrow = () => typeof matchMedia === 'function' && matchMedia('(max-width: 640px)').matches;
+  const laneFacts = r => `<div class="cs-open" role="status"><p><b>${nth(r.n, r.plus)}</b><span>${r.calls.toFixed(1)} model calls</span><span>${money(r.cost)} each</span><span>${tokens(r.input)} input tokens a call</span><span>${pct(r.carried, r.input)} history</span></p><p class="cs-tot">In all ${count(r.count)} of them:</p>${workTable(r.work, name)}</div>`;
+  const cellFacts = (r, i) => {
+    const x = r.cells[i];
+    return `<div class="cs-open" role="status"><p><b>Request ${i + 1} of ${r.requests}</b><span>${plural(x.calls, 'model call')}</span><span>${money(x.cost)}</span><span>${pct(x.carried, x.input)} history</span></p>${workTable(x.work, name)}` +
+      `<p class="why">${x.workflow && !shareSafe() ? `Workflow: ${esc(plainName(x.workflow))}. ` : ''}${r.code ? `Conversation <code>${esc(r.code)}</code>. ` : ''}${x.carried ? 'History is worth its cost when the request builds on it. When it doesn’t, start a new conversation.' : 'Nothing before it is sent again.'}</p></div>`;
+  };
+  const square = (r, ri, x, i) => {
+    const on = cell && cell[0] === ri && cell[1] === i, w = x.work;
+    const t = `Request ${i + 1}: ${pct(x.carried, x.input)} history, ${money(x.cost)}. Most of it: ${w.agents > 1 ? `${name(w.main.agent, 'Agent')}, ` : ''}${actionName(w.main.step, name)}`;
+    return `<button type="button" class="cs-c t${historyTone(x.carried / (x.input || 1))}${on ? ' on' : ''}" data-row="${ri}" data-i="${i}" aria-expanded="${!!on}" title="${esc(t)}" aria-label="${esc(t)}"></button>`;
+  };
+  const row = (r, ri) => {
+    const cols = narrow() ? 9 : 24, long = r.cells.length > cols && !wide.has(ri), cells = long ? r.cells.slice(0, cols - 1) : r.cells, left = r.cells.length - cells.length;
+    return `<li><b class="cs-cost">${money(r.cost)}</b><div class="cs-line">${cells.map((x, i) => square(r, ri, x, i)).join('')}` +
+      (left ? `<button type="button" class="cs-more" data-wide="${ri}" aria-label="Show ${left} more requests">+${left}</button>` : r.requests > r.cells.length ? `<span class="cs-more">+${count(r.requests - r.cells.length)} not listed</span>` : '') +
+      `</div>${cell && cell[0] === ri ? cellFacts(r, cell[1]) : ''}</li>`;
+  };
+  const draw = () => {
+    const many = c.requests[0].work.agents > 1, listed = c.rows.slice(0, shown), rest = c.count - listed.length;
+    const restCost = c.cost - listed.reduce((s, r) => s + r.cost, 0), next = Math.min(ROWS, c.rows.length - listed.length);
+    host.innerHTML = `<h3 class="cs-paper">Conversations</h3>
+      <p class="cs-lead"><b>${count(c.top.count)} of ${plural(c.count, 'conversation')}</b> ${c.top.count === 1 ? 'holds' : 'hold'} <b>${Math.round(c.top.share * 100)}% of the cost</b></p>
+      <p class="cs-key"><span><i class="cs-c t0"></i>New input</span><span><i class="cs-c t1"></i><i class="cs-c t2"></i><i class="cs-c t3"></i><i class="cs-c t4"></i>History sent again, stronger = more</span></p>
+      <h3 class="cs-h">What each request carries</h3>
+      <p class="cs-sub">Each box is the average request, and the numbers above it are totals. At its foot: ${many ? 'the agent and action' : 'the action'} that cost the most. Click one for the full list.</p>
+      <div class="cs-map"><div class="fl-scroll" tabindex="0" aria-label="Requests of a conversation, scrolls sideways">${requestLane(c, lane, name)}</div>${lane == null ? '' : laneFacts(c.requests[lane])}</div>
+      <h3 class="cs-h">The most expensive conversations</h3>
+      <p class="cs-sub">Each row is a conversation, each square a request. Click a square to see what it did.</p>
+      <ol class="cs-rows">${listed.map(row).join('')}</ol>` +
+      (rest ? `<p class="cs-rest">${next ? `<button type="button" class="fl-btn" data-more>Show ${next} more</button>` : ''}<span>${plural(rest, 'smaller conversation')}, ${pct(restCost, c.cost)} of the cost</span></p>` : '') +
+      `<p class="cs-note">History is what a request starts with beyond the conversation’s first call, by its token count. It is an estimate.</p>${unpricedNote(c.unpriced)}`;
+  };
+  const focus = sel => host.querySelector(sel)?.focus({ preventScroll: true });
+  const openBox = e => {
+    const g = e.target.closest?.('[data-request]'); if (!g) return false;
+    const i = +g.dataset.request, left = host.querySelector('.fl-scroll')?.scrollLeft;
+    lane = lane === i ? null : i; draw();
+    if (host.querySelector('.fl-scroll')) host.querySelector('.fl-scroll').scrollLeft = left;
+    focus(`[data-request="${i}"]`);
+    return true;
+  };
+  host.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && openBox(e)) e.preventDefault(); });
+  host.addEventListener('click', e => {
+    if (openBox(e)) return;
+    const d = e.target.closest?.('button')?.dataset; if (!d) return;
+    if (d.i != null) { const ri = +d.row, i = +d.i; cell = cell && cell[0] === ri && cell[1] === i ? null : [ri, i]; draw(); focus(`[data-row="${ri}"][data-i="${i}"]`); }
+    else if (d.wide != null) { wide.add(+d.wide); draw(); focus(`[data-row="${d.wide}"]`); }
+    else if (d.more != null) { const from = shown; shown += ROWS; draw(); focus(`[data-row="${from}"]`); }
+  });
+  return draw;
+}
+
+const EVEN = 1.25;  // the expensive tenth costs less than this many typical runs: nothing stands out
+function expensiveHtml(x, who, name) {
+  const me = who ? x.by_agent?.[who] : null, part = me || x, n = me ? esc(name(who, 'Agent')) : '', many = x.agents > 1 && !me;
+  const [mid, hi] = x.cost, times = hi / mid, even = !(times >= EVEN), whole = hi - mid, extra = me ? me.extra : whole;
+  const flat = me && extra < whole * .03, calls = Math.round(100 * Math.max(0, Math.min(1, part.more)));
+  const num = v => v < 10 ? v.toFixed(1).replace(/\.0$/, '') : count(Math.round(v));
+  const lead = (a, b) => `<p class="cs-lead">${a}</p><p class="cs-sub">${b}</p>`;
+  const top = Math.max(...part.tenths, 1e-12), steps = part.steps.filter(s => s.extra > extra * .01), most = Math.max(...steps.flatMap(s => s.cost), 1e-12);
+  const first = flat ? Object.entries(x.by_agent).sort((a, b) => b[1].extra - a[1].extra)[0] : null;
+  return '<h3 class="cs-paper">Expensive runs</h3>' +
+    (even ? lead('<b>All runs cost about the same</b>', `The most expensive tenth costs ${times.toFixed(1)}× a typical run, so there is no group of runs to chase here.`)
+      : flat ? lead(`<b>${n}</b> isn’t why some runs cost more`, `An expensive run costs ${money(whole)} more than a typical one. ${n} adds ${extra > whole * .005 ? `only ${money(extra)}` : 'nothing'} of it. Most of it comes from <b>${esc(name(first[0], 'Agent'))}</b>: ${pct(first[1].extra, whole)}.`)
+        : me ? lead(`<b>${n}</b> is <b>${pct(extra, whole)} of the extra cost</b> of an expensive run`, `An expensive run costs ${money(whole)} more than a typical one. ${n} adds ${money(extra)} of it: ${money(me.cost[0])} in a typical run, <b>${money(me.cost[1])}</b> in an expensive one.`)
+          : lead(`The most expensive <b>10% of runs</b> hold <b>${Math.round(x.share * 100)}% of the cost</b>`, `Such a run costs <b>${money(hi)}</b>, ${times.toFixed(1)}× a typical run (${money(mid)}).`)) +
+    (even ? '' : '<p class="cs-key"><span><i class="cs-c t0"></i>Typical run</span><span><i class="cs-c t3"></i>Expensive run</span></p>') +
+    `<h3 class="cs-h">All ${count(x.runs)} runs, from the cheapest to the most expensive</h3>
+    <div class="xr-bars" role="img" aria-label="Average cost of a run in each tenth of the runs: ${part.tenths.map(money).join(', ')}">${part.tenths.map((v, i) => `<div><b>${i === 0 || i === 4 || i === 9 ? money(v) : ''}</b><i class="${i === 9 && !even ? 't3' : 't0'}" style="height:${Math.max(2, Math.round(v / top * 120))}px"></i></div>`).join('')}</div>
+    <p class="cs-note">Each bar is a tenth of the runs. Its height is ${me ? `what ${n} costs in such a run, on average` : 'the average cost of a run'}.</p>` +
+    (even || flat ? '' : `<h3 class="cs-h">What makes ${me ? n : 'them'} cost more</h3>
+    <p class="cs-sub">${calls >= 60 ? '<b>Mostly more calls:</b> the same steps run more times.' : calls <= 40 ? '<b>Mostly bigger calls:</b> the steps run about as often, but each call costs more.' : '<b>Both:</b> steps run more times, and each call costs more.'} ${calls}% of the extra ${money(extra)} is more calls, ${100 - calls}% is bigger calls.</p>
+    <table class="xr-t"><thead><tr><th>${many ? 'Agent and step' : 'Step'}</th><th><span class="sr">Cost in a typical and in an expensive run</span></th><th class="num">Calls in a run</th><th class="num">Input in a call</th><th class="num">Adds</th></tr></thead><tbody>${steps.map(s =>
+      `<tr><td>${many ? `<b>${esc(name(s.agent, 'Agent'))}</b><br>` : ''}<span>${esc(actionName(s.step, name))}</span></td>` +
+      `<td class="xr-two"><i class="t0" style="width:${(s.cost[0] / most * 100).toFixed(1)}%"></i><i class="t3" style="width:${(s.cost[1] / most * 100).toFixed(1)}%"></i></td>` +
+      `<td class="num">${num(s.calls[0])} → <b>${num(s.calls[1])}</b></td><td class="num">${s.input[1] ? `${tokens(Math.round(s.input[0]))} → <b>${tokens(Math.round(s.input[1]))}</b>` : ''}</td><td class="num"><b>+${money(s.extra)}</b></td></tr>`).join('')}` +
+      (part.rest?.steps && part.rest.cost > extra * .005 ? `<tr class="rest"><td>${plural(part.rest.steps, 'other step')}</td><td></td><td></td><td></td><td class="num">+${money(part.rest.cost)}</td></tr>` : '') +
+    '</tbody></table><p class="why">This shows where the extra cost comes from. It isn’t a saving: some runs cost more because they do more.</p>') + unpricedNote(x.unpriced);
+}
+
+// Flow, Conversations and Expensive runs as the parts of Agent flow, with one bar that chooses the workflow and the agent.
+// `flow` is renderFlow's (null with no map to draw). Conversations shows only when some conversation has a second request.
+// A host with a menu of its own lists the parts there; without one (`tabs`) they are buttons above the screen.
+function renderScreens(q, data, flow, { tabs, onOpen }) {
+  const c = data.conversations, reports = data.reports || {}, costly = Object.keys(reports).filter(n => reports[n]?.expensive_runs)
+    .sort((a, b) => (reports[b].summary?.totals?.cost || 0) - (reports[a].summary?.totals?.cost || 0));
+  const LIST = [['map', 'Flow', flow], ['conversations', 'Conversations', c?.count > 1 && c.multi && c.requests?.length], ['expensive', 'Expensive runs', costly.length]].filter(([, , on]) => on);
+  if (!LIST.length || (LIST.length === 1 && flow)) LIST.length = 0;  // the map alone has no parts to choose from
+  const name = flow ? flow.label : id => plainName(id), safe = () => !!flow && q('flowSafe').checked;
+  const workflows = { map: flow?.names || [], expensive: costly, conversations: [] };
+  const agentsOf = wf => { const l = [...(reports[wf]?.graph?.agent_graph?.agents || [])]; return l.length > 1 ? l.sort((a, b) => b.cost - a.cost) : []; };
+  let at = LIST[0]?.[0] ?? 'map', wf = workflows[at][0], who = null;
+  const conversations = LIST.some(([id]) => id === 'conversations') ? renderConversations(q('scConversations'), c, name, safe) : null;
+  const expensive = () => { if (reports[wf]?.expensive_runs) q('scExpensive').innerHTML = expensiveHtml(reports[wf].expensive_runs, who, name); };
+  q('flowPickWrap').hidden = true;  // the workflow is chosen in the bar
+  if (flow) q('flowBody').dataset.screen = 'map';  // on paper it prints also when another screen is open
+  // a box and an option carry the agent's label, never its name while share-safe is on
+  const idOf = label => agentsOf(wf).find(a => name(a.id, 'Agent') === label)?.id ?? null;
+  const has = (w, a) => agentsOf(w).some(x => x.id === a);
+  const bar = () => {
+    const conv = at === 'conversations', list = workflows[at], agents = conv ? [] : agentsOf(wf), all = agents.reduce((s, a) => s + a.cost, 0);
+    const option = (v, text, on) => `<option value="${esc(v)}"${on ? ' selected' : ''}>${esc(text)}</option>`;
+    q('scBar').innerHTML = (list.length > 1 ? `<label>Workflow <select data-pick="workflow">${list.map(n => option(n, plainName(n), n === wf)).join('')}</select></label>` : '') +
+      (agents.length ? `<label>Agent <select data-pick="agent">${option('', 'All agents', !who)}${agents.map(a => option(name(a.id, 'Agent'), name(a.id, 'Agent') + (all ? ` · ${share(a.cost, all) || '0%'}` : ''), a.id === who)).join('')}</select></label>` : '') +
+      (who && agents.length ? '<button type="button" class="fl-btn" data-all>Show all agents</button>' : '') +
+      (conv && who ? `<span class="ag-all">All agents together. ${esc(name(who, 'Agent'))} stays chosen on the other screens.</span>` : '');
+    q('scBar').hidden = !q('scBar').innerHTML;
+  };
+  // the workflow and the agent on screen; a screen without the chosen workflow, or the agent, opens the first that has it
+  const paint = () => {
+    const list = workflows[at];
+    if (at !== 'conversations') {
+      if (!list.includes(wf)) wf = list[0];
+      if (who && !has(wf, who)) wf = list.find(w => has(w, who)) ?? wf;
+      if (who && !has(wf, who)) who = null;
+    }
+    if (at === 'map' && flow) flow.load(wf, who);
+    if (at === 'expensive') expensive();
+    if (at === 'conversations') conversations();
+    bar();
+  };
+  const show = () => {
+    const none = { map: !flow && LIST.length > 0, conversations: !conversations, expensive: !costly.length };
+    q('flowNone').hidden = !!flow || LIST.length > 0;
+    q('flowBody').hidden = at !== 'map' || !flow;
+    q('scConversations').hidden = at !== 'conversations' || none.conversations;
+    q('scExpensive').hidden = at !== 'expensive' || none.expensive;
+    if (at !== 'map') flow?.stop();
+    q('scTabs').hidden = !tabs || LIST.length < 2;
+    q('scTabs').innerHTML = LIST.map(([id, label]) => `<button type="button" data-screen="${id}" aria-pressed="${id === at}">${label}</button>`).join('');
+    paint();
+  };
+  const choose = a => { who = a || null; paint(); };
+  q('scTabs').addEventListener('click', e => { const id = e.target.closest?.('[data-screen]')?.dataset.screen; if (id) { at = id; show(); q('scTabs').querySelector(`[data-screen="${id}"]`)?.focus(); onOpen(); } });
+  q('scBar').addEventListener('change', e => {
+    const k = e.target.dataset.pick;
+    if (k === 'workflow') { wf = e.target.value; if (!has(wf, who)) who = null; paint(); } else choose(idOf(e.target.value));
+    q('scBar').querySelector(`[data-pick="${k}"]`)?.focus();
+  });
+  q('scBar').addEventListener('click', e => { if (e.target.closest?.('[data-all]')) { choose(null); q('scBar').querySelector('[data-pick="agent"]')?.focus(); } });
+  const box = e => {
+    const label = e.target.closest?.('[data-who]')?.dataset.who, id = label && idOf(label); if (!id) return;
+    e.preventDefault?.();
+    choose(who === id ? null : id);
+    [...q('flowSvg').querySelectorAll('[data-who]')].find(b => b.dataset.who === label)?.focus({ preventScroll: true });
+  };
+  if (flow) {
+    q('flowSvg').addEventListener('click', box);
+    q('flowSvg').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') box(e); });
+    q('flowSafe').addEventListener('change', () => { bar(); conversations?.(); expensive(); });
+  }
+  conversations?.();
+  if (costly.length) { const now = wf; wf = costly.includes(wf) ? wf : costly[0]; expensive(); wf = now; }  // for paper, where every screen prints
+  show();
+  return {
+    parts: () => LIST.map(([id, label]) => ({ id, label, selected: id === at })),
+    title: () => at === 'map' ? 'Agent flow' : LIST.find(([id]) => id === at)[1],
+    open: id => { if (LIST.some(([k]) => k === id) && id !== at) { at = id; show(); } onOpen(); },
+  };
 }
 
 // ---- Live demo (issue #59): a trading-terminal view that simulates calls with this report's own numbers. Nothing
@@ -2901,14 +3198,15 @@ function renderOverview(root, data, { name = '', meta = [], showEvent = null, de
   const o = data.overview, names = workflowNames(data), heat = heatHtml(data);
   let q = null, tab = null, current = null;
   // the open view, the open part of the workflow's report and what opens another; told to a host with its own menu
-  let view = 'savings', part = null, nest = null, failed = false;
+  let view = 'savings', part = null, nest = null, failed = false, screens = null;
   const partsOf = wf => WF_TABS.filter(([id]) => id === 'heat' ? heat : id !== 'capacity' || data.reports[wf]?.profile?.x);
   const tellNav = () => {
     if (!onNav) return;
     q('viewTitle').hidden = false;
-    q('viewTitle').textContent = VIEWS.find(([id]) => id === view)[1];
+    q('viewTitle').textContent = view === 'flow' && screens ? screens.title() : VIEWS.find(([id]) => id === view)[1];
     onNav(VIEWS.map(([id, label]) => ({ id, label, selected: id === view,
-      ...id === 'workflows' && names.length && !failed ? { parts: partsOf(current ?? names[0]).map(([k, l]) => ({ id: k, label: l, selected: id === view && k === part })) } : {} })));
+      ...id === 'workflows' && names.length && !failed ? { parts: partsOf(current ?? names[0]).map(([k, l]) => ({ id: k, label: l, selected: id === view && k === part })) }
+        : id === 'flow' && screens?.parts().length ? { parts: screens.parts().map(p => ({ ...p, selected: id === view && p.selected })) } : {} })));
   };
   // beside the picker: the workflow's runs and, from its agent graph, how many agents it has (as its own report says it)
   const rows = new Map((o.workflows || []).map(r => [r.name, r]));
@@ -2990,7 +3288,7 @@ function renderOverview(root, data, { name = '', meta = [], showEvent = null, de
     root.append(...after);
   };
   const overview = () => redraw(() => {
-    root.innerHTML = OVERVIEW;
+    root.innerHTML = NEW_LOOK ? OVERVIEW.replace('saveable in blue', 'saveable in amber').replace('■ Blue line', '■ Amber line').replace('as a blue line', 'as an amber line') : OVERVIEW;
     q = k => root.querySelector(`[data-r="${k}"]`);
     renderHead(q, data.grade, name, meta, restored);
     showBrand(q, brand);
@@ -3010,6 +3308,7 @@ function renderOverview(root, data, { name = '', meta = [], showEvent = null, de
     q('wfPick').addEventListener('change', () => drawWorkflow(q('wfPick').value));
     q('wfNote').textContent = names.length ? note(names[0]) : '';
     const flow = renderFlow(q, data);
+    screens = NEW_LOOK ? renderScreens(q, data, flow, { tabs: !onNav, onOpen: tellNav }) : null;
     const live = renderLive(q, data, { visible: () => !q('viewLive').hidden });
     current = null;
     // a workflow's report is drawn the first time the Workflows tab opens, not with the page
@@ -3049,6 +3348,7 @@ function renderOverview(root, data, { name = '', meta = [], showEvent = null, de
     const to = part === 'all' ? 'money' : part;  // a host's saved place from before the two tables were one
     if (!VIEWS.some(([v]) => v === id)) return;
     tab(id);
+    if (id === 'flow') screens?.open(part);
     if (id === 'workflows' && nest && partsOf(current).some(([k]) => k === to)) nest(to);
   };
   overview();
@@ -3084,6 +3384,8 @@ function render(root, data, opts = {}) {
   const own = !!(opts.onNav && data?.overview && data.reports);  // the host's menu stands in for the tabs
   offPrint(root);
   root.classList.toggle('host-nav', own);
+  NEW_LOOK = data?.new_screens === true;
+  root.classList.toggle('new-look', NEW_LOOK);
   if (data && data.overview && data.reports) return renderOverview(root, data, opts);
   renderReport(root, data, opts);
   opts.onNav?.([]);

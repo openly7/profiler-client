@@ -25,7 +25,7 @@ SAVINGS = Path(__file__).parent / "data" / "savings-overview" / "report.json.gz"
 HARNESS = """
 const el = () => { const kids = new Map(); return { innerHTML: '', textContent: '', hidden: false, checked: false, dataset: {},
   style: {}, value: '', tabIndex: 0, classList: { toggle() {}, add() {}, remove() {} }, on: {}, attrs: {},
-  addEventListener(t, f) { this.on[t] = f; }, setAttribute(k, v) { this.attrs[k] = String(v); }, kids,
+  addEventListener(t, f) { const was = this.on[t]; this.on[t] = was ? e => { was(e); f(e); } : f; }, setAttribute(k, v) { this.attrs[k] = String(v); }, kids,
   querySelector(sel) { if (!kids.has(sel)) kids.set(sel, el()); return kids.get(sel); },
   querySelectorAll: () => [], focus() { globalThis.focused = this; }, scrollIntoView() {}, childNodes: [], append() {} }; };
 const text = e => [e.innerHTML || e.textContent, ...[...e.kids.values()].map(text)].join('');
@@ -44,6 +44,11 @@ let input = ''; process.stdin.on('data', d => { input += d; }).on('end', async (
     if (a.tab) slots.get('tabs').on.click({ target: { closest: () => ({ dataset: { view: a.tab } }) } });
     if (a.key) slots.get('tabs').on.keydown({ key: a.key, target: tab(a.from), preventDefault() {} });
     if (a.check) { const s = slots.get(a.check); s.checked = a.on !== false; s.on.change({ target: s }); }
+    const hit = d => ({ target: { dataset: d, value: a.value, closest: s => s.startsWith('[data-') && !(s.slice(6, -1) in d) ? null : ({ dataset: d }) }, preventDefault() {} });
+    if (a.screen) slots.get('scTabs').on.click(hit({ screen: a.screen }));
+    if (a.who) slots.get('flowSvg').on.click(hit({ who: a.who }));
+    if (a.pick) slots.get('scBar').on.change(hit({ pick: a.pick }));
+    if (a.press) slots.get('scConversations').on.click(hit(a.press));
     if (a.play) slots.get('flowPlay').on.click();
     if (a.wait) await sleep(a.wait);
   }

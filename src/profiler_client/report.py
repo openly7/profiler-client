@@ -228,8 +228,51 @@ def view(report: dict) -> dict:
             },
             "reports": {name: _workflow_view(r) for name, r in reports.items() if isinstance(r, dict)},
             "grade": _pick(report.get("grade"), ("grade", "word")) or None,
+            **_new_screens(report),
         }
     return _workflow_view(report)
+
+
+_WORK = ("agents", "main", "top", "more", "tools", "tools_more")
+
+
+def _new_screens(report: dict) -> dict:
+    """Whether the report has the screens under Agent flow turned on, and the numbers Conversations draws: names,
+    counts, tokens and costs, and a short code per conversation. Without ``new_screens`` nothing of it is written."""
+    if report.get("new_screens") is not True:
+        return {}
+    c = report.get("conversations")
+    if not isinstance(c, dict):
+        return {"new_screens": True}
+
+    def work(x: dict) -> dict:
+        return {"work": _pick(x.get("work"), _WORK)}
+
+    return {"new_screens": True, "conversations": {
+        **_pick(c, ("count", "multi", "cost", "unpriced", "top")),
+        "requests": [{**_pick(r, ("n", "plus", "conversations", "count", "calls", "cost", "input", "carried", "ratio")), **work(r)}
+                     for r in _list(c.get("requests")) if isinstance(r, dict)],
+        "rows": [{**_pick(r, ("code", "cost", "requests")),
+                  "cells": [{**_pick(x, ("calls", "cost", "input", "carried", "workflow")), **work(x)}
+                            for x in _list(r.get("cells")) if isinstance(x, dict)]}
+                 for r in _list(c.get("rows")) if isinstance(r, dict)]}}
+
+
+def _expensive_runs(report: dict) -> dict:
+    """The Expensive runs screen's numbers: averages over runs, by step and by agent, never one run's own."""
+    x = report.get("expensive_runs")
+    if not isinstance(x, dict):
+        return {}
+    part = ("cost", "extra", "more", "tenths", "rest")
+
+    def steps(p: dict) -> list:
+        return [_pick(s, ("agent", "step", "extra", "cost", "calls", "input")) for s in _list(p.get("steps")) if isinstance(s, dict)]
+
+    by_agent = x.get("by_agent")
+    return {"expensive_runs": {
+        **_pick(x, ("runs", "count", "share", "agents", "unpriced", *part)), "steps": steps(x),
+        "by_agent": {a: {**_pick(p, part), "steps": steps(p)} for a, p in by_agent.items() if isinstance(p, dict)}
+        if isinstance(by_agent, dict) else {}}}
 
 
 def _usage(action: dict) -> dict:
@@ -298,6 +341,7 @@ def _workflow_view(report: dict) -> dict:
         "mode": report.get("mode"),
         **holdout,
         **_capacity_view(report),
+        **_expensive_runs(report),
         "summary": summary,
         "mine": mine,
         "observe": observe,

@@ -90,7 +90,7 @@ def test_each_agent_gets_its_own_box_and_handoffs_say_fork_branch_or_loop():
     events += [_agent_ev("r3", "k1", "kyc", "kyc_lookup"), _agent_ev("r3", "r", "sup", "route"),
                _agent_ev("r3", "d", "docs", "validate", "r"), _agent_ev("r3", "k2", "kyc", "kyc_lookup", "d")]
     graph = build_graph(events, "wf", "invokes")["graph"]
-    assert graph["version"] == 4
+    assert graph["version"] == 5
     nodes = {n["id"]: n for n in graph["nodes"]}
     # the balance lookup is one box per agent; a step only one agent uses keeps its name
     assert nodes["balance @ fraud"]["agent"] == "fraud" and nodes["balance @ fraud"]["step"] == "balance"

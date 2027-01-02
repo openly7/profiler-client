@@ -42,6 +42,7 @@ that agent together with another), "return" (it mostly re-enters an agent
 that already ran; ``loop`` as above, plus what the repeated passes cost,
 ``_loop_cost``) or "either" (anything else, a single
 route included), and its ``share`` of the runs that reach where it starts.
+Its ``work`` is what the handoffs on it started (``_work``).
 A "reads" link's ``share`` is of all the workflow's runs.
 An agent's ``rank`` is its place from the start of the run, ignoring return
 links and the router: the agent owning the decisions behind at least half
@@ -62,7 +63,7 @@ from .evidence import evidence_sample
 PROMPT, REPLY = "@prompt", "@reply"  # the run's start and end; real step names never start with "@"
 
 
-GRAPH_VERSION = 4  # 2: one node per agent and step; fork and loop on handoffs. 3: agent_graph. 4: loop cost
+GRAPH_VERSION = 5  # 2: one node per agent and step; fork and loop on handoffs. 3: agent_graph. 4: loop cost. 5: handoff work
 
 
 def _trigger_steps(trigger: str) -> list[str]:
@@ -232,6 +233,7 @@ def _agent_graph(events: list[TraceEvent], node: dict[int, str], by_id: dict[str
         if h["reentries"][id(e)]:
             pair["again"].add(parent.event_id)
     repeated = _repeated_passes(events, node, by_id, llm, h)
+    work = _work(events, node, by_id, llm)
     decisions = sorted({start for start, _ in handed if start in llm})
     owner = {d: next(e.agent for e in events if node[id(e)] == d) for d in decisions}
     calls = Counter(node[id(e)] for e in events)
@@ -260,7 +262,7 @@ def _agent_graph(events: list[TraceEvent], node: dict[int, str], by_id: dict[str
         else:
             mode = "both" if len(targets) > 1 and 2 * together > len(x["calls"]) else "either"
         out_links.append({**link, "mode": mode, "runs": len(x["runs"]),
-                          "share": round(len(x["runs"]) / len(runs_of[start]), 3)})
+                          "share": round(len(x["runs"]) / len(runs_of[start]), 3), "work": work[(start, agent)]})
 
     alongside: dict[str, set] = defaultdict(set)
     for d in decisions:
@@ -314,6 +316,29 @@ def _repeated_passes(events: list[TraceEvent], node: dict[int, str], by_id: dict
         if e.model is not None and e.cost <= 0:
             x["priced"] = False
     return dict(out)
+
+
+def _work(events: list[TraceEvent], node: dict[int, str], by_id: dict[str, TraceEvent], llm: set) -> dict[tuple[str, str], dict]:
+    """What each handoff link ``(start, agent)`` started: the model calls the
+    agent made from that handoff until the next one to it in the run, and
+    what all its events there cost (None when one of those calls has no
+    cost). Each event counts on one link, so the links into an agent add up
+    to its total, less anything it did before a handoff reached it."""
+    out: dict[tuple[str, str], dict] = defaultdict(lambda: {"calls": 0, "cost": 0.0, "priced": True})
+    current: dict[tuple, tuple[str, str]] = {}  # (run, agent) -> the link whose work is running
+    for e in events:
+        lane = (e.run_id, e.agent)
+        if _crosses(e, by_id):
+            parent = by_id[e.parent]
+            current[lane] = (node[id(parent)] if node[id(parent)] in llm else parent.agent, e.agent)
+        if lane not in current:
+            continue
+        x = out[current[lane]]
+        x["cost"] += e.cost
+        if e.model is not None:
+            x["calls"] += 1
+            x["priced"] = x["priced"] and e.cost > 0
+    return {k: {"calls": x["calls"], "cost": round(x["cost"], 6) if x["priced"] else None} for k, x in out.items()}
 
 
 def _loop_cost(repeated: dict | None, total: float) -> dict:
