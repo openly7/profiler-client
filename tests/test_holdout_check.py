@@ -344,7 +344,7 @@ def test_the_label_changes_only_when_the_lead_option_matched(passed):
     j = next(j for j, n in enumerate(steps) if j != i and n["nodes"] == steps[i]["nodes"])
     steps[i], steps[j] = steps[j], steps[i]
     card = _replay_card(_pages(data, [wf])[wf])
-    assert "Held-out check" not in card and f'class="stepl">{steps[i]["step"].capitalize()}<' in card
+    assert "Held-out check" not in card and re.search(rf'class="stepl( invest)?">{steps[i]["step"].capitalize()}<', card)
     assert card.count('class="do check"') == 1 and "too few calls" in card
 
 
@@ -574,6 +574,8 @@ def test_without_the_key_every_page_is_as_today_but_the_skip_the_llm_sentence(na
         for slot, got in slots.items():
             if slot in NEW_LAYOUT or slot.startswith("nest-") or (page and slot in now[""] and slot not in today[page]):
                 continue
+            # an Investigate card's label has a class of its own since, for its colour
+            got = {**got, "text": got["text"].replace('class="stepl invest">Investigate<', 'class="stepl">Investigate<')}
             if slot == "capBody":
                 got = {**got, "text": got["text"].replace(f"{CAP_NOTE}</p>", f"{CAP_NOTE_WAS}</p>\n    ")}  # and a blank line
                 if got["text"]:

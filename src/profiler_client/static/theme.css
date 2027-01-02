@@ -1,5 +1,5 @@
 /* The Openly7 themes: one set of colour variables each. Light (blue on cream) on :root, dark (the Openly7
-   wordmark's navy and indigo) on [data-theme="dark"]; theme.js sets data-theme from the reader's choice,
+   wordmark's navy, with a clean blue to click) on [data-theme="dark"]; theme.js sets data-theme from the reader's choice,
    else dark, and a page that never loads it stays light. Paper is always light.
    report.css draws with these (its .sheet tokens alias them), and a host page can use them for its own chrome,
    so the page and the report are one theme. Load this before report.css. */
@@ -32,6 +32,20 @@
   --o7-f3: #a2b7e6;
   --o7-up: #b0262f;
   --o7-down: #17694f;
+  /* one meaning per colour in the report: the work agents do, what is worth a look, a decision */
+  --o7-work: #85b4ca;
+  --o7-work-strong: #4f93b0;
+  --o7-work-edge: #0a6a94;
+  --o7-work-bg: #e3eff4;
+  --o7-work-mid: #b9d5e1;
+  --o7-look: #e0921a;
+  --o7-look-soft: #f1c564;
+  --o7-look-bg: #fbefd2;
+  --o7-look-ink: #8a5a00;
+  --o7-look-pale: #f8e4b6;
+  --o7-look-deep: #a85a00;
+  --o7-decision: #6d3fb0;
+  --o7-decision-bg: #f0e8fb;
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
@@ -40,10 +54,10 @@
   --o7-ink: #e6e9f2;
   --o7-ink-2: #a3abc4;
   --o7-rule: #2a3250;
-  --o7-accent: #9da2ff;
-  --o7-accent-deep: #c3c6ff;
-  --o7-accent-soft: #232a52;
-  --o7-accent-mid: #5b61c9;
+  --o7-accent: #6ea8ff;
+  --o7-accent-deep: #a9caff;
+  --o7-accent-soft: #1a2b4d;
+  --o7-accent-mid: #3a6fc9;
   --o7-on-accent: #0b0e17;
   --o7-on-strong: #0b0e17;
   --o7-estimate: #ffc24b;
@@ -57,11 +71,24 @@
   --o7-save-bg: #10303d;
   --o7-tint: #145266;  /* deep, so the light text on a tinted tile stays AA */
   --o7-edge: #6f78a3;
-  --o7-f1: #1e2550;
-  --o7-f2: #2a3370;
-  --o7-f3: #3a4490;
+  --o7-f1: #1a2a4c;
+  --o7-f2: #233a68;
+  --o7-f3: #2f4d88;
   --o7-up: #ff5d5d;
   --o7-down: #2fd27f;
+  --o7-work: #2f7186;
+  --o7-work-strong: #3f93ad;
+  --o7-work-edge: #4cc9f0;
+  --o7-work-bg: #14303b;
+  --o7-work-mid: #1f4c5b;
+  --o7-look: #c48c24;
+  --o7-look-soft: #80601d;
+  --o7-look-bg: #3a2d10;
+  --o7-look-ink: #ffc95e;
+  --o7-look-pale: #4b3c1a;
+  --o7-look-deep: #ffc95e;
+  --o7-decision: #c8a6ff;
+  --o7-decision-bg: #2b1f45;
 }
 @media print {
   :root[data-theme] {
@@ -93,5 +120,18 @@
     --o7-f3: #a2b7e6;
     --o7-up: #b0262f;
     --o7-down: #17694f;
+    --o7-work: #85b4ca;
+    --o7-work-strong: #4f93b0;
+    --o7-work-edge: #0a6a94;
+    --o7-work-bg: #e3eff4;
+    --o7-work-mid: #b9d5e1;
+    --o7-look: #e0921a;
+    --o7-look-soft: #f1c564;
+    --o7-look-bg: #fbefd2;
+    --o7-look-ink: #8a5a00;
+    --o7-look-pale: #f8e4b6;
+    --o7-look-deep: #a85a00;
+    --o7-decision: #6d3fb0;
+    --o7-decision-bg: #f0e8fb;
   }
 }
