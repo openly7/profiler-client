@@ -21,7 +21,7 @@ has to be on the PATH.
 
 ```
 py -m venv openly7-client
-openly7-client\Scripts\python -m pip install https://github.com/openly7/profiler-client/archive/refs/tags/v0.74.0.tar.gz
+openly7-client\Scripts\python -m pip install https://github.com/openly7/profiler-client/archive/refs/tags/v0.74.1.tar.gz
 openly7-client\Scripts\profiler-client app
 ```
 
@@ -29,7 +29,7 @@ openly7-client\Scripts\profiler-client app
 
 ```
 python3 -m venv openly7-client
-openly7-client/bin/pip install https://github.com/openly7/profiler-client/archive/refs/tags/v0.74.0.tar.gz
+openly7-client/bin/pip install https://github.com/openly7/profiler-client/archive/refs/tags/v0.74.1.tar.gz
 openly7-client/bin/profiler-client app
 ```
 
@@ -37,7 +37,7 @@ openly7-client/bin/profiler-client app
 
 ```
 python3 -m venv openly7-client
-openly7-client/bin/pip install https://github.com/openly7/profiler-client/archive/refs/tags/v0.74.0.tar.gz
+openly7-client/bin/pip install https://github.com/openly7/profiler-client/archive/refs/tags/v0.74.1.tar.gz
 openly7-client/bin/profiler-client app
 ```
 

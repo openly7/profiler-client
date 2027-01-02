@@ -99,11 +99,11 @@ def _report(loan):
 
 def test_the_flow_draws_the_graph_builders_agents_decisions_and_handoffs(loan, flow):
     ag = _report(loan)["graph"]["agent_graph"]
-    base = flow["flowBase"]["text"]
+    base, paths = flow["flowBase"]["text"], flow["flowLinks"]["text"]
     assert base.count('class="fl-agent') == len(ag["agents"]) - 1  # the router is the bar across the top
     assert base.count('class="fl-dec') == len(ag["decisions"]) == 5
-    assert base.count('class="fl-hand"') == sum(1 for link in ag["links"] if link["kind"] == "handoff") == 9
-    assert base.count('class="fl-back"') == 1 and 'class="fl-frame"' in base and "start together" in base
+    assert paths.count('class="fl-hand"') == sum(1 for link in ag["links"] if link["kind"] == "handoff") == 9
+    assert paths.count('class="fl-back"') == 1 and 'class="fl-frame"' in paths and "start together" in paths
     assert "intake-supervisor · router" in _plain(base) and "43% of spend" in _plain(base)
     assert 'viewBox' in str(flow["flowSvg"]["attrs"]) and flow["flowSvg"]["attrs"]["viewBox"] == "0 0 920 440"
 
@@ -346,7 +346,7 @@ def test_an_agents_own_decision_is_drawn_over_its_box_not_under_it(loan):
 
 def test_a_chips_handoff_to_an_agent_beside_it_runs_between_their_sides(loan):
     data, _, chip, _, target = _with_chip(loan)
-    base = _render(data, [{"tab": "flow"}])["flowBase"]["text"]
+    base = _render(data, [{"tab": "flow"}])["flowLinks"]["text"]
     start = f'M{chip["x"] + chip["w"]} {chip["y"] + chip["h"] / 2:g} C'
     end = f'{target["x"] - 2} {target["y"] + target["h"] / 2:g}"'
     path = next(p for p in re.findall(r'class="fl-hand"[^>]*', base) if start in p)
