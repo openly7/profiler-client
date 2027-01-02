@@ -2150,6 +2150,12 @@ function flowBase(m, s) {
   // a box with a remark's pin in its top right corner: its name keeps clear of the pin
   const pinned = b => s.remarks.some(r => r.at[0] >= b.x + b.w - 30 && r.at[0] <= b.x + b.w + 6 && r.at[1] >= b.y - 6 && r.at[1] <= b.y + 20);
   const on = new Set(s.active >= 0 ? s.remarks[s.active].on : []), cls = (base, id) => base + (on.has(id) ? ' hl' : '') + (s.live.has(id) ? ' is-live' : '') + dim(f.box(id));
+  // the router's name, cost and share; on a bar too short for all of it, as much as fits
+  const routerText = w => {
+    const part = [lab(m.router.id), ' · router', ` · ${money(m.router.cost)}`, ` · ${share(m.router.cost, m.total)} of spend`];
+    const all = [part, [part[0], part[2], part[3]], [part[0], part[2]], [part[0]]].map(x => x.join(''));
+    return NEW_LOOK ? all.find(t => t.length * 6.8 < w - 30) ?? all[3] : all[0];
+  };
   const parts = [`<defs><marker id="fl-arr" viewBox="0 0 10 10" refX="9" refY="5" ${NEW_LOOK ? 'markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse"' : 'markerWidth="7" markerHeight="7"'} orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="fl-arrow"></path></marker></defs>`];
   for (const f of m.frames) parts.push(`<rect class="fl-frame${dim(!f.any)}" x="${f.x}" y="${f.y}" width="${f.w}" height="${f.h}" rx="10"></rect><text class="fl-flabel${dim(!f.any)}" x="${f.x + 6}" y="${f.y + f.h - 6}">start together</text>`);
   for (const l of m.links) {
@@ -2171,7 +2177,7 @@ function flowBase(m, s) {
   const rb = m.router && m.box.get(m.router.id);
   if (rb) {
     parts.push(`<g class="${cls('fl-router', m.router.id)}"><rect x="${rb.x}" y="${rb.y}" width="${rb.w}" height="${rb.h}" rx="6"></rect>` +
-      `<text x="${rb.x + 10}" y="${rb.y + 16}">${lab(m.router.id)} · router · ${money(m.router.cost)} · ${share(m.router.cost, m.total)} of spend</text></g>`);
+      `<text x="${rb.x + 10}" y="${rb.y + 16}">${routerText(rb.w)}</text></g>`);
   }
   for (const d of m.decisions.values()) {
     const b = m.box.get(d.id); if (!b || b.kind === 'chip') continue;
@@ -2269,7 +2275,8 @@ function renderFlow(q, data) {
       ...byX([...m.decisions.keys()]).map((id, i) => [id, `Decision ${i + 1}`]),
     ]);
     s.remarks = flowRemarks(m, who); s.active = -1;
-    const L = m.layout; q('flowSvg').setAttribute('viewBox', `0 0 ${L.width || 920} ${L.height || 440}`);
+    const L = m.layout; const W = L.width || 920, wide = NEW_LOOK ? Math.max(W, 720) : W;  // a small map keeps its size, in the middle
+    q('flowSvg').setAttribute('viewBox', `${(W - wide) / 2} 0 ${wide} ${L.height || 440}`);
     traffic();
     draw();
   };

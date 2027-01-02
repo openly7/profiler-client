@@ -175,3 +175,18 @@ def test_a_path_counts_the_work_from_its_handoff_to_the_next_one():
     free = [e if e.event_id != "e" else e.model_copy(update={"cost": 0.0}) for e in events]
     links = {x.get("decision"): x["work"] for x in build_graph(free, "wf", "invokes")["graph"]["agent_graph"]["links"] if x["kind"] != "reads"}
     assert links["check"] == {"calls": 1, "cost": None} and links["route"]["cost"] == 2.5
+
+
+def test_a_small_map_keeps_its_size_and_its_routers_bar_says_what_fits():
+    def ev(run, event, agent, node, parent=None):
+        return _agent_ev(run, event, agent, node, parent).model_copy(update={"cost": 1.0, "model": "m"})
+
+    events = [e for i in range(20) for e in (ev(f"r{i}", f"a{i}", "a-supervisor-with-a-long-name", "route"), ev(f"r{i}", f"b{i}", "code", "write", f"a{i}"))]
+    graph = build_graph(events, "wf", "invokes")["graph"]
+    report = {"overview": {"workflows": [{"name": WF, "runs": 20, "spend": 40.0, "replaceable": 0, "share": 0, "findings": 0}],
+                           "totals": {"spend": 40.0, "replaceable": 0, "share": 0, "findings": 0}},
+              "reports": {WF: {"summary": {}, "graph": graph, "expensive_runs": _costly()}}, "new_screens": True}
+    page = _render(report, [{"tab": "flow"}])
+    assert "a-supervisor-with-a-long-name" in page["flowBase"]["text"] and "of spend" not in page["flowBase"]["text"]
+    old = _render({k: v for k, v in report.items() if k != "new_screens"}, [{"tab": "flow"}])
+    assert "a-supervisor-with-a-long-name · router · $20.00 · " in old["flowBase"]["text"]
