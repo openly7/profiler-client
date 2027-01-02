@@ -21,7 +21,7 @@ has to be on the PATH.
 
 ```
 py -m venv openly7-client
-openly7-client\Scripts\python -m pip install https://github.com/openly7/profiler-client/archive/refs/tags/v0.72.0.tar.gz
+openly7-client\Scripts\python -m pip install https://github.com/openly7/profiler-client/archive/refs/tags/v0.73.0.tar.gz
 openly7-client\Scripts\profiler-client app
 ```
 
@@ -29,7 +29,7 @@ openly7-client\Scripts\profiler-client app
 
 ```
 python3 -m venv openly7-client
-openly7-client/bin/pip install https://github.com/openly7/profiler-client/archive/refs/tags/v0.72.0.tar.gz
+openly7-client/bin/pip install https://github.com/openly7/profiler-client/archive/refs/tags/v0.73.0.tar.gz
 openly7-client/bin/profiler-client app
 ```
 
@@ -37,7 +37,7 @@ openly7-client/bin/profiler-client app
 
 ```
 python3 -m venv openly7-client
-openly7-client/bin/pip install https://github.com/openly7/profiler-client/archive/refs/tags/v0.72.0.tar.gz
+openly7-client/bin/pip install https://github.com/openly7/profiler-client/archive/refs/tags/v0.73.0.tar.gz
 openly7-client/bin/profiler-client app
 ```
 
@@ -199,7 +199,7 @@ restores only from the list for that exact dataset, says how many pseudonyms it
 couldn't match, and — since the HTML holds your real values — keep it local
 rather than re-uploading or sharing it.
 
-The page has a light and a dark theme. It follows your system setting until you
+The page has a light and a dark theme. It opens dark until you
 press the sun/moon button at the top right; your browser then
 remembers that choice (only the word `light` or `dark`, in its local storage for
 the page). Printing and PDFs always use the light theme.

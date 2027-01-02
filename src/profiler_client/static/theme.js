@@ -1,33 +1,28 @@
 /* The page's theme: light (blue on cream) or dark (the Openly7 wordmark's navy and indigo). theme.css holds one
  * set of variables per theme, picked by data-theme on <html>; a page that never loads this stays light.
  *
- * OpenlyTheme.init() sets data-theme from the reader's saved choice, else prefers-color-scheme (followed live while
- * nothing is saved). OpenlyTheme.toggle() makes the sun/moon button that switches it and saves the choice.
+ * OpenlyTheme.init() sets data-theme from the reader's saved choice, else dark, whatever the system prefers.
+ * OpenlyTheme.toggle() makes the sun/moon button that switches it and saves the choice.
  * The one thing kept in localStorage is that choice ("light" or "dark"); report.js, which holds the names,
  * stores nothing.
  */
 (function () {
 'use strict';
 // ---- the theme: light (blue on cream) or dark (Openly7 navy and indigo), one set of variables each in theme.css.
-// The reader's choice is kept in localStorage; without one the page follows prefers-color-scheme, live. Storage
-// can be missing or throw (a file:// page, a locked-down browser): the theme still works for the page's life.
+// The reader's choice is kept in localStorage; without one the page is dark. Storage can be missing
+// or throw (a file:// page, a locked-down browser): the theme still works for the page's life.
 const THEME_KEY = 'openly7-theme', THEME_EVENT = 'openly7-theme';  // report.js listens for THEME_EVENT
-let chosen = null;  // this page's choice, kept even where storage is refused
 const themeStored = () => { try { const v = globalThis.localStorage?.getItem(THEME_KEY); return v === 'light' || v === 'dark' ? v : null; } catch (e) { return null; } };
-const themeSystem = () => typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+const THEME_START = 'dark';  // what a reader who has chosen nothing sees
 const theme = {
   get: () => document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light',
   set(v, remember = true) {
     document.documentElement.dataset.theme = v === 'dark' ? 'dark' : 'light';
-    if (remember) { chosen = theme.get(); try { globalThis.localStorage?.setItem(THEME_KEY, theme.get()); } catch (e) { /* not kept: fine */ } }
+    if (remember) { try { globalThis.localStorage?.setItem(THEME_KEY, theme.get()); } catch (e) { /* not kept: fine */ } }
     document.dispatchEvent(new Event(THEME_EVENT));
   },
   init() {
-    theme.set(themeStored() || themeSystem(), false);  // before the report is drawn, so it never flashes
-    if (typeof matchMedia === 'function') {
-      const mq = matchMedia('(prefers-color-scheme: dark)'), follow = () => { if (!themeStored() && !chosen) theme.set(themeSystem(), false); };
-      mq.addEventListener ? mq.addEventListener('change', follow) : mq.addListener?.(follow);
-    }
+    theme.set(themeStored() || THEME_START, false);  // before the report is drawn, so it never flashes
     return theme.get();
   },
 };
