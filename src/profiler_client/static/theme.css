@@ -1,6 +1,6 @@
 /* The Openly7 themes: one set of colour variables each. Light (blue on cream) on :root, dark (the Openly7
-   wordmark's navy and indigo) on [data-theme="dark"]; theme.js sets data-theme from the reader's choice or
-   prefers-color-scheme, and a page that never loads it stays light. Paper is always light.
+   wordmark's navy and indigo) on [data-theme="dark"]; theme.js sets data-theme from the reader's choice,
+   else dark, and a page that never loads it stays light. Paper is always light.
    report.css draws with these (its .sheet tokens alias them), and a host page can use them for its own chrome,
    so the page and the report are one theme. Load this before report.css. */
 :root {

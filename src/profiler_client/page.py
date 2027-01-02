@@ -28,7 +28,7 @@ def head(css: str = "") -> str:
 </style>
 <script>
 {static("theme.js")}
-OpenlyTheme.init();  // the saved choice, else the system's; print is always light
+OpenlyTheme.init();  // the saved choice, else dark; print is always light
 </script>"""
 
 

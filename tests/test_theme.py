@@ -7,6 +7,7 @@ theme and keeps the reader's choice: the only thing any script here stores. The 
 import gzip
 import json
 import re
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -67,8 +68,24 @@ def test_text_and_badges_meet_wcag_aa_in_both_themes(theme, text, on):
     assert _contrast(t[text], t[on]) >= 4.5, (theme, text, on)
 
 
-def test_the_theme_follows_the_system_until_the_reader_picks_one_and_stores_only_that():
-    assert "prefers-color-scheme: dark" in THEME
+def _start(saved: str | None, system: str, storage: bool = True) -> str:
+    """The theme a page opens in: what the browser kept, and what the system prefers."""
+    get = f"() => {json.dumps(saved)}" if storage else "() => { throw new Error('refused'); }"
+    page = ("const dataset = {}; globalThis.document = { documentElement: { dataset }, dispatchEvent() {}, addEventListener() {} };"
+            "globalThis.window = globalThis; globalThis.matchMedia = q => ({ matches: q.includes('" + system + "'), addEventListener() {} });"
+            "Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: " + get + ", setItem() {} } });")
+    return subprocess.run(["node", "-e", page + THEME + "OpenlyTheme.init(); console.log(dataset.theme);"], capture_output=True,
+                          text=True, check=True, timeout=60).stdout.strip()
+
+
+def test_a_page_opens_dark_unless_the_reader_chose_light():
+    for system in ("light", "dark"):
+        assert _start(None, system) == "dark"
+        assert _start("light", system) == "light" and _start("dark", system) == "dark"
+        assert _start(None, system, storage=False) == "dark"  # a browser that refuses storage
+
+
+def test_the_theme_stores_only_the_readers_choice():
     assert re.findall(r"localStorage\?\.(\w+)\(", THEME) == ["getItem", "setItem"]
     assert THEME.count("try {") >= 2  # a file:// page or a locked-down browser that refuses storage still themes
     assert "localStorage" not in JS  # the renderer, which holds the names, stores nothing
