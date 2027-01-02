@@ -31,6 +31,7 @@ const el = () => { const kids = new Map(); return { innerHTML: '', textContent: 
 const text = e => [e.innerHTML || e.textContent, ...[...e.kids.values()].map(text)].join('');
 const slots = new Map(), root = el(), tools = el(), classes = new Set();
 root.classList.toggle = (c, on) => { on ? classes.add(c) : classes.delete(c); };
+root.classList.add = c => { classes.add(c); };
 root.querySelector = sel => { const k = (sel.match(/data-r="?([^"\\]]+)/) || [])[1];
   if (!k) return sel === '.tools' ? tools : null; if (!slots.has(k)) slots.set(k, el()); return slots.get(k); };
 globalThis.window = {};

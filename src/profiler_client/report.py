@@ -238,7 +238,7 @@ _WORK = ("agents", "main", "top", "more", "tools", "tools_more")
 
 
 def _new_screens(report: dict) -> dict:
-    """Whether the report has the screens under Agent flow turned on, and the numbers Conversations draws: names,
+    """Whether the report has Conversations and Expensive runs turned on, and the numbers Conversations draws: names,
     counts, tokens and costs, and a short code per conversation. Without ``new_screens`` nothing of it is written."""
     if report.get("new_screens") is not True:
         return {}

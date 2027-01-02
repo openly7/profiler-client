@@ -706,8 +706,8 @@
 .sheet .tbl .answer[data-answer="INSUFFICIENT_EVIDENCE"] { font-weight: 400; color: var(--ink-2); }
 .sheet .wf-pick .wf-note:not(:empty)::before { content: "· "; }
 
-/* the screens under Agent flow (report.js, "The screens under Agent flow") and, when a report has them on, one meaning per
-   colour in all of it. Teal: spend, the work agents do. Amber: worth a look, stronger = more. Violet: a decision. Accent: who
+/* the screens under Agent flow (report.js, "The screens under Agent flow"), and one meaning per colour in all of the
+   report (`new-look`, on every sheet: these rules come over the older ones above). Teal: spend, the work agents do. Amber: worth a look, stronger = more. Violet: a decision. Accent: who
    works next, and everything to click. Red: a problem, or a cost that went up. Green: ready, checked. */
 .sheet.new-look { --o7-f1: var(--o7-work-bg); --o7-f2: var(--o7-work-mid); --o7-f3: var(--o7-work); }
 .sheet .t0 { background: var(--o7-work); } .sheet .t1 { background: var(--o7-look-pale); } .sheet .t2 { background: var(--o7-look-soft); }

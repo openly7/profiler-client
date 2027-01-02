@@ -105,14 +105,14 @@ still running is kept; a folder that can't be matched to an app (for example
 one left by a client before 0.40.0) is kept, and the app prints the command to
 delete it.
 
-When Openly7 has turned the new screens on for your account, a report
-also has three screens under **Agent flow**, and colours that mean the
-same in the whole report. **Flow** is the map, with the calls and the cost of each
-path, and one agent at a time when you click it. **Conversations** shows what each
-request of a conversation sends again, all agents together; it appears only when a
-conversation has a second request. **Expensive runs** compares the 10% of runs that
-cost the most with a typical run, and says which steps make the difference. They
-explain a cost and add nothing to the savings. They are off by default.
+**Agent flow** draws the map of which agent hands work to which, with the calls and
+the cost of the work on each path. Click an agent to see only its work. When Openly7
+has turned them on for your account, a report has two more screens under it.
+**Conversations** shows what each request of a conversation sends again, all agents
+together; it appears only when a conversation has a second request. **Expensive
+runs** compares the 10% of runs that cost the most with a typical run, and says which
+steps make the difference. They explain a cost and add nothing to the savings. They
+are off by default.
 
 **My reports** in the menu lists the reports kept on this computer, with each
 one's name and the date it was made. Every report `app` makes or `open` opens

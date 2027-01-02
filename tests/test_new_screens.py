@@ -1,5 +1,5 @@
-"""The screens under Agent flow that a report turns on with ``new_screens``: Flow with numbers on its paths and one agent
-at a time, Conversations and Expensive runs. Off, the report is exactly as it was."""
+"""The screens under Agent flow: Flow with numbers on its paths and one agent at a time, in every report, and Conversations
+and Expensive runs, in a report that turns them on with ``new_screens``."""
 import copy
 import json
 
@@ -66,24 +66,24 @@ def new(loan):
     return report
 
 
-def test_a_report_without_the_screens_is_drawn_as_it_was(new, loan):
+def test_without_the_switch_a_report_has_flow_with_its_numbers_and_neither_of_the_other_two(new):
     off = {k: v for k, v in new.items() if k != "new_screens"}
-    assert "conversations" not in view(off) and "new_screens" not in view(off)
-    page = _render(off, [{"tab": "flow"}])
-    before = _render(loan, [{"tab": "flow"}])
-    for slot in ("flowBase", "flowRemarks", "flowSum"):
-        assert page[slot]["text"] == before[slot]["text"]
-    assert not page.get("flowLegend", {}).get("text")  # the legend in the page itself stays
-    assert "data-who" not in page["flowBase"]["text"] and not page.get("flowPills", {}).get("text")
-    assert not page.get("scConversations", {}).get("text") and not page.get("scExpensive", {}).get("text")
-    assert page["classes"] == [] and "expensive_runs" not in view(off)["reports"][WF]
+    page = _render(off, [{"tab": "flow"}])  # even when the numbers are in the file
+    on = _render(new, [{"tab": "flow"}])
+    for slot in ("flowBase", "flowPills", "flowBack", "flowLegend", "flowHow", "flowRemarks", "flowSum"):
+        assert page[slot] == on[slot] and page[slot]["text"], slot
+    assert "48 calls · $1.2K" in page["flowPills"]["text"] and not page["flowNumbers"]["hidden"] and page["classes"] == ["new-look"]
+    assert "Agent " in page["scBar"]["text"] and not page["scTabs"]["text"]  # one agent at a time; no screens to choose from
+    assert not page["scConversations"]["text"] and not page["scExpensive"]["text"]
+    written = view(off)
+    assert "conversations" not in written and "new_screens" not in written and "expensive_runs" not in written["reports"][WF]
+    assert all("work" in x for x in written["reports"][WF]["graph"]["agent_graph"]["links"] if x["kind"] != "reads")
 
 
-def test_a_report_from_before_the_numbers_gets_the_colours_and_offers_no_numbers(loan):
-    page = _render({**loan, "new_screens": True}, [{"tab": "flow"}])
+def test_a_report_from_before_the_numbers_offers_none(loan):
+    page = _render(loan, [{"tab": "flow"}])
     assert page["classes"] == ["new-look"] and page["flowNumbers"]["hidden"] and "Numbers on a path" not in page["flowHow"]["text"]
     assert not page["flowPills"]["text"] and "fl-agent" in page["flowBase"]["text"]
-    assert not page["scConversations"]["text"] and not page["scExpensive"]["text"]
 
 
 def test_one_workflows_report_follows_the_switch_too(new):
@@ -213,5 +213,3 @@ def test_a_small_map_keeps_its_size_and_its_routers_bar_says_what_fits():
               "reports": {WF: {"summary": {}, "graph": graph, "expensive_runs": _costly()}}, "new_screens": True}
     page = _render(report, [{"tab": "flow"}])
     assert "a-supervisor-with-a-long-name" in page["flowBase"]["text"] and "of spend" not in page["flowBase"]["text"]
-    old = _render({k: v for k, v in report.items() if k != "new_screens"}, [{"tab": "flow"}])
-    assert "a-supervisor-with-a-long-name · router · $20.00 · " in old["flowBase"]["text"]

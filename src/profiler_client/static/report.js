@@ -12,8 +12,8 @@
  * onNav(parts) at every change with [{ id, label, selected, parts? }] in order (the Workflows part has `parts` of its
  * own). render's go(id, part) opens one. A report with no overview has no parts: onNav gets [].
  *
- * The screens `data.new_screens` turns on (see "The screens under Agent flow"): Flow with numbers on its paths and one agent
- * at a time, Conversations and Expensive runs, and the colours that go with them. Without it the report is as it was.
+ * Under Agent flow: Flow, for every report, and Conversations and Expensive runs, for one that says `data.new_screens`
+ * (see "The screens under Agent flow").
  *
  * Themes: static/theme.css holds one set of variables per theme, picked by data-theme on <html>; static/theme.js sets it
  * and makes the toggle. This file stores nothing.
@@ -169,8 +169,6 @@ const PSEUDONYM_TEXT = 'h:[0-9a-f]{64}';
 const IS_PSEUDONYM = new RegExp(`^${PSEUDONYM_TEXT}$`);
 // a hosted multi-agent report names its agents and their decisions "Agent 3", "After Agent 1": set per report
 let DISPLAY = new Map();
-// the report draws the screens and colours `new_screens` turns on: set per report, by render
-let NEW_LOOK = false;
 const shortHashes = text => esc(text).replace(HASH, (m, s) => DISPLAY.has(m) ? esc(DISPLAY.get(m)) : `<span class="h">${s}</span>`);
 const stepName = n => {
   const text = String(n);
@@ -1131,7 +1129,7 @@ function renderFirst(q, data, onMap, at = 'page') {
     const saving = Math.max(0, ...[n, ...more].map(o => o.saving || 0));
     const opt = o => { const e = checkOf(o); return `<p>${esc(evidenceOf(o))}</p>${e ? `<p class="do check">${checkBadge(e)}</p>` : o.do ? `<p class="do">${esc(o.do)}</p>` : ''}<p class="risk">${esc(riskLine(o, labels))}</p>`; };
     return `<li class="card">
-    <p class="top"><span class="stepl${NEW_LOOK && n.step === 'investigate' ? ' invest' : ''}">${esc(checkOf(n) ? 'Held-out check' : STEP[n.step] || n.step)}</span><span class="cost">${saving ? `${money(saving)} <span class="k">in this dataset</span>` : 'No saving counted'}</span></p>
+    <p class="top"><span class="stepl${n.step === 'investigate' ? ' invest' : ''}">${esc(checkOf(n) ? 'Held-out check' : STEP[n.step] || n.step)}</span><span class="cost">${saving ? `${money(saving)} <span class="k">in this dataset</span>` : 'No saving counted'}</span></p>
     <h4>${esc([n, ...more].map((o, j) => { const t = title(o); return j ? t.charAt(0).toLowerCase() + t.slice(1) : t; }).join(', or '))}</h4>
     <p class="where">${(n.nodes || [n.title]).map(stepName).join(' → ')}</p>
     ${more.length ? [n, ...more].map(o => `<h5>${esc(title(o))}</h5>${opt(o)}`).join('') + '<p class="k">Either one saves the same calls: the amount is counted once.</p>' : opt(n)}
@@ -1447,7 +1445,7 @@ function renderAgentMap(q, data, m) {
   const ARROW = 'markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" viewBox="0 0 10 10" refX="9" refY="5" orient="auto-start-reverse"';
   const hidden = ag.links.filter(x => x.kind !== 'reads' && (x.share || 0) < 0.1).length;
   const legend = '<p class="legend"><span><i class="sw f0"></i><i class="sw f1"></i><i class="sw f2"></i><i class="sw f3"></i>Share of spend: under 5%, 5–15%, 15–30%, 30% and over (also printed in each box)</span>' +
-    (NEW_LOOK ? '<span><i class="sw rout"></i>Router</span><span><i class="sw dec"></i>Decision</span>' : '') +
+    '<span><i class="sw rout"></i>Router</span><span><i class="sw dec"></i>Decision</span>' +
     '<span><i class="sw no">1</i>Hot spot, by share of spend</span><span><i class="sw dash"></i>Unstable result</span>' +
     '<span><svg class="ln" width="28" height="8" aria-hidden="true"><path d="M0,4 H28"/></svg>Hands back to an earlier agent; a % on a link is the share of runs that take it</span>' +
     (hidden ? `<span>${esc(`${plural(hidden, 'route')} taken by under 10% of runs ${hidden === 1 ? 'is' : 'are'} not drawn; ${hidden === 1 ? 'it is' : 'they are'} in the details`)}</span>` : '') + '</p>';
@@ -2154,9 +2152,9 @@ function flowBase(m, s) {
   const routerText = w => {
     const part = [lab(m.router.id), ' · router', ` · ${money(m.router.cost)}`, ` · ${share(m.router.cost, m.total)} of spend`];
     const all = [part, [part[0], part[2], part[3]], [part[0], part[2]], [part[0]]].map(x => x.join(''));
-    return NEW_LOOK ? all.find(t => t.length * 6.8 < w - 30) ?? all[3] : all[0];
+    return all.find(t => t.length * 6.8 < w - 30) ?? all[3];
   };
-  const parts = [`<defs><marker id="fl-arr" viewBox="0 0 10 10" refX="9" refY="5" ${NEW_LOOK ? 'markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse"' : 'markerWidth="7" markerHeight="7"'} orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="fl-arrow"></path></marker></defs>`];
+  const parts = [`<defs><marker id="fl-arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="fl-arrow"></path></marker></defs>`];
   for (const f of m.frames) parts.push(`<rect class="fl-frame${dim(!f.any)}" x="${f.x}" y="${f.y}" width="${f.w}" height="${f.h}" rx="10"></rect><text class="fl-flabel${dim(!f.any)}" x="${f.x + 6}" y="${f.y + f.h - 6}">start together</text>`);
   for (const l of m.links) {
     if (l.kind === 'reads' && m.box.has(l.from_agent) && m.box.has(l.decision)) {
@@ -2201,8 +2199,8 @@ function flowBase(m, s) {
       `<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="4"></rect>` +
       `<text class="t1" x="${b.x + 6}" y="${b.y + b.h - 6}"${name.length > fit ? ` textLength="${b.w - 12}" lengthAdjust="spacingAndGlyphs"` : ''}>${esc(name)}</text></g>`);
   }
-  // with the new screens an agent's box is a button: it shows that agent alone, or everyone again
-  if (NEW_LOOK) for (const a of m.agents.values()) {
+  // an agent's box is a button: it shows that agent alone, or everyone again
+  for (const a of m.agents.values()) {
     const b = m.box.get(a.id), on = s.who === a.id, what = `${s.label(a.id)}: ${on ? 'show all agents' : 'show only this agent'}`;
     if (b) parts.push(`<rect class="fl-hit${on ? ' on' : ''}" data-who="${esc(s.label(a.id))}" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="10" tabindex="0" role="button" aria-pressed="${on}" aria-label="${esc(what)}"><title>${esc(what)}</title></rect>`);
   }
@@ -2250,7 +2248,7 @@ function renderFlow(q, data) {
       `<span><b>${esc(r.title)}</b> ${r.text(n)}<br>${r.save != null ? `<span class="fl-sv">${money(r.save)}</span> <span class="pill ${TIER.medium[0]}">counted</span>` : `<span class="fl-note">${esc(r.note || '')}</span>`}</span></li>`).join('');
     q('flowPins').innerHTML = s.remarks.map((r, i) => `<g class="fl-pin${r.save == null ? ' plain' : ''}${i === s.active ? ' on' : ''}"><circle cx="${r.at[0]}" cy="${r.at[1]}" r="11"></circle>` +
       `<text x="${r.at[0]}" y="${r.at[1] + 4}" text-anchor="middle">${i + 1}</text></g>`).join('');
-    if (NEW_LOOK) extras();
+    extras();
     q('flowSum').innerHTML = `<b>${money(m.total)}</b> spent${m.uncosted ? ' (partial)' : ''} · ${m.uncosted ? m.saved ? `${money(m.saved)} could be saved` : `the cost of ${m.uncosted.all ? 'its' : 'some'} LLM calls is missing` : `${money(m.saved)} (${share(m.saved, m.total)}) could be saved`}` +
         (m.saved ? ` <span class="pill ${(m.findings.some(f => f.counted && f.risk === 'low') ? TIER.low : TIER.medium)[0]}">${m.findings.every(f => !f.counted || f.risk !== 'low') ? 'All review first' : 'Partly ready'}</span>` : '');
   };
@@ -2275,13 +2273,11 @@ function renderFlow(q, data) {
       ...byX([...m.decisions.keys()]).map((id, i) => [id, `Decision ${i + 1}`]),
     ]);
     s.remarks = flowRemarks(m, who); s.active = -1;
-    const L = m.layout; const W = L.width || 920, wide = NEW_LOOK ? Math.max(W, 720) : W;  // a small map keeps its size, in the middle
+    const L = m.layout; const W = L.width || 920, wide = Math.max(W, 720);  // a small map keeps its size, in the middle
     q('flowSvg').setAttribute('viewBox', `${(W - wide) / 2} 0 ${wide} ${L.height || 440}`);
-    if (NEW_LOOK) {  // a report made before the paths had numbers doesn't offer them
-      const numbers = m.links.some(l => l.work);
-      q('flowNumbers').hidden = !numbers;
-      q('flowHow').innerHTML = flowHow(numbers);
-    }
+    const numbers = m.links.some(l => l.work);  // a report made before the paths had numbers doesn't offer them
+    q('flowNumbers').hidden = !numbers;
+    q('flowHow').innerHTML = flowHow(numbers);
     traffic();
     draw();
   };
@@ -2313,15 +2309,13 @@ function renderFlow(q, data) {
   q('flowPickWrap').hidden = names.length < 2;
   q('flowPick').innerHTML = names.map(n => `<option value="${esc(n)}">${esc(plainName(n))}</option>`).join('');
   q('flowPick').addEventListener('change', e => load(e.target.value));
-  if (NEW_LOOK) {
-    q('flowSvg').setAttribute('role', 'group');  // its boxes are buttons
-    q('flowHow').hidden = false;
-    for (const [slot, k] of [['flowCalls', 'calls'], ['flowCosts', 'cost']]) {
-      q(slot).checked = true;
-      q(slot).addEventListener('change', e => { s.numbers[k] = e.target.checked; draw(); });
-    }
-    q('flowLegend').innerHTML = FLOW_LEGEND;
+  q('flowSvg').setAttribute('role', 'group');  // its boxes are buttons
+  q('flowHow').hidden = false;
+  for (const [slot, k] of [['flowCalls', 'calls'], ['flowCosts', 'cost']]) {
+    q(slot).checked = true;
+    q(slot).addEventListener('change', e => { s.numbers[k] = e.target.checked; draw(); });
   }
+  q('flowLegend').innerHTML = FLOW_LEGEND;
   load(names[0]);
   return { names, label: shortName, load, model: () => m, remarks: () => s.remarks, typicalRun: () => flowTypicalRun(m), stop: stopRun };
 }
@@ -2342,7 +2336,7 @@ function wireTabs(q, onShow) {
   return show;
 }
 
-// ---- The screens under Agent flow, drawn when the report says `new_screens`: Flow, and two that need numbers of their own.
+// ---- The screens under Agent flow, Flow, and two that a report turns on with `new_screens`.
 // Conversations (`data.conversations`): a conversation is the runs of one trace, in order; a request is one of them. What
 // each request sends again is the history it starts with. All agents together: an agent a request starts clean has none.
 // Expensive runs (`reports[workflow].expensive_runs`): the tenth of the runs that cost the most against a typical run (the
@@ -2483,7 +2477,8 @@ function expensiveHtml(x, who, name) {
 // `flow` is renderFlow's (null with no map to draw). Conversations shows only when some conversation has a second request.
 // A host with a menu of its own lists the parts there; without one (`tabs`) they are buttons above the screen.
 function renderScreens(q, data, flow, { tabs, onOpen }) {
-  const c = data.conversations, reports = data.reports || {}, costly = Object.keys(reports).filter(n => reports[n]?.expensive_runs)
+  const more = data.new_screens === true, c = more ? data.conversations : null, reports = data.reports || {};
+  const costly = Object.keys(reports).filter(n => more && reports[n]?.expensive_runs)
     .sort((a, b) => (reports[b].summary?.totals?.cost || 0) - (reports[a].summary?.totals?.cost || 0));
   const LIST = [['map', 'Flow', flow], ['conversations', 'Conversations', c?.count > 1 && c.multi && c.requests?.length], ['expensive', 'Expensive runs', costly.length]].filter(([, , on]) => on);
   if (!LIST.length || (LIST.length === 1 && flow)) LIST.length = 0;  // the map alone has no parts to choose from
@@ -2594,10 +2589,10 @@ const LIVE_VIEW = `
     <div class="lv-heat" data-r="liveHeat"></div>
     <div class="lv-grid">
       <div class="lv-panel"><h3><span data-r="liveChartTitle">All workflows · spend per minute</span><span>1 candle = 1 simulated minute</span></h3>
-        <canvas class="lv-canvas" data-r="liveChart" aria-label="Candles of spend per simulated minute, red when a minute cost more than the one before and green when it cost less, with the saveable part of each minute as a blue line"></canvas></div>
-      <div class="lv-panel"><h3><span>Call tape</span><span>saveable in blue</span></h3><ul class="lv-tape" data-r="liveTape"></ul></div>
+        <canvas class="lv-canvas" data-r="liveChart" aria-label="Candles of spend per simulated minute, red when a minute cost more than the one before and green when it cost less, with the saveable part of each minute as an amber line"></canvas></div>
+      <div class="lv-panel"><h3><span>Call tape</span><span>saveable in amber</span></h3><ul class="lv-tape" data-r="liveTape"></ul></div>
     </div>
-    <div class="lv-foot"><span><span class="lv-up">▲ Red candle</span>: this minute cost more than the one before</span><span><span class="lv-down">▼ Green candle</span>: it cost less</span><span><span class="lv-save">■ Blue line</span>: the part of each minute’s spend that could be saved</span></div>
+    <div class="lv-foot"><span><span class="lv-up">▲ Red candle</span>: this minute cost more than the one before</span><span><span class="lv-down">▼ Green candle</span>: it cost less</span><span><span class="lv-save">■ Amber line</span>: the part of each minute’s spend that could be saved</span></div>
   </div>`;
 
 // a seeded generator (xorshift32), so a run of the demo, and its tests, can be repeated exactly
@@ -3300,7 +3295,7 @@ function renderOverview(root, data, { name = '', meta = [], showEvent = null, de
     root.append(...after);
   };
   const overview = () => redraw(() => {
-    root.innerHTML = NEW_LOOK ? OVERVIEW.replace('saveable in blue', 'saveable in amber').replace('■ Blue line', '■ Amber line').replace('as a blue line', 'as an amber line') : OVERVIEW;
+    root.innerHTML = OVERVIEW;
     q = k => root.querySelector(`[data-r="${k}"]`);
     renderHead(q, data.grade, name, meta, restored);
     showBrand(q, brand);
@@ -3320,7 +3315,7 @@ function renderOverview(root, data, { name = '', meta = [], showEvent = null, de
     q('wfPick').addEventListener('change', () => drawWorkflow(q('wfPick').value));
     q('wfNote').textContent = names.length ? note(names[0]) : '';
     const flow = renderFlow(q, data);
-    screens = NEW_LOOK ? renderScreens(q, data, flow, { tabs: !onNav, onOpen: tellNav }) : null;
+    screens = renderScreens(q, data, flow, { tabs: !onNav, onOpen: tellNav });
     const live = renderLive(q, data, { visible: () => !q('viewLive').hidden });
     current = null;
     // a workflow's report is drawn the first time the Workflows tab opens, not with the page
@@ -3396,8 +3391,7 @@ function render(root, data, opts = {}) {
   const own = !!(opts.onNav && data?.overview && data.reports);  // the host's menu stands in for the tabs
   offPrint(root);
   root.classList.toggle('host-nav', own);
-  NEW_LOOK = data?.new_screens === true;
-  root.classList.toggle('new-look', NEW_LOOK);
+  root.classList.add('new-look');
   if (data && data.overview && data.reports) return renderOverview(root, data, opts);
   renderReport(root, data, opts);
   opts.onNav?.([]);
