@@ -2,11 +2,12 @@
 
 Each report ``app`` made or ``open`` opened is kept in ``~/.local/share/profiler-client/reports/``, outside the
 installed package, so an upgrade of the client leaves it there. ``<id>.json`` is the report as it came from Openly7,
-its names still pseudonyms unless the dataset kept them; ``<id>.about.json`` is its name, when it was made and its
-datasets' hashes. The id is the SHA-256 of the report, as for the decisions about it. Nothing is sent anywhere.
+its names still pseudonyms unless the dataset kept them; ``<id>.about.json`` is its name, when it was made, its
+datasets' hashes, whether Compare is on for it, and which of its fixes the user said they made. The id is the SHA-256 of the report, as for the decisions about it. Nothing is sent anywhere.
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -24,6 +25,7 @@ VERSION = 1
 LOCK = threading.Lock()  # held by the app around each change and read, as its requests run side by side. Taken last
 MAX_NAME = 120
 ID = re.compile(r"[a-f0-9]{64}")
+COMPARE = re.compile(rb'"compare_reports"\s*:\s*true')  # in a JSON string its quotes would be escaped
 # a file name that says nothing about what is in it: a downloaded report, or a coding agent's session
 _SAYS_NOTHING = re.compile(r"report[\s()\d_-]*|rollout-.*|[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}|", re.IGNORECASE)
 
@@ -92,7 +94,7 @@ def keep(raw: bytes, name: str, datasets: list[str], created: float | None = Non
             return True
         write_owner_only(_about_path(report), json.dumps(
             {"version": VERSION, "name": clean_name(name) or "Report", "created": created or time.time(),
-             "datasets": datasets}, ensure_ascii=False))
+             "datasets": datasets, "compare": bool(COMPARE.search(raw))}, ensure_ascii=False))
         part.unlink(missing_ok=True)
         with os.fdopen(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600), "wb") as f:
             f.write(raw)
@@ -120,8 +122,21 @@ def _about(path: Path) -> dict:
     data = data if isinstance(data, dict) else {}
     created = data.get("created")
     good = isinstance(created, (int, float)) and not isinstance(created, bool) and 0 < created < 1e11
+    done = data.get("done") if isinstance(data.get("done"), list) else []
     return {"name": clean_name(data.get("name")) or "Report", "created": created if good else path.stat().st_mtime,
-            "datasets": data.get("datasets") if isinstance(data.get("datasets"), list) else None}
+            "datasets": data.get("datasets") if isinstance(data.get("datasets"), list) else None,
+            "compare": data["compare"] if isinstance(data.get("compare"), bool) else None,
+            "done": [x for x in done if isinstance(x, str)]}
+
+
+def _change(path: Path, **changed: Any) -> None:
+    about = {k: v for k, v in _about(path).items() if v is not None}
+    part = path.with_name(f"{path.stem}.{os.getpid()}.about.part")  # a full disk leaves the old note whole
+    try:
+        write_owner_only(part, json.dumps({"version": VERSION, **about, **changed}, ensure_ascii=False))
+        os.replace(part, _about_path(path.stem))
+    finally:
+        part.unlink(missing_ok=True)
 
 
 def _paths() -> list[Path]:
@@ -134,7 +149,12 @@ def listed() -> list[dict]:
     for path in _paths():
         try:
             about = _about(path)
-            found.append({"id": path.stem, "name": about["name"], "created": about["created"], "size": path.stat().st_size})
+            if about["compare"] is None:  # kept by an older client: look once, and remember it
+                about["compare"] = bool(COMPARE.search(path.read_bytes()))
+                with contextlib.suppress(OSError):  # a disk that can't be written still lists the report
+                    _change(path, compare=about["compare"])
+            found.append({"id": path.stem, "name": about["name"], "created": about["created"], "size": path.stat().st_size,
+                          "compare": about["compare"]})
         except OSError:  # deleted meanwhile
             continue
     return sorted(found, key=lambda r: r["created"], reverse=True)
@@ -158,8 +178,19 @@ def rename(report: Any, name: Any) -> None:
     name = clean_name(name)
     if not name:
         raise ValueError("a report needs a name")
-    about = {k: v for k, v in _about(path).items() if v is not None}
-    write_owner_only(_about_path(path.stem), json.dumps({"version": VERSION, **about, "name": name}, ensure_ascii=False))
+    _change(path, name=name)
+
+
+def done(report: Any) -> list[str]:
+    """The findings of this report whose fix the user said they made."""
+    return _about(_path(report))["done"]
+
+
+def set_done(report: Any, finding: str, made: bool) -> None:
+    path = _path(report)
+    if not path.is_file():
+        raise ValueError("this report is no longer on this computer")
+    _change(path, done=sorted({*_about(path)["done"], finding} - (set() if made else {finding})))
 
 
 def last_id() -> str | None:

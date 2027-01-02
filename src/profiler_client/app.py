@@ -36,13 +36,13 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import connect, declare, kept, llm, run_task, workdirs
+from . import compare, connect, declare, kept, llm, run_task, workdirs
 from . import prices as token_prices
 from .analyze import Analyze
 from .cli import parse_report, prepare_dataset, prepare_readiness, repeated_line, report_title, restore_names
 from .dataset import EVENTS, NOT_TRACES, SPARE, Intake, PrepareError, read_sealed, what_is_sent
 from .names import Names
-from .page import analyze_page, app_page, reports_page
+from .page import analyze_page, app_page, compare_page, reports_page
 from .pseudonym import Pseudonymizer, new_key
 from .report import keep_last_report, read_name_lists, render_html
 
@@ -529,6 +529,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, analyze_page().encode(), "text/html; charset=utf-8")
             if route == ("GET", "/reports"):
                 return self._send(200, reports_page().encode(), "text/html; charset=utf-8")
+            if route == ("GET", "/compare"):
+                return self._send(200, compare_page().encode(), "text/html; charset=utf-8")
             if route == ("GET", "/api/reports"):
                 with kept.LOCK:
                     return self._json(200, kept_reports())
@@ -574,6 +576,11 @@ class Handler(BaseHTTPRequestHandler):
                     if url.path == "/api/reports/delete":
                         session.drop(body["id"])  # takes the session's lock, so not inside this one
                     return self._json(200, now)
+                if url.path in ("/api/compare", "/api/compare/made"):
+                    with kept.LOCK:
+                        if url.path == "/api/compare/made":
+                            compare.mark(body.get("before"), body.get("finding"), body.get("made"))
+                        return self._json(200, compare.compare(body.get("before"), body.get("after"), body.get("workflow")))
                 if url.path.startswith("/api/llm/"):  # not the session's lock: an LLM can take minutes
                     return self._llm(url.path.removeprefix("/api/llm/"), body)
                 with session.lock:

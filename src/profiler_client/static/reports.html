@@ -18,6 +18,7 @@
   .btn.danger { background: var(--o7-bad); color: var(--sheet); }
   td input { width: 100%; padding: 8px 10px; font: inherit; color: var(--ink); background: var(--sheet); border: 1px solid var(--rule); border-radius: 6px; }
   .ask { font-weight: 400; font-size: 15px; margin: 4px 0 0; }
+  #compareRow { margin: 16px 0 0; }
   .empty { padding: 16px 0; margin: 0; }
   .note { color: var(--ink-2); font-size: 14px; margin: 14px 0 0; }
   .error { margin: 16px 0 0; padding: 10px 14px; border-radius: 6px; background: var(--o7-bad-bg); color: var(--o7-bad); }
@@ -38,6 +39,7 @@
 <main class="wrap"><div class="list-wrap">
 <h1>My reports</h1>
 <p class="lead">Every report you made or opened with this client, kept on this computer. They stay when you update the client.</p>
+<p id="compareRow" hidden><a class="btn quiet" href="/compare">Compare two reports</a></p>
 <p class="error" id="error" role="alert"></p>
 <div class="sheet">
   <table id="table" hidden>
@@ -114,6 +116,7 @@
     $('rows').replaceChildren(...reports.map(row));
     $('table').hidden = $('total').hidden = !reports.length;
     $('empty').hidden = reports.length > 0;
+    $('compareRow').hidden = reports.length < 2 || !reports.some(r => r.compare);
     $('total').textContent = `${reports.length.toLocaleString()} ${reports.length === 1 ? 'report' : 'reports'}, `
       + `${size(reports.reduce((sum, r) => sum + r.size, 0))} on this computer.`;
   }

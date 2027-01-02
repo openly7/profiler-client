@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Compare two reports</title>
+<!-- page head -->
+<style>
+  .page { max-width: 1080px; margin: 0 auto; }
+  h1 { font-size: 32px; line-height: 1.12; font-weight: 750; letter-spacing: -.02em; margin: 12px 0 0; }
+  main h2 { font-size: 18px; margin: 0; }
+  .lead { color: var(--ink-2); max-width: 66ch; margin: 8px 0 0; }
+  .pick { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); gap: 12px; margin-top: 18px; }
+  .pick label { display: grid; gap: 4px; font-size: 14px; font-weight: 600; color: var(--ink-2); min-width: 0; }
+  select { width: 100%; min-height: 44px; padding: 0 10px; font: 500 16px var(--sans); color: var(--ink); background: var(--sheet); border: 1px solid var(--rule); border-radius: 6px; }
+  .answer { margin-top: 18px; border-radius: 8px; padding: clamp(18px, 3vw, 30px); }
+  .answer p:first-child { font-size: clamp(24px, 3.6vw, 36px); line-height: 1.12; font-weight: 750; letter-spacing: -.02em; margin: 0; text-wrap: balance; }
+  .answer p + p { margin: 10px 0 0; max-width: 72ch; }
+  .good { background: var(--o7-shared-bg); } .bad { background: var(--o7-bad-bg); } .wait { background: var(--o7-look-bg); }
+  .tag { flex: none; font-size: 14px; font-weight: 700; padding: 3px 10px; border-radius: 6px; }
+  .tag.good { color: var(--o7-shared); } .tag.bad { color: var(--o7-bad); } .tag.wait { color: var(--o7-look-ink); }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); gap: 12px; margin-top: 12px; }
+  .box { background: var(--sheet); border: 1px solid var(--rule); border-radius: 8px; padding: 18px 20px; min-width: 0; }
+  section.box { margin-top: 12px; }
+  .head { display: flex; justify-content: space-between; align-items: start; gap: 10px; }
+  .sub, .why { color: var(--ink-2); font-size: 14px; margin: 2px 0 12px; overflow-wrap: anywhere; }
+  .why { margin: 10px 0 0; }
+  .line { display: grid; grid-template-columns: 76px minmax(0, 1fr) 84px; gap: 10px; align-items: center; margin-top: 6px; font-size: 15px; }
+  .line i { display: block; height: 18px; min-width: 2px; border-radius: 3px; }
+  .line b { text-align: right; font-variant-numeric: tabular-nums; }
+  .was { background: var(--o7-work-mid); } .now { background: var(--o7-work-strong); }
+  .step { display: grid; grid-template-columns: minmax(0, 220px) minmax(0, 1fr) 170px; gap: 4px 16px; align-items: center; border-top: 1px solid var(--rule); padding: 10px 0; }
+  .step strong { overflow-wrap: anywhere; } .step small { display: block; color: var(--ink-2); font-size: 14px; font-weight: 400; }
+  .step .line { grid-template-columns: minmax(0, 1fr) 76px; margin: 2px 0; font-size: 14px; } .step .line i { height: 12px; }
+  .step > span { color: var(--ink-2); font-size: 14px; }
+  .fix { display: flex; gap: 10px; align-items: start; padding: 8px 0; border-top: 1px solid var(--rule); cursor: pointer; }
+  .fix input { width: 20px; height: 20px; margin: 2px 0 0; flex: none; accent-color: var(--carbon); }
+  .fix small { display: block; color: var(--ink-2); font-size: 14px; overflow-wrap: anywhere; }
+  .more { margin-top: 10px; }
+  main ul { margin: 8px 0 0; padding-left: 20px; } main li { margin: 4px 0; }
+  .error { margin: 16px 0 0; padding: 10px 14px; border-radius: 6px; background: var(--o7-bad-bg); color: var(--o7-bad); }
+  .error:empty { display: none; }
+  @media (max-width: 700px) { h1 { font-size: 27px; } .step { grid-template-columns: minmax(0, 1fr); } }
+</style></head>
+<body>
+<!-- page top -->
+<main class="wrap"><div class="page">
+<h1>Compare two reports</h1>
+<p class="lead">What a change did to a workflow: the cost of a run, and whether the runs still do their job. Worked out on this computer; nothing is sent.</p>
+<p class="lead" id="none" hidden>There is nothing to compare yet. It takes two reports in <a href="/reports">My reports</a>, and Compare has to be turned on for your Openly7 account.</p>
+<div class="pick" id="pick" hidden>
+  <label for="before">Before<select id="before"></select></label>
+  <label for="after">After<select id="after"></select></label>
+  <label for="workflow" id="workflowRow">Workflow<select id="workflow"></select></label>
+  <label for="goal" id="goalRow">A run did its job when it reached<select id="goal"></select></label>
+</div>
+<p class="error" id="error" role="alert"></p>
+<div id="result" hidden>
+  <div id="answer" role="status"></div>
+  <div class="cards" id="cards"></div>
+  <section class="box" id="fixes"><h2>Did the saving arrive?</h2><p class="sub">Mark the fixes you made after the Before report. It is kept on this computer.</p>
+    <div id="expected"></div><div id="fixList"></div></section>
+  <section class="box"><h2>Where the cost of a run changed</h2><p class="sub" id="stepsNote"></p><div id="steps"></div>
+    <button class="btn quiet more" id="allSteps" type="button" hidden></button></section>
+  <section class="box"><h2>What this comparison can't tell</h2><ul>
+    <li>Whether the change caused the difference. Other things may have changed between the two reports, such as harder requests.</li>
+    <li>Whether an answer was right. It counts the runs that reached the step you picked, and never reads what was written there.</li>
+  </ul></section>
+</div>
+</div></main>
+<script>
+/* page.js */
+</script>
+<script>
+(function () {
+  const $ = id => document.getElementById(id);
+  const GONE = 'The app doesn\'t answer. If it was stopped, run profiler-client app again and use the page it opens.';
+  const FIRST = 12;  // steps shown before Show all
+  async function call(method, path, body) {
+    const res = await fetch(path, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) })
+      .catch(() => { throw new Error(GONE); });
+    const data = res.headers.get('Content-Type') === 'application/json' ? await res.json() : { error: await res.text() };
+    if (!res.ok) throw new Error(data.error || `request failed (${res.status})`);
+    return data;
+  }
+  const el = (tag, props = {}, ...inside) => {
+    const made = Object.assign(document.createElement(tag), props);
+    made.append(...inside);
+    return made;
+  };
+  const money = n => {
+    const size = Math.abs(n), digits = size >= 1 ? 2 : size >= 0.01 || !size ? 3 : 5;  // a run can cost less than a cent
+    return `${n < 0 ? '−' : ''}$${size.toLocaleString('en', { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
+  };
+  const share = n => `${(100 * n).toFixed(1)}%`;
+  const count = n => n.toLocaleString('en', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const points = n => `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(100 * n).toFixed(1)}`;
+  const bar = (value, most, kind) => { const i = el('i', { className: kind }); i.style.width = `${most > 0 ? 100 * Math.max(0, value) / most : 0}%`; return i; };
+  const line = (label, value, most, kind, as) => el('div', { className: 'line' }, el('span', { textContent: label }), bar(value, most, kind), el('b', { textContent: as(value) }));
+  const pair = (a, b, as, most = Math.max(a, b)) => [line('Before', a, most, 'was', as), line('After', b, most, 'now', as)];
+  const SAYS = { same: ['good', 'Same'], better: ['good', 'Better'], worse: ['bad', 'Worse'], unknown: ['wait', 'Can\'t tell yet'], missing: ['wait', 'Can\'t compare'], gone: ['bad', 'Not reached'], new: ['wait', 'New failures'],
+    lower: ['good', 'Lower'], higher: ['bad', 'Higher'] };
+  let shown = null, goal = '', asked = 0, all = false;
+
+  function card(title, sub, says, lines, why) {
+    const [tone, word] = SAYS[says] || [];
+    return el('div', { className: 'box' }, el('div', { className: 'head' }, el('h2', { textContent: title }), ...(word ? [el('span', { className: `tag ${tone}`, textContent: word })] : [])),
+      el('p', { className: 'sub', textContent: sub }), ...lines, ...(why ? [el('p', { className: 'why', textContent: why })] : []));
+  }
+  const range = s => `Change ${points(s.after - s.before)} points. Likely between ${points(s.low)} and ${points(s.high)}.`;
+  const goalName = g => g.agent ? `${g.step} (${g.agent})` : g.step;
+
+  function draw() {
+    const r = shown, g = r.goals[goal], answer = g ? g.answer : r.answer, c = r.cost;
+    $('answer').className = `answer ${answer.tone}`;
+    $('answer').replaceChildren(el('p', { textContent: answer.title }), el('p', { textContent: answer.text }));
+    const cards = [];
+    if (g) cards.push(card('Runs that did the job', `Share of runs that reached ${goalName(g)}`, g.job.says, 'before' in g.job ? pair(g.job.before, g.job.after, share, 1) : [], g.job.why || range(g.job)));
+    cards.push(card('Runs with a failed call', 'Share of runs where at least one tool call failed', r.failed.says, 'before' in r.failed ? pair(r.failed.before, r.failed.after, share) : [], r.failed.why || range(r.failed)));
+    const less = 'low' in c && (c.high < 0 ? `Likely between ${money(-c.high)} and ${money(-c.low)} less per run.` : c.low > 0 ? `Likely between ${money(c.low)} and ${money(c.high)} more per run.`
+      : `Likely between ${money(-c.low)} less and ${money(c.high)} more per run.`);
+    cards.push(card('Cost of a run', `Average over ${r.runs[0].toLocaleString('en')} runs before and ${r.runs[1].toLocaleString('en')} after`, c.says, pair(c.before, c.after, money), [less, c.why].filter(Boolean).join(' ')));
+    cards.push(card('Calls in a run', 'Model and tool calls, on average', null, pair(...r.calls, count)));
+    $('cards').replaceChildren(...cards);
+
+    const f = r.fixes, most = f.expected && Math.max(f.expected[1], f.measured);
+    $('fixes').hidden = !f.list.length;
+    $('expected').replaceChildren(...(f.expected ? [
+      line('Expected', f.expected[1], most, 'was', () => money(f.expected[1])), line('Measured', f.measured, most, 'now', money),
+      el('p', { className: 'why', textContent: `Per run. ${f.expected[1] - f.expected[0] > 1e-6 ? `The fixes you marked were expected to save ${money(f.expected[0])} to ${money(f.expected[1])} together, as some may cover the same calls. ` : ''}`
+        + 'Expected is what the removed calls cost in the Before report. Measured is the whole difference, whatever caused it.' })] : []));
+    $('fixList').replaceChildren(...f.list.map(x => el('label', { className: 'fix' },
+      el('input', { type: 'checkbox', checked: x.made, onchange: e => load('/api/compare/made', { finding: x.id, made: e.target.checked }) }),
+      el('span', {}, x.title, el('small', { textContent: x.where })))));
+
+    const top = Math.max(0, ...r.steps.flatMap(s => s.cost));
+    $('stepsNote').textContent = 'Each step\'s cost in a run, before on top and after below.'
+      + (r.steps.some(s => s.step === 'Model calls') ? ' An agent\'s model calls without a name of their own are one row.' : '')
+      + (r.hidden ? ' Some names are still codes, because this computer has no name list for that dataset, so those steps couldn\'t be matched.' : '');
+    $('steps').replaceChildren(...r.steps.slice(0, all ? undefined : FIRST).map(s => el('div', { className: 'step' },
+      el('strong', {}, s.step, ...(s.agent ? [el('small', { textContent: s.agent })] : [])),
+      el('div', {}, ...s.cost.map((v, i) => el('div', { className: 'line' }, bar(v, top, i ? 'now' : 'was'), el('b', { textContent: money(v) })))),
+      el('span', { textContent: s.only ? `Only in the ${s.only === 'before' ? 'Before' : 'After'} report` : count(s.calls[0]) === count(s.calls[1]) ? `${count(s.calls[0])} calls a run, no change` : `${count(s.calls[0])} to ${count(s.calls[1])} calls a run` }))));
+    $('allSteps').hidden = all || r.steps.length <= FIRST;
+    $('allSteps').textContent = `Show all ${r.steps.length} steps`;
+  }
+
+  const options = (select, rows, value) => { select.replaceChildren(...rows.map(([v, textContent]) => el('option', { value: v, textContent }))); select.value = value; };
+
+  function show(r) {
+    const before = shown?.goals[goal];
+    shown = r;
+    const same = before && r.goals.findIndex(g => g.step === before.step && g.agent === before.agent);
+    goal = same >= 0 ? String(same) : '';
+    $('workflowRow').hidden = r.workflows.length < 2;
+    options($('workflow'), r.workflows.map(w => [w, w]), r.workflow);
+    $('goalRow').hidden = !r.goals.length;
+    options($('goal'), [['', 'Pick a step'], ...r.goals.map((g, i) => [String(i), goalName(g)])], goal);
+    $('result').hidden = false;
+    draw();
+  }
+
+  async function load(path = '/api/compare', more = {}) {
+    const mine = ++asked, before = $('before').value, after = $('after').value;
+    $('error').textContent = '';
+    try {
+      const r = await call('POST', path, { before, after, workflow: $('workflow').value || null, ...more });
+      if (mine === asked) show(r);
+    } catch (e) {
+      if (mine !== asked) return;
+      $('error').textContent = e.message;
+      $('result').hidden = $('goalRow').hidden = true;
+    }
+  }
+  function picked() {
+    history.replaceState(null, '', `/compare?before=${$('before').value}&after=${$('after').value}`);
+    $('workflow').replaceChildren();  // the new pair's own
+    $('workflowRow').hidden = true;
+    all = false;
+    $('result').hidden = $('goalRow').hidden = true;  // the old pair's fixes can't be marked on the new one
+    load();
+  }
+  $('before').onchange = $('after').onchange = picked;
+  $('workflow').onchange = () => { all = false; load(); };
+  $('goal').onchange = e => { goal = e.target.value; draw(); };
+  $('allSteps').onclick = () => { all = true; draw(); };
+
+  call('GET', '/api/reports').then(({ reports }) => {
+    const after = reports.findIndex(r => r.compare);
+    if (reports.length < 2 || after < 0) { $('none').hidden = false; return; }
+    const date = s => new Date(s * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+    const rows = reports.map(r => [r.id, `${r.name}, ${date(r.created)}`]), asked = new URLSearchParams(location.search);
+    const known = (id, other) => reports.some(r => r.id === id) ? id : other;
+    // the newest one Compare is on for, against the one made before it
+    options($('after'), rows, known(asked.get('after'), reports[after].id));
+    options($('before'), rows, known(asked.get('before'), (reports[after + 1] || reports[after - 1]).id));
+    $('pick').hidden = false;
+    $('workflowRow').hidden = $('goalRow').hidden = true;
+    load();
+  }).catch(e => { $('error').textContent = e.message; });
+})();
+</script>
+</body></html>

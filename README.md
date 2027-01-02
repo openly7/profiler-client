@@ -21,7 +21,7 @@ has to be on the PATH.
 
 ```
 py -m venv openly7-client
-openly7-client\Scripts\python -m pip install https://github.com/openly7/profiler-client/archive/refs/tags/v0.74.1.tar.gz
+openly7-client\Scripts\python -m pip install https://github.com/openly7/profiler-client/archive/refs/tags/v0.75.0.tar.gz
 openly7-client\Scripts\profiler-client app
 ```
 
@@ -29,7 +29,7 @@ openly7-client\Scripts\profiler-client app
 
 ```
 python3 -m venv openly7-client
-openly7-client/bin/pip install https://github.com/openly7/profiler-client/archive/refs/tags/v0.74.1.tar.gz
+openly7-client/bin/pip install https://github.com/openly7/profiler-client/archive/refs/tags/v0.75.0.tar.gz
 openly7-client/bin/profiler-client app
 ```
 
@@ -37,7 +37,7 @@ openly7-client/bin/profiler-client app
 
 ```
 python3 -m venv openly7-client
-openly7-client/bin/pip install https://github.com/openly7/profiler-client/archive/refs/tags/v0.74.1.tar.gz
+openly7-client/bin/pip install https://github.com/openly7/profiler-client/archive/refs/tags/v0.75.0.tar.gz
 openly7-client/bin/profiler-client app
 ```
 
@@ -129,6 +129,23 @@ once with `profiler-client open report.json`; it is listed by the file's date.
 A client before My reports kept only the last report shown, and that one is
 added by itself. Reports are never deleted on their own, and the page says how
 much space they take.
+
+**Compare two reports**, on My reports, puts two kept reports of one workflow next
+to each other, before and after a change: the cost and the calls of a run, the
+share of runs with a failed tool call, and the steps whose cost changed. Pick the
+step that says a run did its job, such as an approval, and it says whether as many
+runs still reach it. Mark the fixes you made, and it shows the saving the first
+report expected next to the one measured. It answers only when the numbers allow
+it: each report needs at least 25 runs, a share of runs counts as the same when the
+whole 95% range of the difference is within 2 points, and otherwise it says that it
+can't tell yet. Costs are compared only when both reports have them for nearly all
+model calls. It can't say that the change caused the difference, or that an
+answer was right. Steps are matched by their names, so it needs the name lists of
+both datasets on this computer, or one kept key for both. An agent's model calls
+without a name of their own are compared together. It is worked out on this
+computer and sends nothing. Compare is off by default: Openly7 turns it on for an
+account, and it appears for the reports fetched from then on. A report from before
+it was added has only its cost and calls to compare.
 
 `--server` picks another Openly7 address, `--port` a fixed port,
 `--no-browser` just prints the address and `--prices-file` gives prices per
