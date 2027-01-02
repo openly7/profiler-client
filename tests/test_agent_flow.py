@@ -29,7 +29,8 @@ const el = () => { const kids = new Map(); return { innerHTML: '', textContent: 
   querySelector(sel) { if (!kids.has(sel)) kids.set(sel, el()); return kids.get(sel); },
   querySelectorAll: () => [], focus() { globalThis.focused = this; }, scrollIntoView() {}, childNodes: [], append() {} }; };
 const text = e => [e.innerHTML || e.textContent, ...[...e.kids.values()].map(text)].join('');
-const slots = new Map(), root = el(), tools = el();
+const slots = new Map(), root = el(), tools = el(), classes = new Set();
+root.classList.toggle = (c, on) => { on ? classes.add(c) : classes.delete(c); };
 root.querySelector = sel => { const k = (sel.match(/data-r="?([^"\\]]+)/) || [])[1];
   if (!k) return sel === '.tools' ? tools : null; if (!slots.has(k)) slots.set(k, el()); return slots.get(k); };
 globalThis.window = {};
@@ -54,6 +55,7 @@ let input = ''; process.stdin.on('data', d => { input += d; }).on('end', async (
   }
   const out = Object.fromEntries([...slots].map(([k, e]) => [k, { text: text(e), hidden: e.hidden, attrs: e.attrs, dataset: e.dataset }]));
   out.tabState = Object.fromEntries(['savings', 'flow'].map(v => [v, { selected: tab(v).attrs['aria-selected'], tabIndex: tab(v).tabIndex }]));
+  out.classes = [...classes];
   console.log(JSON.stringify(out));
   process.exit(0);  // a typical run may still have a timer queued
 });

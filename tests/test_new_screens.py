@@ -76,12 +76,36 @@ def test_a_report_without_the_screens_is_drawn_as_it_was(new, loan):
     assert not page.get("flowLegend", {}).get("text")  # the legend in the page itself stays
     assert "data-who" not in page["flowBase"]["text"] and not page.get("flowPills", {}).get("text")
     assert not page.get("scConversations", {}).get("text") and not page.get("scExpensive", {}).get("text")
+    assert page["classes"] == [] and "expensive_runs" not in view(off)["reports"][WF]
+
+
+def test_a_report_from_before_the_numbers_gets_the_colours_and_offers_no_numbers(loan):
+    page = _render({**loan, "new_screens": True}, [{"tab": "flow"}])
+    assert page["classes"] == ["new-look"] and page["flowNumbers"]["hidden"] and "Numbers on a path" not in page["flowHow"]["text"]
+    assert not page["flowPills"]["text"] and "fl-agent" in page["flowBase"]["text"]
+    assert not page["scConversations"]["text"] and not page["scExpensive"]["text"]
+
+
+def test_one_workflows_report_follows_the_switch_too(new):
+    one = new["reports"][WF]
+    on = view({**one, "new_screens": True})
+    assert on["new_screens"] is True and on["expensive_runs"]["runs"] == 200
+    off = view(one)
+    assert "new_screens" not in off and "expensive_runs" not in off
+
+
+def test_an_agent_with_no_cost_is_not_given_the_whole_workflows_numbers(new):
+    free = copy.deepcopy(new)
+    del free["reports"][WF]["expensive_runs"]["by_agent"]["pricing"]
+    text = _plain(_render(free, [{"tab": "flow"}, {"screen": "expensive"}, {"pick": "agent", "value": "pricing"}])["scExpensive"]["text"])
+    assert "pricing has no cost in these runs" in text and "25%" not in text
 
 
 def test_each_path_says_the_calls_it_started_and_their_cost(new):
     page = _render(new, [{"tab": "flow"}])
     assert "48 calls · $1.2K" in page["flowPills"]["text"]
     assert ">7 calls<" in page["flowPills"]["text"]  # a call with no cost: the calls alone, no amount that is too low
+    assert page["classes"] == ["new-look"] and not page["flowNumbers"]["hidden"] and "Numbers on a path" in page["flowHow"]["text"]
     assert "document-collection to kyc-verification" in _plain(page["flowBack"]["text"])  # the way back, under the map
     only = _render(new, [{"tab": "flow"}, {"check": "flowCalls", "on": False}])["flowPills"]["text"]
     assert "$1.2K" in only and "calls" not in only
@@ -153,7 +177,8 @@ def test_share_safe_holds_on_every_screen(new):
     for slot in ("scConversations", "scExpensive", "scBar", "flowPills", "flowBack", "flowBase"):
         for name in ("credit", "pricing", "score_credit", "set_price", "get_application", "kyc"):
             assert name not in page[slot]["text"], (slot, name)
-    assert WF not in page["scConversations"]["text"]
+    assert WF not in page["scConversations"]["text"] and "Request 1 of 3" in page["scConversations"]["text"]
+    assert "c000000" not in page["scConversations"]["text"]  # nor a code that someone with the dataset could match
 
 
 def test_only_what_the_screens_read_is_written_to_the_page(new):

@@ -212,6 +212,7 @@ def view(report: dict) -> dict:
     matched inputs (``inputs``, ``groups``) are never drawn, so they are never written.
     A dataset overview keeps its rows and each workflow's report, each viewed the same way."""
     overview, reports = report.get("overview"), report.get("reports")
+    screens = report.get("new_screens") is True
     if isinstance(overview, dict) and isinstance(reports, dict):
         return {
             "overview": {
@@ -226,11 +227,11 @@ def view(report: dict) -> dict:
                                     for risk, t in overview["risk_totals"].items() if isinstance(t, dict)}}
                    if isinstance(overview.get("risk_totals"), dict) else {}),
             },
-            "reports": {name: _workflow_view(r) for name, r in reports.items() if isinstance(r, dict)},
+            "reports": {name: _workflow_view(r, screens) for name, r in reports.items() if isinstance(r, dict)},
             "grade": _pick(report.get("grade"), ("grade", "word")) or None,
             **_new_screens(report),
         }
-    return _workflow_view(report)
+    return {**_workflow_view(report, screens), **_new_screens(report)}
 
 
 _WORK = ("agents", "main", "top", "more", "tools", "tools_more")
@@ -290,7 +291,7 @@ def _held(held: Any) -> dict | None:
     return _pick(held, ("cost", "share", "findings", "text")) or None
 
 
-def _workflow_view(report: dict) -> dict:
+def _workflow_view(report: dict, screens: bool = False) -> dict:
     summary = _pick(report.get("summary"), ("totals", "notes", "replaceable", "risk_labels", "highest_risk"))
     summary["held_unrecorded"] = _held(_pick(report.get("summary"), ("held_unrecorded",)).get("held_unrecorded"))
     risk_totals = _pick(report.get("summary"), ("risk_totals",)).get("risk_totals")
@@ -341,7 +342,7 @@ def _workflow_view(report: dict) -> dict:
         "mode": report.get("mode"),
         **holdout,
         **_capacity_view(report),
-        **_expensive_runs(report),
+        **(_expensive_runs(report) if screens else {}),
         "summary": summary,
         "mine": mine,
         "observe": observe,

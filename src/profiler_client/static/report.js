@@ -2277,6 +2277,11 @@ function renderFlow(q, data) {
     s.remarks = flowRemarks(m, who); s.active = -1;
     const L = m.layout; const W = L.width || 920, wide = NEW_LOOK ? Math.max(W, 720) : W;  // a small map keeps its size, in the middle
     q('flowSvg').setAttribute('viewBox', `${(W - wide) / 2} 0 ${wide} ${L.height || 440}`);
+    if (NEW_LOOK) {  // a report made before the paths had numbers doesn't offer them
+      const numbers = m.links.some(l => l.work);
+      q('flowNumbers').hidden = !numbers;
+      q('flowHow').innerHTML = flowHow(numbers);
+    }
     traffic();
     draw();
   };
@@ -2310,13 +2315,12 @@ function renderFlow(q, data) {
   q('flowPick').addEventListener('change', e => load(e.target.value));
   if (NEW_LOOK) {
     q('flowSvg').setAttribute('role', 'group');  // its boxes are buttons
-    q('flowNumbers').hidden = q('flowHow').hidden = false;
+    q('flowHow').hidden = false;
     for (const [slot, k] of [['flowCalls', 'calls'], ['flowCosts', 'cost']]) {
       q(slot).checked = true;
       q(slot).addEventListener('change', e => { s.numbers[k] = e.target.checked; draw(); });
     }
     q('flowLegend').innerHTML = FLOW_LEGEND;
-    q('flowHow').innerHTML = FLOW_HOW;
   }
   load(names[0]);
   return { names, label: shortName, load, model: () => m, remarks: () => s.remarks, typicalRun: () => flowTypicalRun(m), stop: stopRun };
@@ -2348,9 +2352,8 @@ function wireTabs(q, onShow) {
 const key = (c, text) => `<span><i class="mp-k ${c}"></i>${text}</span>`;
 const FLOW_LEGEND = '<b>Legend</b>' + key('router', 'router: decides who works next') + key('dec', 'decision') + key('agent', 'agent, stronger = more of the spend') +
   key('hand', 'hands work to, thicker = more runs') + key('reads', 'result it reads') + key('loop', 'goes back to an earlier agent');
-const FLOW_HOW = `<h4>How to read this map</h4><ul>
-  <li><b>Agents:</b> follow the arrows from top to bottom. The bar on top decides, the dashed boxes are its decisions, and the other boxes are the agents that do the work.</li>
-  <li><b>Numbers on a path:</b> the model calls that agent made after this handoff, and what that work cost.</li>
+const flowHow = numbers => `<h4>How to read this map</h4><ul>
+  <li><b>Agents:</b> follow the arrows from top to bottom. The bar on top decides, the dashed boxes are its decisions, and the other boxes are the agents that do the work.</li>${numbers ? '\n  <li><b>Numbers on a path:</b> the model calls that agent made after this handoff, and what that work cost.</li>' : ''}
   <li><b>One agent:</b> click its box, or choose it above the map, to see only its work.</li></ul>`;
 
 const nth = (n, plus) => `${n}${['th', 'st', 'nd', 'rd'][n] || 'th'}${plus ? ' and later' : ''} request`;
@@ -2398,7 +2401,7 @@ function renderConversations(host, c, name, shareSafe) {
   const cellFacts = (r, i) => {
     const x = r.cells[i];
     return `<div class="cs-open" role="status"><p><b>Request ${i + 1} of ${r.requests}</b><span>${plural(x.calls, 'model call')}</span><span>${money(x.cost)}</span><span>${pct(x.carried, x.input)} history</span></p>${workTable(x.work, name)}` +
-      `<p class="why">${x.workflow && !shareSafe() ? `Workflow: ${esc(plainName(x.workflow))}. ` : ''}${r.code ? `Conversation <code>${esc(r.code)}</code>. ` : ''}${x.carried ? 'History is worth its cost when the request builds on it. When it doesn’t, start a new conversation.' : 'Nothing before it is sent again.'}</p></div>`;
+      `<p class="why">${x.workflow && !shareSafe() ? `Workflow: ${esc(plainName(x.workflow))}. ` : ''}${r.code && !shareSafe() ? `Conversation <code>${esc(r.code)}</code>. ` : ''}${x.carried ? 'History is worth its cost when the request builds on it. When it doesn’t, start a new conversation.' : 'Nothing before it is sent again.'}</p></div>`;
   };
   const square = (r, ri, x, i) => {
     const on = cell && cell[0] === ri && cell[1] === i, w = x.work;
@@ -2451,8 +2454,10 @@ function expensiveHtml(x, who, name) {
   const me = who ? x.by_agent?.[who] : null, part = me || x, n = me ? esc(name(who, 'Agent')) : '', many = x.agents > 1 && !me;
   const [mid, hi] = x.cost, times = hi / mid, even = !(times >= EVEN), whole = hi - mid, extra = me ? me.extra : whole;
   const flat = me && extra < whole * .03, calls = Math.round(100 * Math.max(0, Math.min(1, part.more)));
-  const num = v => v < 10 ? v.toFixed(1).replace(/\.0$/, '') : count(Math.round(v));
   const lead = (a, b) => `<p class="cs-lead">${a}</p><p class="cs-sub">${b}</p>`;
+  if (who && !me && !x.steps.every(s => s.agent === who))  // it called no model, or none with a cost
+    return `<h3 class="cs-paper">Expensive runs</h3>${lead(`<b>${esc(name(who, 'Agent'))}</b> has no cost in these runs`, 'So it isn’t why some runs cost more. Choose another agent, or all of them.')}`;
+  const num = v => v < 10 ? v.toFixed(1).replace(/\.0$/, '') : count(Math.round(v));
   const top = Math.max(...part.tenths, 1e-12), steps = part.steps.filter(s => s.extra > extra * .01), most = Math.max(...steps.flatMap(s => s.cost), 1e-12);
   const first = flat ? Object.entries(x.by_agent).sort((a, b) => b[1].extra - a[1].extra)[0] : null;
   return '<h3 class="cs-paper">Expensive runs</h3>' +
