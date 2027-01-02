@@ -138,7 +138,8 @@ runs still reach it. Mark the fixes you made, and it shows the saving the first
 report expected next to the one measured. It answers only when the numbers allow
 it: each report needs at least 25 runs, a share of runs counts as the same when the
 whole 95% range of the difference is within 2 points, and otherwise it says that it
-can't tell yet. It can't say that the change caused the difference, or that an
+can't tell yet. Costs are compared only when both reports have them for nearly all
+model calls. It can't say that the change caused the difference, or that an
 answer was right. Steps are matched by their names, so it needs the name lists of
 both datasets on this computer, or one kept key for both. An agent's model calls
 without a name of their own are compared together. It is worked out on this

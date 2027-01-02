@@ -7,6 +7,7 @@ datasets' hashes, whether Compare is on for it, and which of its fixes the user 
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -130,7 +131,12 @@ def _about(path: Path) -> dict:
 
 def _change(path: Path, **changed: Any) -> None:
     about = {k: v for k, v in _about(path).items() if v is not None}
-    write_owner_only(_about_path(path.stem), json.dumps({"version": VERSION, **about, **changed}, ensure_ascii=False))
+    part = path.with_name(f"{path.stem}.{os.getpid()}.about.part")  # a full disk leaves the old note whole
+    try:
+        write_owner_only(part, json.dumps({"version": VERSION, **about, **changed}, ensure_ascii=False))
+        os.replace(part, _about_path(path.stem))
+    finally:
+        part.unlink(missing_ok=True)
 
 
 def _paths() -> list[Path]:
@@ -145,7 +151,8 @@ def listed() -> list[dict]:
             about = _about(path)
             if about["compare"] is None:  # kept by an older client: look once, and remember it
                 about["compare"] = bool(COMPARE.search(path.read_bytes()))
-                _change(path, compare=about["compare"])
+                with contextlib.suppress(OSError):  # a disk that can't be written still lists the report
+                    _change(path, compare=about["compare"])
             found.append({"id": path.stem, "name": about["name"], "created": about["created"], "size": path.stat().st_size,
                           "compare": about["compare"]})
         except OSError:  # deleted meanwhile

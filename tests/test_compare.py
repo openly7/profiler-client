@@ -86,7 +86,8 @@ def test_few_runs_give_no_answer():
 
 @pytest.mark.parametrize(("x1", "n1", "x2", "n2", "says"), [
     (3, 3, 3, 3, "unknown"), (24, 24, 24, 24, "unknown"), (100, 100, 100, 100, "unknown"), (200, 200, 200, 200, "same"),
-    (1000, 1000, 700, 1000, "worse"), (700, 1000, 1000, 1000, "better"), (0, 1000, 0, 1000, "same")])
+    (1000, 1000, 700, 1000, "worse"), (700, 1000, 1000, 1000, "better"), (0, 1000, 0, 1000, "same"),
+    (0, 24, 24, 24, "unknown"), (0, 25, 25, 25, "better"), (900, 10000, 1000, 10000, "same"), (5000, 10000, 5100, 10000, "unknown"), (5000, 100000, 5200, 100000, "same")])
 def test_a_share_is_the_same_only_when_its_whole_range_is_within_the_margin(x1, n1, x2, n2, says):
     found = compare.share(x1, n1, x2, n2, more_is_good=True)
     assert found["says"] == says and found["low"] < found["high"]
@@ -101,24 +102,42 @@ def test_the_range_is_newcombes():
 
 @pytest.mark.parametrize(("before", "after", "why"), [
     ({"failed": 0}, {"failed": 0}, "No failed calls in either report"), ({}, {"failed": 0}, "No failed calls in the After report"),
-    ({"failed": 0}, {}, "No failed calls in the Before report"), ({"tool_results": 0, "failed": 0}, {}, "Not recorded")])
+    ({"failed": 0}, {}, "none in the Before report"), ({"failed": 0}, {"failed": 3}, "No failed calls in the Before report"), ({"tool_results": 0, "failed": 0}, {}, "Not recorded")])
 def test_no_failures_is_never_zero_percent(before, after, why):
     r = compare.compare(*pair(before, after))
-    assert r["failed"]["says"] == "missing" and why in r["failed"]["why"] and "after" not in r["failed"]
+    assert r["failed"]["says"] == ("new" if before and not after and "tool_results" not in before else "missing") and "before" not in r["failed"]
+    assert why in r["failed"]["why"]
 
 
 def test_an_older_report_gives_cost_and_calls_only():
     r = compare.compare(*pair({"on": False}, {"cost": 0.3}))
     assert not r["counted"] and r["goals"] == [] and "older report" in r["failed"]["why"] and "older report" in r["cost"]["why"]
-    assert r["cost"]["says"] == "unknown" and (r["cost"]["before"], r["cost"]["after"]) == (pytest.approx(0.47), pytest.approx(0.3))
+    assert r["cost"]["says"] == "missing" and r["answer"]["title"] == "The cost of a run can't be compared" and "Pick" not in r["answer"]["text"]
+    assert (r["cost"]["before"], r["cost"]["after"]) == (pytest.approx(0.47), pytest.approx(0.3))
     assert [s["step"] for s in r["steps"]] == ["check_policy", "decide_payout"] and r["calls"] == [3, 3]
 
 
 def test_a_difference_in_prices_is_not_called_a_saving():
     r = compare.compare(*pair(after={"cost": 0.28, "prices": "estimated"}))
-    assert r["cost"]["says"] == "unknown" and "only in the prices" in r["cost"]["why"]
+    assert r["cost"]["says"] == "missing" and "only in the prices" in r["cost"]["why"]
+    for after in ({"cost": 0.28, "prices": "partial"}, {"cost": 0.28}):
+        r = compare.compare(*pair({"prices": "partial"}, {**after, "digest": C, "sd": 0.1}))
+        assert r["cost"]["says"] == "missing" and "only be a missing one" in r["cost"]["why"] and goal(r)["answer"]["tone"] == "wait"
     r = compare.compare(*pair({"prices": "estimated"}, {"cost": 0.28, "prices": "estimated", "digest": C}))
     assert r["cost"]["says"] == "lower" and "same prices" in r["cost"]["why"]
+
+
+def test_failures_that_appear_are_never_under_a_good_headline():
+    r = compare.compare(*pair({"runs": 3000, "reached": 2820, "failed": 0}, {"runs": 3000, "reached": 2820, "failed": 900, "cost": 0.3}))
+    answer = goal(r)["answer"]
+    assert answer["tone"] == "wait" and "there are failed calls now" in answer["title"] and "30.0%" in answer["text"]
+
+
+def test_runs_that_cost_a_small_part_of_a_cent_keep_their_range():
+    for scale in (1, 1000):
+        r = compare.compare(*pair({"runs": 30, "reached": 30, "failed": 3, "cost": 0.0002 * scale, "sd": 0.00004 * scale},
+                                  {"runs": 30, "reached": 30, "failed": 3, "cost": 0.00019 * scale, "sd": 0.00004 * scale}))
+        assert r["cost"]["says"] == "unknown" and r["cost"]["low"] < 0 < r["cost"]["high"]
 
 
 # --- which reports, and which steps -----------------------------------------------------------------
@@ -170,6 +189,13 @@ def test_a_model_call_named_after_one_of_several_tools_is_not_paired_by_that_nam
     assert [g["step"] for g in r["goals"]] == ["fetch"]
 
 
+def test_a_step_no_run_reaches_any_more_is_bad_news():
+    a, _ = pair()
+    b = keep(report(C, cost=0.2, steps=[("intake", "check_policy", 1000, 1000, 200)]), C, 3)
+    answer = goal(compare.compare(a, b))["answer"]
+    assert answer["tone"] == "bad" and answer["title"].endswith("but no run reached decide_payout") and "another name" in answer["text"]
+
+
 # --- the fixes the user made --------------------------------------------------------------------------
 
 def test_the_fixes_made_are_kept_with_the_report_and_give_the_expected_saving():
@@ -185,6 +211,15 @@ def test_the_fixes_made_are_kept_with_the_report_and_give_the_expected_saving():
     for finding in ("1-2", "../x", 7):
         with pytest.raises((ValueError, TypeError)):
             compare.mark(a, finding, True)
+
+
+def test_a_disk_that_can_not_be_written_still_lists_the_reports_and_keeps_their_names(monkeypatch):
+    a, _ = pair()
+    about = kept._about_path(a)
+    about.write_text(json.dumps({k: v for k, v in json.loads(about.read_text()).items() if k != "compare"}))
+    monkeypatch.setattr(kept, "write_owner_only", lambda *args: (_ for _ in ()).throw(OSError("no space left")))
+    assert [(r["name"], r["compare"]) for r in kept.listed()] == [("week 2", True), ("week 1", True)]
+    assert json.loads(about.read_text())["name"] == "week 1"
 
 
 # --- the app ------------------------------------------------------------------------------------------
@@ -230,6 +265,6 @@ def test_the_page_shows_the_answer_for_the_step_that_is_picked(local):  # noqa: 
         assert "$0.100" in page.inner_text("#expected") and page.inner_text("#goal option:checked") == "decide_payout (intake)"
         assert page.evaluate("document.documentElement.scrollWidth") <= 390
         page.select_option("#before", b)
-        page.wait_for_function("document.getElementById('error').textContent.includes('two different reports')")
+        page.wait_for_selector("#error:text('two different reports')")
         assert page.is_hidden("#result") and errors == []
         browser.close()
